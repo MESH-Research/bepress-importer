@@ -39,7 +39,8 @@
 #     `publisher` transform infers it — from a copyright statement naming it,
 #     the DOI's registrant prefix, or a link to the publisher's platform (the
 #     list is src/bepress_importer/vocab/publishers.toml). Rows with no such
-#     trace are left without a publisher.
+#     trace get the publisher "Unspecified" (the transform's `fallback`), so
+#     no record is left without one.
 #   - copyright: only text that reads as a rights statement is imported as
 #     copyright; an abstract typed into the statement column becomes the
 #     description when the row has none.
@@ -223,9 +224,9 @@ select = { column = "publication", values = ["fac_journ"] }
   source = "publisher"
   target = "/metadata/publisher"
   transform = "publisher"
-  # add `fallback = "…"` to these args to name a publisher for the rows that
-  # nothing identifies (KC Works cannot register a DOI without one)
-  args = { statement_columns = ["pub_statement"], doi_columns = ["doi", "volnum", "issnum"], link_columns = ["pub_link"] }
+  # `fallback` names the publisher of the rows that nothing identifies (KC
+  # Works cannot register a DOI without one)
+  args = { statement_columns = ["pub_statement"], doi_columns = ["doi", "volnum", "issnum"], link_columns = ["pub_link"], fallback = "Unspecified" }
 
   [[sheet.field]]
   source = "comments"
@@ -476,9 +477,12 @@ select = { column = "publication", values = ["books"] }
   transform = "split"
   args = { sep = ";", join = ", " }
 
+  # the export's own publisher, else "Unspecified"
   [[sheet.field]]
   source = "publisher"
   target = "/metadata/publisher"
+  transform = "publisher"
+  args = { fallback = "Unspecified" }
 
   [[sheet.field]]
   source = "identifier"
@@ -994,12 +998,13 @@ require_columns = ["context_key", "state", "document_type"]
   source = "degree_name"
   target = "/custom_fields/kcr:degree"
 
-  # the export's own publisher where it names one, else inferred
+  # the export's own publisher where it names one, else inferred, else
+  # "Unspecified"
   [[sheet.field]]
   source = "publisher"
   target = "/metadata/publisher"
   transform = "publisher"
-  args = { doi_columns = ["doi"], link_columns = ["pub_link"] }
+  args = { doi_columns = ["doi"], link_columns = ["pub_link"], fallback = "Unspecified" }
 
   [[sheet.field]]
   source = "doi"
