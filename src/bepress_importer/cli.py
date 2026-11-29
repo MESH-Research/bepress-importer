@@ -369,6 +369,7 @@ def _findings_for(wrangled, rule_names, record_id, as_of):
     findings = run_rules(
         flatten(wrangled), names=list(rule_names) or None,
         as_of=as_of or datetime.date.today().isoformat(),  # noqa: DTZ011
+        collections=wrangled,
     )
     if record_id:
         findings = [f for f in findings if f.record_id == record_id]

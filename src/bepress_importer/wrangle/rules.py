@@ -34,11 +34,16 @@ class Finding:
 RuleFn = Callable[[list[dict], str | None], list[Finding]]
 
 _RULES: dict[str, RuleFn] = {}
+# Rules that compare the records of one collection with each other, and so
+# are run a collection at a time when the collections are known.
+_BY_COLLECTION: set[str] = set()
 
 
-def _rule(name: str) -> Callable[[RuleFn], RuleFn]:
+def _rule(name: str, by_collection: bool = False) -> Callable[[RuleFn], RuleFn]:
     def register(fn: RuleFn) -> RuleFn:
         _RULES[name] = fn
+        if by_collection:
+            _BY_COLLECTION.add(name)
         return fn
 
     return register
@@ -53,13 +58,23 @@ def run_rules(
     records: list[dict],
     names: list[str] | None = None,
     as_of: str | None = None,
+    collections: dict[str, list[dict]] | None = None,
 ) -> list[Finding]:
-    """Run rules (all by default) over records and return their findings."""
+    """Run rules (all by default) over records and return their findings.
+
+    `collections` gives the same records by collection; with it, the rules
+    that are about one collection (a file name used twice in an import) are
+    run on each collection by itself.
+    """
     findings: list[Finding] = []
     for name, fn in _RULES.items():
         if names is not None and name not in names:
             continue
-        findings.extend(fn(records, as_of))
+        if collections is not None and name in _BY_COLLECTION:
+            for members in collections.values():
+                findings.extend(fn(members, as_of))
+        else:
+            findings.extend(fn(records, as_of))
     return findings
 
 
@@ -355,7 +370,7 @@ def _file_problem(item: object) -> str | None:
     return None
 
 
-@_rule("files")
+@_rule("files", by_collection=True)
 def files(records: list[dict], as_of: str | None) -> list[Finding]:
     """Each record's files are complete, and no file name is used twice."""
     findings = []

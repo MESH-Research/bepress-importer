@@ -280,3 +280,32 @@ class TestVocabSyncCommand:
         result = run("vocab", "sync", "--dest", tmp_path / "vocab")
         assert result.exit_code == 0, result.output
         assert (tmp_path / "vocab" / "resource_types.json").exists()
+
+
+class TestCheckFiles:
+    def with_file(self, recid):
+        made = make_records()[1]
+        made["metadata"]["identifiers"][0]["identifier"] = recid
+        made["files"] = {
+            "enabled": True,
+            "entries": {"VIEW.pdf": {"key": "VIEW.pdf", "size": 3,
+                                     "source": f"s3://bkt/a/{recid}/VIEW.pdf"}},
+        }
+        return made
+
+    def test_a_file_name_shared_by_two_collections_is_fine(self, tmp_path):
+        directory = tmp_path / "out"
+        directory.mkdir()
+        (directory / "articles.json").write_text(json.dumps([self.with_file("1")]))
+        (directory / "theses.json").write_text(json.dumps([self.with_file("2")]))
+        result = run("check", directory, "--as-of", AS_OF)
+        assert result.exit_code == 0, result.output
+
+    def test_a_file_name_shared_within_a_collection_is_found(self, tmp_path):
+        directory = tmp_path / "out"
+        directory.mkdir()
+        (directory / "articles.json").write_text(
+            json.dumps([self.with_file("1"), self.with_file("2")])
+        )
+        result = run("check", directory, "--as-of", AS_OF)
+        assert result.exit_code == 1 and "VIEW.pdf" in result.output

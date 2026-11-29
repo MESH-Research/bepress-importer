@@ -311,3 +311,29 @@ class TestFiles:
     def test_a_source_that_is_not_an_s3_address_is_reported(self):
         entry = {"key": "Paper.pdf", "size": 10, "source": "/etc/passwd"}
         assert len(findings_for("files", [with_files(entries={"Paper.pdf": entry})])) == 1
+
+
+class TestFileNamesAcrossCollections:
+    def test_one_name_in_two_collections_is_not_a_finding(self):
+        first, second = with_files("1"), with_files("2")
+        found = run_rules(
+            [first, second], names=["files"],
+            collections={"articles": [first], "theses": [second]},
+        )
+        assert found == []
+
+    def test_one_name_twice_in_a_collection_still_is(self):
+        first, second, third = with_files("1"), with_files("2"), with_files("3")
+        found = run_rules(
+            [first, second, third], names=["files"],
+            collections={"articles": [first, second], "theses": [third]},
+        )
+        assert sorted(f.record_id for f in found) == ["1", "2"]
+
+    def test_other_rules_still_see_every_collection_together(self):
+        first, second = record("7"), record("7")
+        found = run_rules(
+            [first, second], names=["duplicate-recid"],
+            collections={"articles": [first], "theses": [second]},
+        )
+        assert sorted(f.record_id for f in found) == ["7", "7"]
