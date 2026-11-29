@@ -102,6 +102,27 @@ ror_lookup = true
 
 # corporate authors appear only in the `authors` JSON column (their numbered
 # author columns are blank), so that column is read for them
+# Files. Each record's files are found in the Bepress Archive export held in
+# S3 and written into the record's `files` field at conversion; nothing is
+# downloaded until `upload-client` runs. The archive keeps a record's files
+# in the folder named by the path of its front_end_url
+# (https://digitalcommons.bucknell.edu/fac_journ/1293 → fac_journ/1293/):
+#   - metadata.xml is never a file of the record
+#   - stamped.pdf is Bepress's cover-page copy of the PDF; it is attached in
+#     place of the author's original only with `convert --cover-page-pdfs`
+#   - auto_convert.pdf is Bepress's own PDF rendition and is not attached
+#   - "<n>-<name>" are supplemental files. Those the inventory lists in
+#     [brackets] in supplemental_filenames are hidden from the public: they
+#     are held back from KC Works and saved on disk at upload instead
+#   - anything else is the record's own file
+# A record whose has_fulltext is not TRUE gets no main file.
+[files]
+s3 = "s3://bucknell-digital-commons-archive/archive/digitalcommons.bucknell.edu/"
+url_column = "front_end_url"
+fulltext_column = "has_fulltext"
+original_column = "native_filename"
+supplemental_column = "supplemental_filenames"
+
 [defaults.author_columns]
 prefix = "author"
 max = 72
