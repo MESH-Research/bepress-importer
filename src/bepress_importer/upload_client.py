@@ -192,10 +192,16 @@ def upload_batches_via_client(
                 Path(metadata_file).with_suffix(f".batch-{number:0{width}d}.payload.json")
             )
         try:
-            files = batch_files(batch, cache) if cache else None
-            if cache and held_back:
-                for record in batch:
-                    held_back.keep(collection or "", record, cache)
+            try:
+                files = batch_files(batch, cache) if cache else None
+                if cache and held_back:
+                    for record in batch:
+                        held_back.keep(collection or "", record, cache)
+            except (OSError, KeyError, TypeError, ValueError) as exc:
+                # A full disk, an unwritable directory, a file entry with no
+                # source or size: the batch cannot be made ready, and the
+                # run must still reach its other batches and its receipts.
+                raise FileFetchError(f"{type(exc).__name__}: {exc}") from exc
             result = upload_collection_via_client(
                 batch,
                 collection_id,
@@ -212,7 +218,7 @@ def upload_batches_via_client(
         except (FileFetchError, S3Unavailable) as exc:
             report = BatchReport(
                 number, len(batches), first, sent, None,
-                f"a file could not be fetched: {exc}", sent=False,
+                f"its files could not be made ready: {exc}", sent=False,
             )
         except ImportRequestError as exc:
             report = BatchReport(number, len(batches), first, sent, None, str(exc))

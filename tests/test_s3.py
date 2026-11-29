@@ -138,3 +138,9 @@ class TestDownload:
             download("s3://bkt/archive/site/a/1/Paper.pdf", tmp_path / "Paper.pdf",
                      client=FakeS3(BUCKET, error=error))
         assert list(tmp_path.iterdir()) == []
+
+    def test_a_destination_that_cannot_be_made_is_reported_as_unavailable(self, tmp_path):
+        (tmp_path / "cache").write_text("in the way")  # a file where a directory is needed
+        with pytest.raises(S3Unavailable):
+            download("s3://bkt/archive/site/a/1/Paper.pdf", tmp_path / "cache" / "Paper.pdf",
+                     client=FakeS3(BUCKET))

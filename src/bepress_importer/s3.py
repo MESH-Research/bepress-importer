@@ -6,6 +6,7 @@ instance role). A client can be passed in, which is how the tests avoid S3.
 
 from __future__ import annotations
 
+import contextlib
 import re
 from pathlib import Path
 
@@ -71,9 +72,9 @@ def download(source: str, destination: Path, client=None) -> None:
 
     bucket, key = parse_s3_url(source)
     destination = Path(destination)
-    destination.parent.mkdir(parents=True, exist_ok=True)
     part = destination.with_name(destination.name + ".part")
     try:
+        destination.parent.mkdir(parents=True, exist_ok=True)
         _client(client).download_file(Bucket=bucket, Key=key, Filename=str(part))
     except (
         botocore.exceptions.BotoCoreError,
@@ -83,6 +84,7 @@ def download(source: str, destination: Path, client=None) -> None:
         part.unlink(missing_ok=True)
         raise _unavailable(f"download {source}", exc) from exc
     except OSError as exc:
-        part.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):
+            part.unlink(missing_ok=True)
         raise _unavailable(f"save {source} to {destination}", exc) from exc
     part.replace(destination)

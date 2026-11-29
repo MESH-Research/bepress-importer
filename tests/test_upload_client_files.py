@@ -276,6 +276,39 @@ class TestFilesThatCannotBeFetched:
         result = upload(tmp_path, records, transport, remote=remote)
         assert not result.success and transport.requests == []
 
+    def test_a_hidden_file_that_cannot_be_saved_holds_its_batch_and_no_other(self, tmp_path):
+        (tmp_path / "held").mkdir()
+        (tmp_path / "held" / "articles").write_text("in the way")  # a file, not a directory
+        transport = ServerTransport()
+        records = [a_record("1", "Paper.pdf", held_back=("Permission.pdf",)),
+                   a_record("2", "Essay.pdf")]
+        reports = []
+        result = upload(tmp_path, records, transport, batch_size=1, on_batch=reports.append)
+        assert not result.success
+        assert [report.sent for report in reports] == [False, True]
+        assert set(result.receipts) == {"2"}
+
+    def test_a_file_with_no_source_holds_its_batch_and_no_other(self, tmp_path):
+        broken = a_record("1", "Paper.pdf")
+        del broken["files"]["entries"]["Paper.pdf"]["source"]
+        good = a_record("2", "Essay.pdf")
+        transport = ServerTransport()
+        reports = []
+        result = upload(tmp_path, [broken, good], transport, remote=remote_for([good]),
+                        batch_size=1, on_batch=reports.append)
+        assert not result.success
+        assert [report.sent for report in reports] == [False, True]
+        assert set(result.receipts) == {"2"}
+
+    def test_a_cache_that_cannot_be_written_holds_the_batch(self, tmp_path):
+        (tmp_path / "cache").write_text("in the way")  # a file where the cache should be
+        transport = ServerTransport()
+        reports = []
+        result = upload(tmp_path, [a_record("1", "Paper.pdf")], transport,
+                        on_batch=reports.append)
+        assert not result.success and transport.requests == []
+        assert [report.sent for report in reports] == [False]
+
 
 def index_rows(tmp_path):
     with open(tmp_path / "held" / "index.csv", newline="", encoding="utf-8") as handle:
