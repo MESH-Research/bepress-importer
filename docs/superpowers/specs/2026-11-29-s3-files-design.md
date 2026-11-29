@@ -29,8 +29,8 @@ assumed to have AWS credentials for it.
 
 ## Non-goals
 
-- Changing how access or embargo is mapped (`embargo_date` → `/access`
-  stays as it is).
+- Access and embargo mapping, unless the user brings it in (see "Access to
+  the files" below).
 - Files for the older collection-export profile (`profiles/bucknell.toml`).
 - The direct `upload` command. Only `upload-client` sends files; `upload`
   refuses a metadata file whose records have files and says to use
@@ -112,6 +112,7 @@ objected to it.
 [files]
 s3 = "s3://bucknell-digital-commons-archive/archive/digitalcommons.bucknell.edu/"
 url_column = "front_end_url"                    # its path is the record's folder
+fulltext_column = "has_fulltext"                # "TRUE" when the row has a full text
 original_column = "native_filename"
 supplemental_column = "supplemental_filenames"  # [bracketed] names are hidden
 ```
@@ -131,7 +132,7 @@ A profile without `[files]` converts exactly as today.
     }
   },
   "held_back": [
-    {"key": "Permission.pdf", "size": 453332,
+    {"key": "Hansel__Cianfrocca__Varkaris_2023___Permission.pdf", "size": 453332,
      "source": "s3://…/coal-region-student/34/0-Hansel__Cianfrocca__Varkaris_2023___Permission.pdf"}
   ]
 }
@@ -151,6 +152,19 @@ uploader removes them before the request. A record with no files keeps
   keep their original.
 - **Public supplementals**: entries.
 - **Hidden supplementals**: `held_back`, never entries.
+- **Telling the two apart.** The column is not split on commas (names
+  contain them) and the `<n>` is not the position in the column (the orders
+  differ). Instead: the hidden names are the bracketed segments of the
+  column, each sanitised like an archive name. An archive supplemental,
+  with its `<n>-` removed, is hidden when a hidden name has the same
+  extension and equals it or begins with its stem (archive names are cut
+  short, at no fixed length). Otherwise it is public when its stem occurs
+  in the sanitised rest of the column. A supplemental the column does not
+  name at all is held back and raised as an issue, so that nothing hidden
+  is published by mistake. (Builder's call; no such file exists today.)
+- **A folder with `stamped.pdf` but no main file** (none today): the record
+  takes `stamped.pdf`, keyed by its folder (`fac_journ_1293.pdf`), and an
+  issue is raised.
 - **`auto_convert.pdf` and `metadata.xml`**: left out. (Builder's call: the
   rendition is Bepress's, not the author's.)
 
@@ -176,9 +190,20 @@ names the three options.
 
 ### What conversion reports
 
-Each record's files appear in the conversion log. Issues are raised for: a
-row that says it has a full text but has no `front_end_url`, no folder or no
-main file; and a folder holding a file the rules do not account for.
+Each record's files appear in the conversion log. A row "says it has a full
+text" when its `fulltext_column` is `TRUE`. Issues are raised for:
+
+- a row that says it has a full text but has no `front_end_url`, no folder
+  or no main file;
+- a row that says it has none, whose folder holds a main file (the file is
+  still attached);
+- a supplemental the inventory does not name (held back, as above);
+- a record with more than one main file (all are attached; listed so a
+  person can look, 25 today).
+
+A main file does not have to match `native_filename`: every main file in
+the folder is attached. The name is consulted only when two rows share a
+folder.
 
 ### Upload (`upload-client`)
 
@@ -212,6 +237,19 @@ keys are unique within the file.
 - No client data in git: listings, caches and held-back files are ignored.
 - Conversion output stays byte-identical between runs on the same inputs.
 - `uv` for everything; conventional commits.
+
+## Access to the files — open, the user's to decide
+
+Attaching files makes this urgent. The client's readme asks for these to be
+"restricted to Bucknell access only": everything in the BU Press workbook
+(135 records with files), `bucknell-occupied` (27), and theses typed
+`honors_thesis_b` (293) and `masters_thesis_b` (155). The converter sets no
+restriction on them today. Separately, 26 records with files are under an
+active embargo, which the converter writes as
+`{"embargo": {"active": true, "until": …}}` with no `files: "restricted"`
+beside it. While records were metadata-only this exposed nothing. With
+files attached, 610 restricted and 26 embargoed full texts would be public
+unless the record says otherwise.
 
 ## Risks, not resolved here
 
