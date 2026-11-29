@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 
 from bepress_importer import conversion_log
@@ -16,8 +17,15 @@ from bepress_importer.builders import (
 )
 from bepress_importer.doi import is_resolver_address
 from bepress_importer.pids import doi_claim, keep_doi_as_link, promote_doi_pid
-from bepress_importer.profiles import Defaults, DoiPid, Profile, SheetProfile
+from bepress_importer.profiles import Defaults, DoiPid, FileSettings, Profile, SheetProfile
 from bepress_importer.readers import Table, Workbook
+from bepress_importer.record_files import (
+    FileOptions,
+    files_block,
+    make_keys_unique,
+    plan_record_files,
+    record_folder,
+)
 from bepress_importer.ror import RorResolver
 from bepress_importer.transforms import (
     apply_transform,
@@ -50,6 +58,19 @@ class ValueChange:
     reason: str
 
 
+@dataclass(frozen=True)
+class SkippedFile:
+    """A file left out of the import for its size, and the record it belongs to."""
+
+    collection: str
+    record_id: str
+    title: str
+    key: str
+    size: int
+    source: str
+    reason: str
+
+
 @dataclass
 class ConversionResult:
     collections: dict[str, list[dict]] = field(default_factory=dict)
@@ -57,6 +78,7 @@ class ConversionResult:
     unmatched_sheets: list[str] = field(default_factory=list)
     value_changes: list[ValueChange] = field(default_factory=list)
     sheet_docs: list[dict] = field(default_factory=list)
+    skipped_files: list[SkippedFile] = field(default_factory=list)
 
 
 def set_pointer(obj: dict, pointer: str, value: object) -> None:
@@ -107,7 +129,8 @@ def _sort_key(record_id: str) -> tuple:
 
 
 def convert_workbook(
-    workbook: Workbook, profile: Profile, as_of: str, ror: RorResolver | None = None
+    workbook: Workbook, profile: Profile, as_of: str, ror: RorResolver | None = None,
+    files: FileOptions | None = None,
 ) -> ConversionResult:
     """Convert every profile-matched sheet to a per-collection list of KC Works records.
 
@@ -118,6 +141,7 @@ def convert_workbook(
     """
     result = ConversionResult()
     origin: dict[int, str] = {}  # record → the sheet it came from, for late issues
+    rows_of: dict[int, dict[str, str]] = {}  # record → its row, for locating files
     if profile.defaults.affiliations is None:
         ror = None
     elif ror is None:
@@ -135,6 +159,10 @@ def convert_workbook(
                 slug, result.value_changes, ror=ror,
             )
             origin.update((id(record), table.name) for record in records)
+            rows_of.update(
+                (id(record), source_row)
+                for record, source_row in zip(records, block_table.rows, strict=True)
+            )
             result.collections.setdefault(slug, []).extend(records)
             result.collections[slug].sort(key=lambda r: _sort_key(_record_id(r)))
             doc = conversion_log.describe_sheet(
@@ -145,7 +173,88 @@ def convert_workbook(
             result.sheet_docs.append(doc)
     if profile.defaults.doi_pid is not None:
         _register_doi_pids(result, profile.defaults.doi_pid, origin)
+    if profile.files is not None and files is not None:
+        _attach_files(result, rows_of, origin, profile.files, files)
     return result
+
+
+def _attach_files(
+    result: ConversionResult, rows_of: dict[int, dict[str, str]], origin: dict[int, str],
+    settings: FileSettings, options: FileOptions,
+) -> None:
+    """Write each record's archive files into its `files` field.
+
+    Runs once every collection is complete: a file name is told apart from
+    the others of its collection, and a folder two rows share is divided
+    between them by the file each names.
+    """
+    folders = Counter(
+        folder for row in rows_of.values() if (folder := record_folder(row, settings))
+    )
+    for collection, records in result.collections.items():
+        plans = [
+            plan_record_files(
+                rows_of[id(record)], settings, options,
+                shared_folder=folders[record_folder(rows_of[id(record)], settings)] > 1,
+            )
+            for record in records
+        ]
+        make_keys_unique(plans)
+        for record, plan in zip(records, plans, strict=True):
+            record_id = _record_id(record)
+            record["files"] = files_block(plan)
+            result.issues.extend(
+                Issue(origin[id(record)], record_id, message) for message in plan.issues
+            )
+            placed = [("entries", ref) for ref in plan.entries]
+            placed += [("held_back", ref) for ref in plan.held_back]
+            result.value_changes.extend(
+                ValueChange(
+                    collection=collection,
+                    record_id=record_id,
+                    source=settings.url_column,
+                    target=f"/files/{where}/{ref.key}",
+                    raw=ref.source,
+                    result={"key": ref.key, "size": ref.size},
+                    action="transformed",
+                    reason=_FILE_REASONS[where, ref.kind],
+                )
+                for where, ref in placed
+            )
+            result.skipped_files.extend(
+                SkippedFile(
+                    collection=collection,
+                    record_id=record_id,
+                    title=str(record["metadata"].get("title", "")),
+                    key=ref.key,
+                    size=ref.size,
+                    source=ref.source,
+                    reason=reason,
+                )
+                for ref, reason in plan.skipped
+            )
+    result.skipped_files.sort(
+        key=lambda item: (-item.size, item.collection, _sort_key(item.record_id), item.key)
+    )
+
+
+_HELD_BACK = "kept back from KC Works and saved on disk at upload"
+_FILE_REASONS = {
+    ("entries", "original"): "the file the depositor uploaded, from the record's archive folder",
+    ("entries", "cover page"): (
+        "the archive's cover-page PDF (stamped.pdf), in place of the original file"
+    ),
+    ("entries", "supplemental"): "a supplemental file the inventory lists as public",
+    ("held_back", "hidden supplemental"): (
+        f"a supplemental file the inventory marks as hidden — {_HELD_BACK}"
+    ),
+    ("held_back", "unnamed supplemental"): (
+        f"a supplemental file the inventory does not name — {_HELD_BACK}"
+    ),
+    ("held_back", "ambiguous supplemental"): (
+        f"a supplemental file that fits a hidden and a public name alike — {_HELD_BACK}"
+    ),
+}
 
 
 def offline_ror_resolver(defaults: Defaults) -> RorResolver | None:

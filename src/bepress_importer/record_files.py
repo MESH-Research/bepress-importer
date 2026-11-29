@@ -67,6 +67,11 @@ def _folder_of(url: str) -> str | None:
     return urllib.parse.urlparse(url.strip()).path.strip("/") or None
 
 
+def record_folder(row: dict[str, str], settings: FileSettings) -> str | None:
+    """The archive folder of the record a row describes, if its URL gives one."""
+    return _folder_of(row.get(settings.url_column, ""))
+
+
 def _key(object_name: str) -> str:
     """The name a file has on KC Works: the archive's, decoded."""
     return urllib.parse.unquote(object_name).replace("/", "_")
