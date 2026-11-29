@@ -296,3 +296,20 @@ class TestHeldBackStore:
         saved = [path for path in (tmp_path / "held").rglob("Permission.pdf")]
         assert len(saved) == 1
         assert len(list(tmp_path.rglob("Permission.pdf"))) == 1
+
+    @pytest.mark.parametrize("title", ['=HYPERLINK("http://x","y")', "+1", "-1", "@SUM(A1)"])
+    def test_a_title_cannot_be_read_as_a_spreadsheet_formula(self, tmp_path, title):
+        store = HeldBackStore(tmp_path / "held")
+        store.keep("articles", record("123", title, held_back=("Permission.pdf",)),
+                   FileCache(tmp_path / "cache", Remote()))
+        store.write_index()
+        cell = index_rows(tmp_path / "held")[0]["title"]
+        assert cell[0] not in "=+-@" and cell.endswith(title)
+
+    def test_such_a_row_is_still_one_row_after_a_second_run(self, tmp_path):
+        cache = FileCache(tmp_path / "cache", Remote())
+        for _ in range(2):
+            store = HeldBackStore(tmp_path / "held")
+            store.keep("=articles", record("-5", "=A1", held_back=("Permission.pdf",)), cache)
+            store.write_index()
+        assert len(index_rows(tmp_path / "held")) == 1

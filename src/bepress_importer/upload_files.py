@@ -37,6 +37,19 @@ def _inside(root: Path, *parts: str) -> Path:
     return path
 
 
+_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _cell(value: str) -> str:
+    """A value for the index: one a spreadsheet would run as a formula is
+    written with an apostrophe in front, which spreadsheets show as text."""
+    return f"'{value}" if value.startswith(_FORMULA_START) else value
+
+
+def _from_cell(value: str) -> str:
+    return value[1:] if value.startswith("'") and value[1:].startswith(_FORMULA_START) else value
+
+
 def _name(text: str) -> str:
     """Text as one safe directory or file name."""
     name = re.sub(r"[\\/]+", "_", text).strip()
@@ -177,14 +190,16 @@ class HeldBackStore:
         rows: dict[tuple[str, str, str], dict[str, str]] = {}
         if path.is_file():
             with open(path, newline="", encoding="utf-8") as handle:
-                for row in csv.DictReader(handle):
-                    rows[row["collection"], row["import_recid"], row["key"]] = {
-                        column: row.get(column) or "" for column in INDEX_COLUMNS
-                    }
+                for line in csv.DictReader(handle):
+                    row = {column: _from_cell(line.get(column) or "") for column in INDEX_COLUMNS}
+                    rows[row["collection"], row["import_recid"], row["key"]] = row
         rows.update(self._rows)
         self._root.mkdir(parents=True, exist_ok=True)
         with open(path, "w", newline="", encoding="utf-8") as handle:
             writer = csv.DictWriter(handle, fieldnames=INDEX_COLUMNS)
             writer.writeheader()
-            writer.writerows(rows[key] for key in sorted(rows))
+            writer.writerows(
+                {column: _cell(value) for column, value in rows[key].items()}
+                for key in sorted(rows)
+            )
         return path
