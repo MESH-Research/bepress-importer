@@ -76,7 +76,8 @@ uv run bepress-importer undo --log wrangling.json --change 3 --cascade  # + ever
 uv run bepress-importer undo --log wrangling.json --record 11805300     # whole record
 uv run bepress-importer apply converted --log wrangling.json -o wrangled
 
-# 8. Upload one collection at a time (each file targets one KC Works collection)
+# 8. Upload one collection at a time (each file targets one KC Works collection).
+#    Records with files need `upload-client`: see "Files from the S3 archive".
 export KCWORKS_IMPORT_API_KEY=...   # never passed on the command line
 uv run bepress-importer upload wrangled/fac_journ.json --collection-id <id> --dry-run
 uv run bepress-importer upload wrangled/fac_journ.json --collection-id <id>
@@ -194,6 +195,114 @@ time.
 converter improves and you re-convert, drift is reported as conflicts instead
 of silently corrupting data. `wrangling.log` is a derived plaintext summary —
 one scannable line per change, with explicit wording for removals and reverts.
+
+## Files from the S3 archive
+
+A profile can name the Bepress Archive export that holds its records' files:
+
+```toml
+[files]
+s3 = "s3://bucknell-digital-commons-archive/archive/digitalcommons.bucknell.edu/"
+url_column = "front_end_url"                   # these four are the defaults
+fulltext_column = "has_fulltext"
+original_column = "native_filename"
+supplemental_column = "supplemental_filenames"
+```
+
+`convert` then finds each record's files and writes them into the record's
+`files` field. It **downloads nothing**: it only reads the archive's listing.
+The files are fetched when `upload-client` runs.
+
+A record's files are in the folder named by the path of its URL
+(`https://digitalcommons.bucknell.edu/fac_journ/1293` → `fac_journ/1293/`).
+In that folder:
+
+| Object | What it is | What happens to it |
+| --- | --- | --- |
+| `metadata.xml` | Bepress's metadata | never a file of the record |
+| `stamped.pdf` | the PDF with Bepress's cover page | attached only with `--cover-page-pdfs` |
+| `auto_convert.pdf` | Bepress's own PDF rendition | not attached |
+| `<n>-<name>` | a supplemental file | attached, unless the inventory lists it in `[brackets]` (hidden from the public): then held back |
+| anything else | the file the author deposited | attached |
+
+A record whose `has_fulltext` is not `TRUE` gets no main file. A file name
+that two records of a collection share gets the record's folder in front of
+it (`honors_theses_662_VIEW.pdf`), because KC Works matches files to records
+by name.
+
+### `convert` options
+
+```sh
+uv run bepress-importer convert "Data/Export.xlsx" --profile profiles/inventory-bucknell.toml \
+    -o converted --as-of 2026-11-26 --files-listing Data/recursive.txt --size-limit 2GB
+```
+
+- `--files-listing FILE` reads the archive's contents from a saved
+  `aws s3 ls --recursive s3://…` listing. Without it the archive is listed
+  from S3, which needs AWS credentials (environment, `~/.aws`, SSO or an
+  instance role).
+- `--no-files` leaves every record metadata-only.
+- `--cover-page-pdfs` attaches Bepress's cover-page PDF in place of the
+  author's PDF, where the archive has one. A record's other files (a
+  recording beside its transcript, slides beside their PDF) stay attached.
+- `--size-limit SIZE` (`500MB`, `2GB`, `1.5GiB`, or a number of bytes) leaves
+  out any file larger than this. The skipped files are printed in a
+  `FILES SKIPPED` block on the terminal, open `conversion-log.txt` in a
+  ruled-off block of their own, and are in `conversion-log.json` as
+  `skipped_files`. `upload-client` repeats the list before it sends anything.
+
+### What a record's `files` looks like
+
+```json
+"files": {
+  "enabled": true,
+  "entries": {
+    "Paper.pdf": {"key": "Paper.pdf", "size": 591233,
+                  "source": "s3://bucket/archive/site/fac_journ/1293/Paper.pdf"}
+  },
+  "held_back": [
+    {"key": "Permission.pdf", "size": 40312,
+     "source": "s3://bucket/archive/site/fac_journ/1293/0-Permission.pdf"}
+  ],
+  "skipped": [
+    {"key": "Film.mov", "size": 7235101572, "source": "s3://…/0-Film.mov",
+     "reason": "larger than the size limit of 2 GB"}
+  ]
+}
+```
+
+`entries` is what KC Works receives. `source`, `held_back` and `skipped` are
+this tool's own and are removed before the records are sent. A record with
+no files is `{"enabled": false}`. `check` has a `files` rule that reports a
+file with no key, size or source, and a name used twice in a collection.
+
+### Uploading
+
+Only `upload-client` sends files; `upload` refuses a file whose records have
+them. It needs AWS credentials for the archive.
+
+```sh
+uv run bepress-importer upload-client converted/honors_theses.json --collection-id <id> --dry-run
+uv run bepress-importer upload-client converted/honors_theses.json --collection-id <id>
+```
+
+- `--file-cache DIR` (default `file-cache/`): files are downloaded here, laid
+  out as in the archive, and reused by later runs. A cached file is used only
+  when its size is the listed one, so an interrupted download is fetched again.
+- `--held-back DIR` (default `held-back-files/`): hidden files are **not sent
+  to KC Works**. They are saved as `<DIR>/<collection>/<import-recid>/<name>`,
+  and `<DIR>/index.csv` has one row per file: `collection`, `import_recid`,
+  `title`, `key`, `size`, `source`, and the `kcworks_record_id` and
+  `kcworks_record_url` the record was given. Later runs add to the index.
+- `--batch-bytes SIZE` (default `1GB`): the most file content sent in one
+  request. Records are batched to fit; a record whose own files are larger
+  goes in a request by itself. `--batch N` still caps the records per batch.
+
+Files are streamed from disk, so a multi-gigabyte file is never held in
+memory. A batch one of whose files cannot be fetched is not sent (`NOT SENT`
+on its progress line); the other batches still go, and the run exits
+non-zero. `--dry-run` reports the number and size of the files it would send
+and downloads nothing.
 
 ## Profiles
 
@@ -387,3 +496,10 @@ uv run ruff check
   `check` findings to zero before uploading; per-collection files keep the blast
   radius contained. Pass `--no-all-or-none` to `upload` or `upload-client` to
   import the records that pass and get per-record errors for the rest.
+- The Import API states no request-size limit. `upload-client` keeps each
+  request to `--batch-bytes` of files (1 GB), but a single file larger than
+  that still goes in one request; try one on staging before a production run.
+- With files, the `--debug` replay command of `upload-client` reproduces the
+  metadata only: it does not attach the files.
+- Conversion sets no access restriction on files. A record that should be
+  restricted, or is under embargo, would have its files public on import.
