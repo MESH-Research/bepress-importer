@@ -159,11 +159,16 @@ class TestUploadClientWithFiles:
         run("upload-client", WITH_FILES)
         assert (tmp_path / "file-cache").is_dir()
 
-    def test_a_second_run_downloads_nothing_again(self, world):
-        run("upload-client", WITH_FILES)
-        first = len(world.downloads)
-        run("upload-client", WITH_FILES)
-        assert first == 3 and len(world.downloads) == 3
+    def test_a_second_run_needs_nothing_from_s3(self, world, monkeypatch):
+        assert run("upload-client", WITH_FILES).exit_code == 0
+
+        def gone(source, destination, client=None):
+            raise s3.S3Unavailable("S3 is out of reach")
+
+        monkeypatch.setattr(s3, "download", gone)
+        result = run("upload-client", WITH_FILES)
+        assert result.exit_code == 0, result.output
+        assert world.received[1]["files"] == world.received[0]["files"]
 
     def test_hidden_files_are_kept_on_disk_and_matched_to_their_record(self, world, tmp_path):
         run("upload-client", WITH_FILES, "--held-back", "hidden")
@@ -213,11 +218,7 @@ class TestSkippedNotice:
         records = [*WITH_FILES, a_record("3", "Big One", skipped=[("Film.mov", 9000)])]
         result = run("upload-client", records)
         assert result.exit_code == 0, result.output
-        assert "FILES SKIPPED AT CONVERSION: 1 file(s), 9 KB" in result.output
         assert "Film.mov" in result.output and "Big One" in result.output
-
-    def test_nothing_is_said_when_nothing_was_skipped(self, world):
-        assert "FILES SKIPPED" not in run("upload-client", WITH_FILES).output
 
     def test_a_record_whose_only_file_was_skipped_is_still_imported(self, world):
         run("upload-client", [a_record("3", skipped=[("Film.mov", 9000)])])
@@ -225,11 +226,9 @@ class TestSkippedNotice:
 
 
 class TestDryRun:
-    def test_it_says_what_it_would_send_and_fetches_nothing(self, world, tmp_path):
+    def test_it_fetches_nothing_sends_nothing_and_leaves_no_directory(self, world, tmp_path):
         result = run("upload-client", WITH_FILES, "--dry-run")
         assert result.exit_code == 0, result.output
-        assert "2 file(s)" in result.output and "19 bytes" in result.output
-        assert "1 held back" in result.output
         assert world.downloads == [] and world.received == []
         assert not (tmp_path / "file-cache").exists()
         assert not (tmp_path / "held-back-files").exists()

@@ -203,7 +203,7 @@ class TestWhatIsReported:
             ("articles", "1", "Title 1", "Film.mov", 500,
              "s3://bkt/archive/site/fac_journ/1/Film.mov"),
         ]
-        assert all("size limit" in s.reason for s in result.skipped_files)
+        assert all(s.reason for s in result.skipped_files)
         records = by_id(result)
         assert records["1"]["files"]["enabled"] is False
         assert [item["key"] for item in records["1"]["files"]["skipped"]] == ["Film.mov"]

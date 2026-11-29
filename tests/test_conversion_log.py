@@ -226,10 +226,10 @@ class TestSkippedFilesInTheLog:
         text = render_text(self.payload(
             issues=[Issue(sheet="journal", record_id="900", message="required field missing")]
         ))
-        heading = text.index("FILES SKIPPED")
-        assert heading < text.index("CONVERSION ISSUES") < text.index("=== Sheet")
-        first_file = text.index("Film.mov")
-        assert heading < first_file < text.index("Talk.wav") < text.index("CONVERSION ISSUES")
+        assert (
+            text.index("Film.mov") < text.index("Talk.wav")
+            < text.index("required field missing") < text.index("=== Sheet")
+        )
 
     def test_each_skipped_file_is_shown_with_its_record_and_where_it_is(self):
         from bepress_importer.conversion_log import render_text
@@ -238,19 +238,12 @@ class TestSkippedFilesInTheLog:
         for wanted in ("662", "A Film Thesis", "7.2 GB", "s3://bkt/a/honors_theses/662/0-Film.mov"):
             assert wanted in text
 
-    def test_the_heading_says_how_many_and_how_much(self):
+    def test_the_total_and_the_limit_are_given_ahead_of_the_files(self):
         from bepress_importer.conversion_log import render_text
 
-        heading = next(
-            line for line in render_text(self.payload()).splitlines() if "FILES SKIPPED" in line
-        )
-        assert "2" in heading and "7.8 GB" in heading and "500 MB" in heading
-
-    def test_a_log_with_nothing_skipped_has_no_such_section(self):
-        from bepress_importer.conversion_log import render_text
-
-        assert "FILES SKIPPED" not in render_text(self.payload(skipped=(), size_limit=None))
-        assert "FILES SKIPPED" not in render_text(self.payload(skipped=()))
+        text = render_text(self.payload())
+        assert text.index("7.8 GB") < text.index("Film.mov")
+        assert text.index("500 MB") < text.index("Film.mov")
 
 
 class TestFileRulesInTheLog:

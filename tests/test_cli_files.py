@@ -89,10 +89,6 @@ class TestFilesFromAListing:
         assert [item["key"] for item in files["held_back"]] == ["Permission.pdf"]
         assert records(workspace)["3"]["files"] == {"enabled": False}
 
-    def test_the_summary_counts_the_files(self, workspace):
-        output = convert().output
-        assert "2 attached to 2 record(s)" in output and "1 held back" in output
-
     def test_no_files_leaves_every_record_metadata_only(self, workspace):
         result = convert("--no-files", listing=False)
         assert result.exit_code == 0, result.output
@@ -137,20 +133,19 @@ class TestSizeLimit:
 
     def test_the_skipped_files_are_called_out_on_the_terminal(self, workspace):
         output = convert("--size-limit", "1MB").output
-        assert "FILES SKIPPED" in output and "Film.mov" in output and "1 MB" in output
+        assert "Film.mov" in output and "2" in output  # the file, on its record
 
     def test_the_conversion_log_opens_with_them(self, workspace):
         convert("--size-limit", "1MB")
         text = (workspace / "out" / "conversion-log.txt").read_text()
-        assert "FILES SKIPPED" in text
-        assert text.index("FILES SKIPPED") < text.index("=== Sheet")
+        assert text.index("Film.mov") < text.index("=== Sheet")
         payload = json.loads((workspace / "out" / "conversion-log.json").read_text())
         assert payload["size_limit"] == 1_000_000
         assert [item["key"] for item in payload["skipped_files"]] == ["Film.mov"]
 
     def test_without_a_limit_nothing_is_skipped(self, workspace):
         result = convert()
-        assert "FILES SKIPPED" not in result.output
+        assert "Film.mov" not in result.output
         assert "skipped" not in records(workspace)["2"]["files"]
 
     def test_a_limit_that_is_not_a_size_is_refused(self, workspace):

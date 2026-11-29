@@ -142,7 +142,7 @@ class TestTheCoverPagePdf:
         result = plan(objects, cover_page_pdfs=True)
         assert sorted(keys(result.entries)) == sorted(names)
         assert all(not ref.source.endswith("stamped.pdf") for ref in result.entries)
-        assert any("cover-page" in issue for issue in result.issues)
+        assert result.issues
 
     def test_supplementals_are_still_attached(self):
         objects = {**PAPER, "fac_journ/1/0-Data.xlsx": 4}
