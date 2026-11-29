@@ -1,5 +1,7 @@
 """Behavioural tests for validation rules: records in → findings (with proposals) out."""
 
+import pytest
+
 from bepress_importer.wrangle.rules import Proposal, available_rules, run_rules
 
 
@@ -239,3 +241,73 @@ class TestEmbargoPast:
         rec = record()
         rec["access"] = {"embargo": {"active": True, "until": "2030-01-01"}}
         assert findings_for("embargo-past", [rec], as_of="2026-07-28") == []
+
+
+S3 = "s3://bkt/archive/site/"
+
+
+def with_files(record_id="1", entries=None, **more):
+    made = record(record_id)
+    entries = (
+        {"Paper.pdf": {"key": "Paper.pdf", "size": 10, "source": S3 + f"a/{record_id}/Paper.pdf"}}
+        if entries is None else entries
+    )
+    made["files"] = {"enabled": bool(entries), **({"entries": entries} if entries else {}), **more}
+    return made
+
+
+class TestFiles:
+    def test_a_well_formed_record_has_no_findings(self):
+        held = [{"key": "Permission.pdf", "size": 4, "source": S3 + "a/1/0-Permission.pdf"}]
+        skipped = [{"key": "Film.mov", "size": 9000, "source": S3 + "a/1/Film.mov",
+                    "reason": "larger than the size limit of 1 KB"}]
+        assert findings_for("files", [with_files(held_back=held, skipped=skipped)]) == []
+
+    def test_a_record_without_files_has_no_findings(self):
+        assert findings_for("files", [record()]) == []
+
+    @pytest.mark.parametrize("missing", ["key", "size", "source"])
+    def test_an_entry_must_say_its_key_size_and_source(self, missing):
+        entry = {"key": "Paper.pdf", "size": 10, "source": S3 + "a/1/Paper.pdf"}
+        del entry[missing]
+        found = findings_for("files", [with_files(entries={"Paper.pdf": entry})])
+        assert [(f.record_id, f.field) for f in found] == [("1", "/files/entries/Paper.pdf")]
+        assert missing in found[0].note
+
+    @pytest.mark.parametrize("kind", ["held_back", "skipped"])
+    @pytest.mark.parametrize("missing", ["key", "size", "source"])
+    def test_held_back_and_skipped_files_must_too(self, kind, missing):
+        item = {"key": "X.pdf", "size": 10, "source": S3 + "a/1/X.pdf"}
+        del item[missing]
+        found = findings_for("files", [with_files(**{kind: [item]})])
+        assert len(found) == 1 and found[0].field.startswith(f"/files/{kind}")
+        assert missing in found[0].note
+
+    def test_an_entry_filed_under_another_name_is_reported(self):
+        entry = {"key": "Paper.pdf", "size": 10, "source": S3 + "a/1/Paper.pdf"}
+        found = findings_for("files", [with_files(entries={"Other.pdf": entry})])
+        assert [f.field for f in found] == ["/files/entries/Other.pdf"]
+
+    def test_a_key_used_by_two_records_is_reported_on_both(self):
+        found = findings_for("files", [with_files("1"), with_files("2"), with_files("3", {})])
+        assert sorted(f.record_id for f in found) == ["1", "2"]
+        assert all("Paper.pdf" in f.note for f in found)
+
+    def test_keys_that_differ_only_by_case_count_as_the_same(self):
+        other = {"paper.PDF": {"key": "paper.PDF", "size": 3, "source": S3 + "a/2/paper.PDF"}}
+        found = findings_for("files", [with_files("1"), with_files("2", other)])
+        assert sorted(f.record_id for f in found) == ["1", "2"]
+
+    def test_enabled_with_no_entries_is_reported(self):
+        broken = record()
+        broken["files"] = {"enabled": True}
+        found = findings_for("files", [broken])
+        assert [(f.record_id, f.field) for f in found] == [("1", "/files")]
+
+    def test_a_size_that_is_not_a_whole_number_is_reported(self):
+        entry = {"key": "Paper.pdf", "size": "big", "source": S3 + "a/1/Paper.pdf"}
+        assert len(findings_for("files", [with_files(entries={"Paper.pdf": entry})])) == 1
+
+    def test_a_source_that_is_not_an_s3_address_is_reported(self):
+        entry = {"key": "Paper.pdf", "size": 10, "source": "/etc/passwd"}
+        assert len(findings_for("files", [with_files(entries={"Paper.pdf": entry})])) == 1

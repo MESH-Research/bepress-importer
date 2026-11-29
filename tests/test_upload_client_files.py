@@ -298,3 +298,18 @@ class TestHeldBackFiles:
         upload(tmp_path, records, ServerTransport(replies={1: 400}))
         assert (tmp_path / "held" / "articles" / "1" / "Permission.pdf").exists()
         assert [r["kcworks_record_id"] for r in index_rows(tmp_path)] == [""]
+
+
+class TestBatchReportOfAnUnsentBatch:
+    def test_a_batch_held_for_its_files_is_reported_as_not_sent(self, tmp_path):
+        records = [a_record("1", "Paper.pdf")]
+        reports = []
+        upload(tmp_path, records, ServerTransport(), on_batch=reports.append,
+               remote=remote_for(records, missing=[f"{BASE}r/1/Paper.pdf"]))
+        assert reports[0].sent is False
+
+    def test_a_batch_that_reached_the_server_was_sent(self, tmp_path):
+        reports = []
+        upload(tmp_path, [a_record("1", "Paper.pdf")], ServerTransport(),
+               on_batch=reports.append)
+        assert reports[0].sent is True

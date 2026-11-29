@@ -335,3 +335,66 @@ def embargo_past(records: list[dict], as_of: str | None) -> list[Finding]:
                 )
             )
     return findings
+
+
+_FILE_FIELDS = ("key", "size", "source")
+
+
+def _file_problem(item: object) -> str | None:
+    """What is wrong with one file of a record, or None."""
+    if not isinstance(item, dict):
+        return "is not an object with key, size and source"
+    missing = [name for name in _FILE_FIELDS if item.get(name) in (None, "")]
+    if missing:
+        return f"has no {', '.join(missing)}"
+    size = item["size"]
+    if isinstance(size, bool) or not isinstance(size, int) or size < 0:
+        return f"size {size!r} is not a whole number of bytes"
+    if not re.fullmatch(r"s3://[^/\s]+/.+", str(item["source"])):
+        return f"source {item['source']!r} is not an s3://bucket/key address"
+    return None
+
+
+@_rule("files")
+def files(records: list[dict], as_of: str | None) -> list[Finding]:
+    """Each record's files are complete, and no file name is used twice."""
+    findings = []
+    users: dict[str, list[tuple[str, str]]] = {}
+    for record in records:
+        rid = record_id_of(record)
+        block = record.get("files")
+        if not isinstance(block, dict):
+            continue
+        entries = block.get("entries") or {}
+        if block.get("enabled") and not entries:
+            findings.append(
+                Finding("files", rid, "/files", block,
+                        note="files are enabled but no entries are listed")
+            )
+        for name, entry in entries.items():
+            problem = _file_problem(entry)
+            if problem is None and entry["key"] != name:
+                problem = f"is filed under {name!r} but its key is {entry['key']!r}"
+            if problem:
+                findings.append(
+                    Finding("files", rid, f"/files/entries/{name}", entry, note=problem)
+                )
+            users.setdefault(str(name).lower(), []).append((rid, name))
+        for kind in ("held_back", "skipped"):
+            for position, item in enumerate(block.get(kind) or []):
+                problem = _file_problem(item)
+                if problem:
+                    findings.append(
+                        Finding("files", rid, f"/files/{kind}/{position}", item, note=problem)
+                    )
+    for uses in users.values():
+        if len(uses) > 1:
+            findings.extend(
+                Finding(
+                    "files", rid, f"/files/entries/{name}", name,
+                    note=f"the file name {name!r} is used {len(uses)} times in this "
+                         "collection; KC Works matches files to records by name",
+                )
+                for rid, name in uses
+            )
+    return findings

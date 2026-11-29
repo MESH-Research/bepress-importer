@@ -672,6 +672,27 @@ def _read_api_key(api_key_env, api_key_file, reporter, default_env=None) -> str:
     return api_key
 
 
+def _echo_skipped_at_conversion(records: list[dict]) -> None:
+    """Remind the operator of the files conversion left out for their size."""
+    from bepress_importer.record_files import format_size
+    from bepress_importer.upload_files import skipped_files
+
+    skipped = skipped_files(records)
+    if not skipped:
+        return
+    total = format_size(sum(int(item.get("size", 0)) for item in skipped))
+    click.echo("")
+    click.echo(f"FILES SKIPPED AT CONVERSION: {len(skipped)} file(s), {total}")
+    for item in skipped:
+        click.echo(
+            f"  [{item['import_recid']}] {item.get('key')} "
+            f"({format_size(int(item.get('size', 0)))}) — {item['title']} — "
+            f"{item.get('reason', '')}"
+        )
+    click.echo("  These files are not in the import file and will not be uploaded.")
+    click.echo("")
+
+
 def _finish_upload(result, metadata_file: str, receipts_path, reporter,
                    batched: bool = False) -> None:
     """Write receipts, print the summary, and exit non-zero on failure.
@@ -718,9 +739,23 @@ def upload(metadata_file, collection_id, api_url, api_key_env, api_key_file, rec
     to its created record URL.
     """
     from bepress_importer.upload import build_form, upload_collection
+    from bepress_importer.upload_files import for_sending
 
     reporter = _debug_reporter(debug_mode)
     records = _load_upload_records(metadata_file, reporter)
+    with_files = sum(
+        1 for record in records
+        if isinstance(record.get("files"), dict)
+        and (record["files"].get("enabled") or record["files"].get("held_back"))
+    )
+    if with_files:
+        raise click.ClickException(
+            f"{with_files} record(s) in {metadata_file} have files, and `upload` sends "
+            "metadata only. Use `upload-client`, which fetches each record's files "
+            "and sends them with it."
+        )
+    _echo_skipped_at_conversion(records)
+    records = for_sending(records)
     api_url, target = _resolve_upload_target(api_url, collection_id, records, reporter)
     form = build_form(
         records,
@@ -764,33 +799,69 @@ def upload(metadata_file, collection_id, api_url, api_key_env, api_key_file, rec
 @_upload_options
 @click.option("--batch", "batch_size", type=click.IntRange(min=1), default=None,
               help="Send the records this many at a time, one request per batch "
-                   "(default: the whole file in one request).")
+                   "(default: the whole file in one request; with files, as many "
+                   "records as fit in --batch-bytes).")
+@click.option("--file-cache", "file_cache", default="file-cache", show_default=True,
+              type=click.Path(file_okay=False),
+              help="Where files fetched from the archive are kept, so each is "
+                   "downloaded once however many times the upload is run.")
+@click.option("--held-back", "held_back_dir", default="held-back-files", show_default=True,
+              type=click.Path(file_okay=False),
+              help="Where hidden files are saved instead of being sent; index.csv in "
+                   "it matches each file to its record.")
+@click.option("--batch-bytes", "batch_bytes", default="1GB", show_default=True,
+              metavar="SIZE",
+              help="Send at most this much file content in one request (e.g. 500MB, "
+                   "2GB). A record whose files are larger travels in a request of its own.")
 def upload_client_command(metadata_file, collection_id, api_url, api_key_env, api_key_file,
                           receipts_path, dry_run, debug_mode, notify_record_owners,
-                          all_or_none, batch_size) -> None:
+                          all_or_none, batch_size, file_cache, held_back_dir,
+                          batch_bytes) -> None:
     """Upload a collection JSON file via kcworks-import-client.
 
     Same route and receipts as `upload`, but the request is built and sent
     by MESH's client library rather than by this tool. The library cannot
     send review_required or strict_validation, so the server defaults apply.
+
+    Records that name files have them fetched from the archive (AWS
+    credentials needed) into --file-cache and sent with the record. Hidden
+    files are not sent: they are saved under --held-back.
     """
     from kcworks_import_client import ImportRequestError
 
+    from bepress_importer import s3
+    from bepress_importer.record_files import format_size, parse_size
     from bepress_importer.upload_client import (
         split_batches,
         upload_batches_via_client,
         upload_collection_via_client,
     )
+    from bepress_importer.upload_files import FileCache, HeldBackStore, record_bytes
 
+    try:
+        byte_limit = parse_size(batch_bytes)
+    except ValueError as exc:
+        raise click.BadParameter(str(exc), param_hint="--batch-bytes") from exc
     reporter = _debug_reporter(debug_mode)
     records = _load_upload_records(metadata_file, reporter)
     api_url, target = _resolve_upload_target(api_url, collection_id, records, reporter)
+    blocks = [r["files"] for r in records if isinstance(r.get("files"), dict)]
+    sending = sum(len(b.get("entries") or {}) for b in blocks if b.get("enabled"))
+    holding = sum(len(b.get("held_back") or []) for b in blocks)
+    has_files = bool(sending or holding)
+    _echo_skipped_at_conversion(records)
 
     if dry_run:
         batches = ""
-        if batch_size is not None:
-            batches = (f" in {len(split_batches(records, batch_size))} batch(es) "
-                       f"of up to {batch_size}")
+        if batch_size is not None or has_files:
+            count = len(split_batches(records, batch_size, byte_limit if has_files else None))
+            limits = [f"{batch_size} record(s)"] if batch_size is not None else []
+            limits += [format_size(byte_limit)] if has_files else []
+            batches = f" in {count} batch(es) of up to {' and '.join(limits)}"
+        if has_files:
+            total = format_size(sum(record_bytes(record) for record in records))
+            batches += (f"; {sending} file(s), {total}, would be fetched and sent, "
+                        f"{holding} held back (saved on disk, not sent)")
         if reporter:
             reporter.say("Dry run: no token needed and nothing will be POSTed. The client "
                          "library builds the request at send time; it would be given "
@@ -801,7 +872,7 @@ def upload_client_command(metadata_file, collection_id, api_url, api_key_env, ap
         return
 
     api_key = _read_api_key(api_key_env, api_key_file, reporter)
-    if batch_size is not None:
+    if batch_size is not None or has_files:
         result = upload_batches_via_client(
             records,
             collection_id,
@@ -813,7 +884,14 @@ def upload_client_command(metadata_file, collection_id, api_url, api_key_env, ap
             debug=reporter,
             metadata_file=metadata_file,
             on_batch=lambda report: click.echo(report.describe()),
+            batch_bytes=byte_limit if has_files else None,
+            cache=FileCache(Path(file_cache), s3.download) if has_files else None,
+            held_back=HeldBackStore(Path(held_back_dir)) if holding else None,
+            collection=Path(metadata_file).stem,
         )
+        if holding:
+            click.echo(f"held-back files → {held_back_dir} "
+                       f"(matched to records in {Path(held_back_dir) / 'index.csv'})")
         _finish_upload(result, metadata_file, receipts_path, reporter, batched=True)
         return
     try:

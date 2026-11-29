@@ -89,6 +89,8 @@ class BatchReport:
     # None when no response was received at all.
     status_code: int | None
     message: str
+    # False when the batch was held back before any request was made.
+    sent: bool = True
 
     @property
     def success(self) -> bool:
@@ -96,6 +98,8 @@ class BatchReport:
 
     @property
     def outcome(self) -> str:
+        if not self.sent:
+            return f"NOT SENT: {self.message}"
         if self.status_code is None:
             return f"no response: {self.message}"
         return f"HTTP {self.status_code}: {self.message}"
@@ -208,7 +212,7 @@ def upload_batches_via_client(
         except (FileFetchError, S3Unavailable) as exc:
             report = BatchReport(
                 number, len(batches), first, sent, None,
-                f"not sent, a file could not be fetched: {exc}",
+                f"a file could not be fetched: {exc}", sent=False,
             )
         except ImportRequestError as exc:
             report = BatchReport(number, len(batches), first, sent, None, str(exc))
