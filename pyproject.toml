@@ -11,6 +11,8 @@ dependencies = [
     "rich>=13",
     "requests>=2.31",
     "kcworks-import-client",
+    "boto3>=1.34",
+    "requests-toolbelt>=1.0",
 ]
 
 [project.scripts]
