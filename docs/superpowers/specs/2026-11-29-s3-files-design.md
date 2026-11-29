@@ -103,6 +103,8 @@ objected to it.
   way to match them to records.
 - Embargoed/restricted records have their files uploaded.
 - Large files are uploaded.
+- A `--size-limit` option sets a maximum file size; the log prominently
+  shows which files were skipped because of it.
 
 ## Design
 
@@ -168,6 +170,45 @@ uploader removes them before the request. A record with no files keeps
 - **`auto_convert.pdf` and `metadata.xml`**: left out. (Builder's call: the
   rendition is Bepress's, not the author's.)
 
+### Size limit
+
+`convert --size-limit SIZE` (`500MB`, `2GB`, `1.5GiB`, or a number of bytes;
+MB and GB are decimal, MiB and GiB binary). Without the option there is no
+limit. A file larger than the limit, whether it would have been an entry or
+held back, is left out of both and recorded on the record instead:
+
+```json
+"files": {
+  "enabled": true,
+  "entries": { … },
+  "skipped": [
+    {"key": "FINAL_NabeelJan_DCP_4444_4K.mov", "size": 7235000000,
+     "source": "s3://…/honors_theses/662/0-FINAL_NabeelJan_DCP_4444_4K.mov",
+     "reason": "larger than the size limit of 2 GB"}
+  ]
+}
+```
+
+A record whose every uploadable file is skipped has `"enabled": false` and
+keeps its `skipped` list. `skipped` is ours, like `source` and `held_back`:
+the uploader removes it before the request.
+
+(Builder's call: the limit is applied at conversion, not at upload, so that
+the import file still says exactly what will be uploaded and the conversion
+log is where skipped files are read. A different limit means converting
+again, which makes no request when a listing file is used.)
+
+Skipped files are shown prominently in three places:
+
+- `conversion-log.txt` opens with a "FILES SKIPPED" section before anything
+  else: the limit, the number of files and their total size, then one line
+  per file with collection, record id, title, file, size and S3 source,
+  largest first. `conversion-log.json` carries the same list.
+- `convert` prints the count, total size and the list on the terminal when
+  it finishes, set apart from the rest of its summary.
+- `upload-client` says before it sends anything how many files of the
+  metadata file were skipped at conversion, and lists them.
+
 ### File names on KC Works
 
 (Builder's call.) The key is the archive's object name, percent-decoded,
@@ -228,7 +269,8 @@ cannot be downloaded fails its batch before anything is sent, and the run
 carries on with the next batch, as it does for other batch failures.
 
 `check` validates that every entry has a key, a size and a source, and that
-keys are unique within the file.
+keys are unique within the file. `skipped` and `held_back` entries need the
+same three properties.
 
 ## Constraints
 
