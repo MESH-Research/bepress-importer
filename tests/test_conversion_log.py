@@ -186,3 +186,107 @@ class TestIssuesInTheLog:
         )
         assert payload["issues"] == []
         assert "required field" not in render_text(payload)
+
+
+class TestSkippedFilesInTheLog:
+    SKIPPED = (
+        ("theses", "662", "A Film Thesis", "Film.mov", 7_235_000_000,
+         "s3://bkt/a/honors_theses/662/0-Film.mov"),
+        ("articles", "12", "A Talk", "Talk.wav", 547_000_000, "s3://bkt/a/occupied/2/Talk.wav"),
+    )
+
+    def payload(self, skipped=SKIPPED, size_limit=500_000_000, issues=()):
+        from bepress_importer.conversion_log import build_payload
+        from bepress_importer.convert import SkippedFile
+
+        result = convert_golden()
+        return build_payload(
+            input_name="journal.csv", profile_name="golden", as_of=AS_OF,
+            sheet_docs=result.sheet_docs, value_changes=result.value_changes,
+            issues=list(issues),
+            skipped_files=[
+                SkippedFile(*item, reason="larger than the size limit of 500 MB")
+                for item in skipped
+            ],
+            size_limit=size_limit,
+        )
+
+    def test_the_payload_carries_the_limit_and_the_files(self):
+        payload = self.payload()
+        assert payload["size_limit"] == 500_000_000
+        assert [(item["collection"], item["record_id"], item["key"], item["size"])
+                for item in payload["skipped_files"]] == [
+            ("theses", "662", "Film.mov", 7_235_000_000), ("articles", "12", "Talk.wav", 547_000_000)
+        ]
+
+    def test_skipped_files_open_the_log_ahead_of_issues_and_sheets(self):
+        from bepress_importer.conversion_log import render_text
+        from bepress_importer.convert import Issue
+
+        text = render_text(self.payload(
+            issues=[Issue(sheet="journal", record_id="900", message="required field missing")]
+        ))
+        heading = text.index("FILES SKIPPED")
+        assert heading < text.index("CONVERSION ISSUES") < text.index("=== Sheet")
+        first_file = text.index("Film.mov")
+        assert heading < first_file < text.index("Talk.wav") < text.index("CONVERSION ISSUES")
+
+    def test_each_skipped_file_is_shown_with_its_record_and_where_it_is(self):
+        from bepress_importer.conversion_log import render_text
+
+        text = render_text(self.payload())
+        for wanted in ("662", "A Film Thesis", "7.2 GB", "s3://bkt/a/honors_theses/662/0-Film.mov"):
+            assert wanted in text
+
+    def test_the_heading_says_how_many_and_how_much(self):
+        from bepress_importer.conversion_log import render_text
+
+        heading = next(
+            line for line in render_text(self.payload()).splitlines() if "FILES SKIPPED" in line
+        )
+        assert "2" in heading and "7.8 GB" in heading and "500 MB" in heading
+
+    def test_a_log_with_nothing_skipped_has_no_such_section(self):
+        from bepress_importer.conversion_log import render_text
+
+        assert "FILES SKIPPED" not in render_text(self.payload(skipped=(), size_limit=None))
+        assert "FILES SKIPPED" not in render_text(self.payload(skipped=()))
+
+
+class TestFileRulesInTheLog:
+    def describe(self, files):
+        from bepress_importer.conversion_log import describe_sheet
+        from bepress_importer.profiles import Defaults, SheetProfile
+        from bepress_importer.readers import Table
+
+        table = Table(
+            name="Inventory",
+            columns=("context_key", "front_end_url", "has_fulltext", "native_filename",
+                     "supplemental_filenames", "left_over"),
+            rows=({"context_key": "1", "front_end_url": "u", "has_fulltext": "TRUE",
+                   "native_filename": "a.pdf", "supplemental_filenames": "b.pdf",
+                   "left_over": "x"},),
+        )
+        return describe_sheet(table, SheetProfile(match="*"), Defaults(), "c", files=files)
+
+    def test_a_sheet_whose_files_are_attached_says_where_they_come_from(self):
+        from bepress_importer.conversion_log import render_text
+        from bepress_importer.profiles import FileSettings
+
+        doc = self.describe(FileSettings(s3="s3://bkt/archive/site/"))
+        assert doc["files"]["s3"] == "s3://bkt/archive/site/"
+        assert doc["files"]["url_column"] == "front_end_url"
+        payload = {"input": "i", "profile": "p", "as_of": AS_OF, "issues": [],
+                   "sheets": [doc], "value_changes": []}
+        assert "s3://bkt/archive/site/" in render_text(payload)
+
+    def test_the_columns_that_locate_files_count_as_used(self):
+        from bepress_importer.profiles import FileSettings
+
+        doc = self.describe(FileSettings(s3="s3://bkt/archive/site/"))
+        assert doc["unmapped_columns"] == ["left_over"]
+
+    def test_a_sheet_converted_without_files_says_nothing_about_them(self):
+        doc = self.describe(None)
+        assert "files" not in doc
+        assert "front_end_url" in doc["unmapped_columns"]

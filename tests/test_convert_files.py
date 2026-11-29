@@ -216,3 +216,13 @@ def test_converting_twice_gives_the_same_records(tmp_path):
     second = convert(tmp_path, rows, options(archive))
     assert first.collections == second.collections
     assert first.value_changes == second.value_changes
+
+
+class TestSheetDocumentation:
+    def test_the_file_rules_are_documented_when_files_are_attached(self, tmp_path):
+        result = convert(tmp_path, [row("1", "fac_journ/1")], options(ARCHIVE))
+        assert result.sheet_docs[0]["files"]["s3"] == "s3://bkt/archive/site/"
+
+    def test_they_are_not_when_files_are_left_out(self, tmp_path):
+        result = convert(tmp_path, [row("1", "fac_journ/1")], None)
+        assert "files" not in result.sheet_docs[0]

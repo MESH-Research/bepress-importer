@@ -166,7 +166,8 @@ def convert_workbook(
             result.collections.setdefault(slug, []).extend(records)
             result.collections[slug].sort(key=lambda r: _sort_key(_record_id(r)))
             doc = conversion_log.describe_sheet(
-                block_table, block, profile.defaults, slug
+                block_table, block, profile.defaults, slug,
+                files=profile.files if files is not None else None,
             )
             if filter_doc:
                 doc["row_filter"] = filter_doc
