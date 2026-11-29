@@ -271,6 +271,21 @@ class TestHeldBackStore:
             store.write_index()
         assert [r["kcworks_record_id"] for r in index_rows(tmp_path / "held")] == ["new"]
 
+    def test_a_later_run_that_fails_does_not_forget_the_kc_works_record(self, tmp_path):
+        cache = FileCache(tmp_path / "cache", Remote())
+        first = HeldBackStore(tmp_path / "held")
+        first.keep("articles", record("123", held_back=("Permission.pdf",)), cache)
+        first.note_receipts({"123": {"record_id": "abc", "record_url": "u", "errors": []}})
+        first.write_index()
+        for receipts in (None, {"123": {"record_id": None, "record_url": None, "errors": ["x"]}}):
+            again = HeldBackStore(tmp_path / "held")
+            again.keep("articles", record("123", held_back=("Permission.pdf",)), cache)
+            if receipts:
+                again.note_receipts(receipts)
+            again.write_index()
+            row = index_rows(tmp_path / "held")[0]
+            assert (row["kcworks_record_id"], row["kcworks_record_url"]) == ("abc", "u")
+
     def test_a_record_with_nothing_held_back_leaves_no_trace(self, tmp_path):
         store = HeldBackStore(tmp_path / "held")
         store.keep("articles", record("123"), FileCache(tmp_path / "cache", Remote()))

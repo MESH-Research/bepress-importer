@@ -24,6 +24,9 @@ INDEX_COLUMNS = (
 )
 
 
+_KCWORKS_COLUMNS = ("kcworks_record_id", "kcworks_record_url")
+
+
 class FileFetchError(Exception):
     """A file could not be made ready: the wrong size arrived, or its
     address or name would put it outside the directory it belongs in."""
@@ -193,7 +196,13 @@ class HeldBackStore:
                 for line in csv.DictReader(handle):
                     row = {column: _from_cell(line.get(column) or "") for column in INDEX_COLUMNS}
                     rows[row["collection"], row["import_recid"], row["key"]] = row
-        rows.update(self._rows)
+        for key, row in self._rows.items():
+            earlier = rows.get(key)
+            if earlier and not row["kcworks_record_id"]:
+                # A run that did not import the record says nothing about
+                # the record an earlier run created.
+                row = {**row, **{name: earlier[name] for name in _KCWORKS_COLUMNS}}
+            rows[key] = row
         self._root.mkdir(parents=True, exist_ok=True)
         with open(path, "w", newline="", encoding="utf-8") as handle:
             writer = csv.DictWriter(handle, fieldnames=INDEX_COLUMNS)
