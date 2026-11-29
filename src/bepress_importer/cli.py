@@ -103,6 +103,70 @@ def _ror_resolver(profile, cache_path: str, lookup: bool) -> ror_api.RorResolver
     )
 
 
+def _file_options(profile, listing_path: str | None, *, no_files: bool,
+                  cover_page_pdfs: bool, size_limit: str | None):
+    """How this run attaches files, or None when it attaches none."""
+    from bepress_importer import s3
+    from bepress_importer.archive import ArchiveIndex, parse_listing
+    from bepress_importer.record_files import FileOptions, parse_size
+
+    limit = None
+    if size_limit is not None:
+        try:
+            limit = parse_size(size_limit)
+        except ValueError as exc:
+            raise click.BadParameter(str(exc), param_hint="--size-limit") from exc
+    if profile.files is None or no_files:
+        return None
+    if listing_path is not None:
+        try:
+            objects = parse_listing(Path(listing_path).read_text(encoding="utf-8"))
+        except ValueError as exc:
+            raise click.ClickException(f"{listing_path}: {exc}") from exc
+    else:
+        try:
+            objects = s3.list_objects(profile.files.s3)
+        except s3.S3Unavailable as exc:
+            raise click.ClickException(
+                f"the file archive {profile.files.s3} could not be listed ({exc}). "
+                "Make AWS credentials for it available, or pass --files-listing FILE "
+                "with a saved `aws s3 ls --recursive` listing of it, or pass "
+                "--no-files to convert without files."
+            ) from exc
+    _, prefix = s3.parse_s3_url(profile.files.s3)
+    return FileOptions(
+        index=ArchiveIndex(objects, prefix), cover_page_pdfs=cover_page_pdfs,
+        size_limit=limit,
+    )
+
+
+def _echo_files(result, size_limit: int | None) -> None:
+    """Say how many files were attached, and call out any left out for size."""
+    from bepress_importer.record_files import format_size
+
+    blocks = [record["files"] for records in result.collections.values() for record in records]
+    attached = sum(len(block.get("entries", {})) for block in blocks)
+    with_files = sum(1 for block in blocks if block.get("entries"))
+    held_back = sum(len(block.get("held_back", [])) for block in blocks)
+    click.echo(
+        f"files: {attached} attached to {with_files} record(s), {held_back} held back "
+        "(hidden files, saved on disk at upload)"
+    )
+    skipped = result.skipped_files
+    if not skipped:
+        return
+    total = format_size(sum(item.size for item in skipped))
+    limit = f", larger than the size limit of {format_size(size_limit)}" if size_limit else ""
+    click.echo("")
+    click.echo(f"FILES SKIPPED: {len(skipped)} file(s), {total}{limit}")
+    for item in skipped:
+        click.echo(
+            f"  [{item.collection} {item.record_id}] {item.key} ({format_size(item.size)})"
+        )
+    click.echo("  These files are not in the import files and will not be uploaded.")
+    click.echo("")
+
+
 @cli.command()
 @click.argument("input_file", type=click.Path(exists=True, dir_okay=False))
 @click.option("--profile", "profile_path", required=True,
@@ -122,9 +186,23 @@ def _ror_resolver(profile, cache_path: str, lookup: bool) -> ror_api.RorResolver
 @click.option("--no-ror-lookup", is_flag=True,
               help="Do not contact the ROR API: use only the ROR ids the profile "
                    "fixes and answers already in the cache.")
+@click.option("--files-listing", "files_listing", default=None,
+              type=click.Path(exists=True, dir_okay=False),
+              help="A saved `aws s3 ls --recursive` listing of the profile's file "
+                   "archive, used instead of listing it from S3.")
+@click.option("--no-files", is_flag=True,
+              help="Leave every record metadata-only, even when the profile names a "
+                   "file archive.")
+@click.option("--cover-page-pdfs", is_flag=True,
+              help="Attach the archive's cover-page PDF (stamped.pdf) in place of the "
+                   "author's original file, where one exists.")
+@click.option("--size-limit", "size_limit", default=None, metavar="SIZE",
+              help="Leave out files larger than this (e.g. 500MB, 2GB, 1.5GiB); they "
+                   "are listed at the top of the conversion log.")
 def convert(
     input_file: str, profile_path: str, output_dir: str, sheets: tuple[str, ...],
-    as_of: str | None, ror_cache: str, no_ror_lookup: bool
+    as_of: str | None, ror_cache: str, no_ror_lookup: bool, files_listing: str | None,
+    no_files: bool, cover_page_pdfs: bool, size_limit: str | None,
 ) -> None:
     """Convert an export to per-collection KC Works JSON.
 
@@ -134,6 +212,11 @@ def convert(
     When the profile turns on ROR lookups, creators' affiliations are matched
     against the ROR API (a result is used only when it has every word of the
     affiliation text) and the answers cached in --ror-cache.
+
+    When the profile names a file archive ([files]), each record's files are
+    looked up in it and written into the record's `files` field; nothing is
+    downloaded until upload. The archive is listed from S3 (AWS credentials
+    needed) unless --files-listing gives a saved listing.
     """
     workbook = read_workbook(input_file)
     if sheets:
@@ -153,8 +236,14 @@ def convert(
             )
     as_of = as_of or datetime.date.today().isoformat()  # noqa: DTZ011
 
+    file_options = _file_options(
+        profile, files_listing, no_files=no_files, cover_page_pdfs=cover_page_pdfs,
+        size_limit=size_limit,
+    )
     resolver = _ror_resolver(profile, ror_cache, lookup=not no_ror_lookup)
-    result = convert_workbook(workbook, profile, as_of=as_of, ror=resolver)
+    result = convert_workbook(
+        workbook, profile, as_of=as_of, ror=resolver, files=file_options
+    )
     if not result.collections:
         message = (
             f"no sheet in the input matched profile {profile.name!r} "
@@ -193,6 +282,8 @@ def convert(
         sheet_docs=result.sheet_docs,
         value_changes=result.value_changes,
         issues=result.issues,
+        skipped_files=result.skipped_files,
+        size_limit=file_options.size_limit if file_options else None,
     )
     write_json(out / "conversion-log.json", payload)
     (out / "conversion-log.txt").write_text(render_text(payload), encoding="utf-8")
@@ -205,6 +296,8 @@ def convert(
         )
     if result.unmatched_sheets:
         click.echo(f"unmatched sheets: {', '.join(result.unmatched_sheets)}")
+    if file_options is not None:
+        _echo_files(result, file_options.size_limit)
     click.echo(f"{len(result.issues)} conversion issue(s) → {out / 'report.json'}")
     click.echo(
         f"conversion log ({len(result.value_changes)} value changes) → "
