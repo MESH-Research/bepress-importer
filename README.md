@@ -110,7 +110,9 @@ uv run bepress-importer upload-client wrangled/fac_journ.json --collection-id <i
 
 `--batch N` sends the records `N` at a time, in file order, one request per
 batch (the last batch carries whatever is left). Without it the whole file
-goes in one request.
+goes in one request, unless its records have files: those are always sent in
+batches of at most `--batch-bytes` of files (see "Files from the S3
+archive"), so `--all-or-none` then holds within each batch.
 
 - Each batch is a separate import, so `--all-or-none` holds within a batch
   and not across the file: batches that have already gone through stay
@@ -225,7 +227,10 @@ In that folder:
 | `<n>-<name>` | a supplemental file | attached, unless the inventory lists it in `[brackets]` (hidden from the public): then held back |
 | anything else | the file the author deposited | attached |
 
-A record whose `has_fulltext` is not `TRUE` gets no main file. A file name
+A record whose `has_fulltext` is not `TRUE` is expected to have no main
+file. If its folder holds one all the same, the file **is attached** and the
+record is listed in the conversion issues, so check those before uploading
+if a `FALSE` can mean a withdrawn full text. A file name
 that two records of a collection share gets the record's folder in front of
 it (`honors_theses_662_VIEW.pdf`), because KC Works matches files to records
 by name.

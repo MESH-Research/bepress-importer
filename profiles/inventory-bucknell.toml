@@ -115,7 +115,9 @@ ror_lookup = true
 #     [brackets] in supplemental_filenames are hidden from the public: they
 #     are held back from KC Works and saved on disk at upload instead
 #   - anything else is the record's own file
-# A record whose has_fulltext is not TRUE gets no main file.
+# A record whose has_fulltext is not TRUE should have no main file; if its
+# folder holds one all the same, the file is attached and the record is
+# listed in the conversion issues.
 [files]
 s3 = "s3://bucknell-digital-commons-archive/archive/digitalcommons.bucknell.edu/"
 url_column = "front_end_url"
