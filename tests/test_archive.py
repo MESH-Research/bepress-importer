@@ -225,3 +225,12 @@ class TestSupplementalStanding:
         )
         name = "0-201602GEOG218_01___Permission_to_share_your_.pdf"
         assert supplemental_standing(name, column) == "ambiguous"
+
+    def test_a_whole_public_name_that_also_begins_a_longer_hidden_name_cannot_be_told_apart(self):
+        # the hidden file's name may have been cut down to exactly the public one
+        column = (
+            "[Analyzing Transportation Amenities in Shamokin - Permission.pdf], "
+            "Analyzing Transportation Amenities in Shamokin.pdf"
+        )
+        name = "0-Analyzing_Transportation_Amenities_in_Shamokin.pdf"
+        assert supplemental_standing(name, column) == "ambiguous"

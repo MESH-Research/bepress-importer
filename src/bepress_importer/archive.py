@@ -157,9 +157,10 @@ def supplemental_standing(object_name: str, column: str) -> str:
     hidden_names = {sanitise(name) for name in _BRACKETED.findall(column)}
     public_names = _public_names(column)
     hidden, public = bare in hidden_names, bare in public_names
-    if not (hidden or public) and len(stem) >= _CUT_FROM:
-        hidden = _begins(hidden_names, stem, extension)
-        public = _begins(public_names, stem, extension)
+    if len(stem) >= _CUT_FROM:
+        # a long name may be a cut one even when it is also a whole name
+        hidden = hidden or _begins(hidden_names, stem, extension)
+        public = public or _begins(public_names, stem, extension)
     if hidden and public:
         return "ambiguous"
     if hidden:
