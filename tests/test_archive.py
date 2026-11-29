@@ -154,6 +154,10 @@ class TestClassify:
 
 
 HANSEL = "[Hansel, Cianfrocca 2023 - Permission.pdf], Hansel, Cianfrocca 2023 - Report.pdf"
+LONG = (
+    "[Permissions - Analyzing Transportation Amenities in the City of Shamokin.pdf], "
+    "Research Symposium Poster - Analyzing Transportation Amenities, Shamokin.pdf"
+)
 
 
 class TestSupplementalStanding:
@@ -165,16 +169,30 @@ class TestSupplementalStanding:
         name = "1-Hansel__Cianfrocca_2023___Report.pdf"
         assert supplemental_standing(name, HANSEL) == "public"
 
-    def test_a_name_the_archive_cut_short_is_still_recognised(self):
-        assert supplemental_standing("0-Hansel__Cianfrocca_2023___Perm.pdf", HANSEL) == "hidden"
-        assert supplemental_standing("1-Hansel__Cianfrocca_2023___Rep.pdf", HANSEL) == "public"
+    def test_a_long_name_the_archive_cut_short_is_still_recognised(self):
+        hidden = "0-Permissions___Analyzing_Transportation_Amenities_in.pdf"
+        public = "1-Research_Symposium_Poster___Analyzing_Transportat.pdf"
+        assert supplemental_standing(hidden, LONG) == "hidden"
+        assert supplemental_standing(public, LONG) == "public"
+
+    def test_a_short_name_is_never_taken_for_the_start_of_a_longer_one(self):
+        # archive names are only cut when they are long
+        assert supplemental_standing("0-Report.pdf", "[Report - Permission.pdf]") == "unnamed"
+        assert supplemental_standing("0-Report.pdf", "Report - Final.pdf") == "unnamed"
 
     def test_a_file_the_inventory_does_not_name_is_unnamed(self):
         assert supplemental_standing("2-Something_Else.pdf", HANSEL) == "unnamed"
         assert supplemental_standing("0-Anything.pdf", "") == "unnamed"
 
+    def test_part_of_another_files_name_is_not_a_name(self):
+        column = "[Final Report.pdf], My Report.pdf"
+        assert supplemental_standing("0-Report.pdf", column) == "unnamed"
+        assert supplemental_standing("0-My.pdf", column) == "unnamed"
+
     def test_the_extension_has_to_agree(self):
         assert supplemental_standing("0-Report.pdf", "[Report.docx], Report.pdf") == "public"
+        cut = "0-Permissions___Analyzing_Transportation_Amenities_in.docx"
+        assert supplemental_standing(cut, LONG) == "unnamed"
 
     def test_the_position_in_the_column_is_not_the_number_on_the_object(self):
         column = "Tables.xlsx, [Permission.pdf]"
@@ -186,7 +204,24 @@ class TestSupplementalStanding:
         assert supplemental_standing("21-22_Author_Index.pdf", column) == "hidden"
         assert supplemental_standing("0-01_Cover.pdf", column) == "public"
 
+    def test_a_public_name_with_commas_in_it_is_one_name(self):
+        column = "Chen 2017, The State, the Gentry, and Local Institutions.pdf, [Form.pdf]"
+        name = "0-Chen_2017__The_State__the_Gentry__and_Local_Institutions.pdf"
+        assert supplemental_standing(name, column) == "public"
+
     def test_a_public_file_is_not_hidden_by_a_hidden_file_whose_name_begins_the_same(self):
         column = "[Report - Permission.pdf], Report.pdf"
         assert supplemental_standing("1-Report.pdf", column) == "public"
         assert supplemental_standing("0-Report___Permission.pdf", column) == "hidden"
+
+    def test_a_name_listed_both_hidden_and_public_cannot_be_told_apart(self):
+        column = "[Music Social Justice.mp3], Music Social Justice.mp3"
+        assert supplemental_standing("0-Music_Social_Justice.mp3", column) == "ambiguous"
+
+    def test_a_cut_name_that_begins_a_hidden_and_a_public_name_cannot_be_told_apart(self):
+        column = (
+            "201602GEOG218_01 - Permission to share your work on Community Cohesion - 2.pdf, "
+            "[201602GEOG218_01 - Permission to share your work on Community Cohesion - 1.pdf]"
+        )
+        name = "0-201602GEOG218_01___Permission_to_share_your_.pdf"
+        assert supplemental_standing(name, column) == "ambiguous"

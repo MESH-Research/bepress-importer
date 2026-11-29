@@ -111,25 +111,57 @@ def classify(objects: dict[str, int]) -> FolderFiles:
     return files
 
 
+#: The archive cuts long supplemental names short (seen from 39 characters
+#: up); a shorter name is only ever a whole name.
+_CUT_FROM = 30
+
+
+def _public_names(column: str) -> set[str]:
+    """Every name the unbracketed part of the column could be listing.
+
+    Names are separated by commas and may contain commas, so each run of
+    consecutive comma-separated pieces is a candidate.
+    """
+    pieces = _BRACKETED.sub("", column).split(",")
+    names = set()
+    for start in range(len(pieces)):
+        for end in range(start + 1, len(pieces) + 1):
+            name = ",".join(pieces[start:end]).strip()
+            if name:
+                names.add(sanitise(name))
+    return names
+
+
+def _begins(names, stem: str, extension: str) -> bool:
+    """Whether one of the names starts with the stem and has the extension."""
+    for name in names:
+        name_stem, _, name_extension = name.rpartition(".")
+        if name_extension.lower() == extension.lower() and name_stem.startswith(stem):
+            return True
+    return False
+
+
 def supplemental_standing(object_name: str, column: str) -> str:
-    """Whether the inventory shows a supplemental as "hidden" or "public",
-    or does not name it at all ("unnamed").
+    """How the inventory shows a supplemental: "hidden", "public", "ambiguous"
+    when it fits a hidden and a public name alike, or "unnamed" when the
+    inventory does not list it. Only "public" files are safe to publish.
 
     The inventory's column lists the names with the hidden ones in square
-    brackets. Names contain commas, the order is not the archive's, and the
-    archive cuts long names short, so each side is compared after sanitising:
-    a whole name first, then a name that begins with the object's stem.
+    brackets. Its order is not the archive's, and the archive cuts long
+    names short, so each side is compared after sanitising: whole names
+    first, and for a name long enough to have been cut, names beginning
+    with it. Part of a name is never a match.
     """
     bare = _SUPPLEMENTAL.sub("", object_name, count=1)
     stem, _, extension = bare.rpartition(".")
-    hidden = [sanitise(name) for name in _BRACKETED.findall(column)]
-    public = sanitise(_BRACKETED.sub("", column))
-    if bare in hidden:
+    hidden_names = {sanitise(name) for name in _BRACKETED.findall(column)}
+    public_names = _public_names(column)
+    hidden, public = bare in hidden_names, bare in public_names
+    if not (hidden or public) and len(stem) >= _CUT_FROM:
+        hidden = _begins(hidden_names, stem, extension)
+        public = _begins(public_names, stem, extension)
+    if hidden and public:
+        return "ambiguous"
+    if hidden:
         return "hidden"
-    if bare and bare in public:
-        return "public"
-    for name in hidden:
-        hidden_stem, _, hidden_extension = name.rpartition(".")
-        if hidden_extension.lower() == extension.lower() and hidden_stem.startswith(stem):
-            return "hidden"
-    return "public" if stem and stem in public else "unnamed"
+    return "public" if public else "unnamed"
