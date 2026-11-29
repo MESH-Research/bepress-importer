@@ -111,13 +111,38 @@ class TestTheCoverPagePdf:
             "s3://bkt/archive/site/fac_journ/1/Paper.pdf"
         ]
 
-    def test_it_replaces_every_main_file_of_a_two_file_record(self):
+    def test_it_replaces_only_the_pdf_of_a_two_file_record(self):
+        objects = {
+            "fac_journ/1/Interview.WAV": 10, "fac_journ/1/Transcription.pdf": 9,
+            "fac_journ/1/stamped.pdf": 12,
+        }
+        result = plan(objects, cover_page_pdfs=True)
+        assert sorted((ref.key, ref.size, ref.source.rsplit("/", 1)[1])
+                      for ref in result.entries) == [
+            ("Interview.WAV", 10, "Interview.WAV"),
+            ("Transcription.pdf", 12, "stamped.pdf"),
+        ]
+
+    def test_the_other_file_keeps_its_name_when_it_shares_the_pdfs_stem(self):
         objects = {
             "fac_journ/1/Slides.pptx": 10, "fac_journ/1/Slides.pdf": 9,
             "fac_journ/1/stamped.pdf": 12,
         }
         result = plan(objects, cover_page_pdfs=True)
-        assert [(ref.key, ref.size) for ref in result.entries] == [("Slides.pdf", 12)]
+        assert sorted((ref.key, ref.size) for ref in result.entries) == [
+            ("Slides.pdf", 12), ("Slides.pptx", 10)
+        ]
+
+    @pytest.mark.parametrize(
+        "names", [("One.pdf", "Two.pdf"), ("Talk.pptx", "Notes.docx")]
+    )
+    def test_it_is_not_used_when_it_cannot_be_matched_to_one_of_several_files(self, names):
+        objects = {f"fac_journ/1/{name}": 10 for name in names}
+        objects["fac_journ/1/stamped.pdf"] = 12
+        result = plan(objects, cover_page_pdfs=True)
+        assert sorted(keys(result.entries)) == sorted(names)
+        assert all(not ref.source.endswith("stamped.pdf") for ref in result.entries)
+        assert any("cover-page" in issue for issue in result.issues)
 
     def test_supplementals_are_still_attached(self):
         objects = {**PAPER, "fac_journ/1/0-Data.xlsx": 4}

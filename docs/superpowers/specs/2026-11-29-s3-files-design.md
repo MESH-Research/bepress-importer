@@ -150,8 +150,11 @@ uploader removes them before the request. A record with no files keeps
   folder (one case, `fac_conf/2`), each row takes the file its
   `native_filename` names, compared after sanitising.
 - **Cover-page flag**: `convert --cover-page-pdfs`. Where the folder has a
-  `stamped.pdf`, it replaces the record's main file(s). Records without one
-  keep their original.
+  `stamped.pdf`, it stands in for the record's main file, or, where the
+  record has several main files, for the one PDF among them; the others
+  stay attached. Where it cannot be matched to one file (several PDFs, or
+  several files and no PDF) it is not used, and that is reported. Records
+  without one keep their original.
 - **Public supplementals**: entries.
 - **Hidden supplementals**: `held_back`, never entries.
 - **Telling the two apart.** The column is not split on commas (names
@@ -298,8 +301,6 @@ unless the record says otherwise.
 - **Request size.** The Import API reference states no limit, and recommends
   a zip above three or four files. Whether the server accepts a multi-GB
   request is unknown. The first staging run should include one large file.
-- **The cover-page flag and two-file records.** `stamped.pdf` replaces both
-  main files, though it was made from one of them.
 - **`auto_convert.pdf` is dropped**, so a `.docx` original has no PDF
   preview on KC Works.
 

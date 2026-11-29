@@ -131,13 +131,27 @@ def plan_record_files(
             "(attached)"
         )
     chosen: list[FileRef] = []
-    if folder.stamped is not None and options.cover_page_pdfs and main:
-        stem = _key(next(iter(main))).rpartition(".")[0] or _key(next(iter(main)))
-        chosen.append(
-            FileRef(f"{stem}.pdf", folder.stamped, source + COVER_PAGE_PDF, "cover page")
-        )
-    elif main:
-        chosen += [FileRef(_key(name), size, source + name, "original") for name, size in main.items()]
+    if main:
+        chosen = [
+            FileRef(_key(name), size, source + name, "original") for name, size in main.items()
+        ]
+        if folder.stamped is not None and options.cover_page_pdfs:
+            # The cover-page PDF was made from one file. It stands in for
+            # that file alone: a record's other files (a recording beside
+            # its transcript, slides beside their PDF) are still attached.
+            pdfs = [n for n, ref in enumerate(chosen) if ref.key.lower().endswith(".pdf")]
+            stands_for = pdfs[0] if len(pdfs) == 1 else 0 if len(chosen) == 1 else None
+            if stands_for is None:
+                plan.issues.append(
+                    f"the cover-page PDF is not used: the archive folder has {len(chosen)} "
+                    "main files and it cannot be told which of them it was made from"
+                )
+            else:
+                key = chosen[stands_for].key
+                stem = key.rpartition(".")[0] or key
+                chosen[stands_for] = FileRef(
+                    f"{stem}.pdf", folder.stamped, source + COVER_PAGE_PDF, "cover page"
+                )
     elif folder.stamped is not None:
         key = plan.folder.replace("/", "_") + ".pdf"
         chosen.append(FileRef(key, folder.stamped, source + COVER_PAGE_PDF, "cover page"))
