@@ -8,6 +8,7 @@ client export means a new profile file, not new code.
 from __future__ import annotations
 
 import fnmatch
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -130,6 +131,21 @@ class Affiliations:
 
 
 @dataclass(frozen=True)
+class FileSettings:
+    """Where the records' files are, and the columns that tell them apart.
+
+    s3: the archive's location, "s3://bucket/prefix/" (Bepress Archive
+    layout: one folder per record, at the path of the record's URL).
+    """
+
+    s3: str
+    url_column: str = "front_end_url"
+    fulltext_column: str = "has_fulltext"
+    original_column: str = "native_filename"
+    supplemental_column: str = "supplemental_filenames"
+
+
+@dataclass(frozen=True)
 class SheetProfile:
     match: str
     resource_type: ResourceTypeMapping | None = None
@@ -150,6 +166,7 @@ class Profile:
     defaults: Defaults
     sheets: tuple[SheetProfile, ...]
     signature_columns: tuple[str, ...] = ()
+    files: FileSettings | None = None
 
     def match_sheet(
         self, sheet_name: str, columns: tuple[str, ...] | None = None
@@ -226,7 +243,25 @@ def load_profile(path: str | Path, known_transforms: set[str] | None = None) -> 
         defaults=defaults,
         sheets=sheets,
         signature_columns=tuple(head.get("signature_columns", [])),
+        files=_parse_files(data.get("files"), path),
     )
+
+
+def _parse_files(raw: dict | None, path: Path) -> FileSettings | None:
+    if raw is None:
+        return None
+    location = raw.get("s3")
+    if not isinstance(location, str) or not re.fullmatch(r"s3://[^/\s]+(/.*)?", location):
+        raise ProfileError(
+            f"{path}: [files] needs s3 = \"s3://bucket/prefix/\", the location of "
+            f"the archive holding the records' files (got {location!r})"
+        )
+    columns = {
+        name: raw[name]
+        for name in ("url_column", "fulltext_column", "original_column", "supplemental_column")
+        if name in raw
+    }
+    return FileSettings(s3=location.rstrip("/") + "/", **columns)
 
 
 def _parse_affiliations(raw: dict | None, path: Path) -> Affiliations | None:
