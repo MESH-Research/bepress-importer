@@ -200,6 +200,8 @@ def _attach_files(
             )
             for record in records
         ]
+        for record, plan in zip(records, plans, strict=True):
+            plan.record_id = _record_id(record)
         make_keys_unique(plans)
         for record, plan in zip(records, plans, strict=True):
             record_id = _record_id(record)

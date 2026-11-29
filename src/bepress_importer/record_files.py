@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import urllib.parse
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
 from bepress_importer.archive import (
@@ -43,6 +44,7 @@ class RecordFiles:
     skipped: list[tuple[FileRef, str]] = field(default_factory=list)
     issues: list[str] = field(default_factory=list)
     folder: str | None = None
+    record_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -214,23 +216,41 @@ def make_keys_unique(plans: list[RecordFiles]) -> None:
 
     KC Works matches uploaded files to records by name. A name that more
     than one record uses, whatever its case, gets the record's folder in
-    front of it ("honors_theses_662_VIEW.pdf"). Files skipped for their size
-    count, so a name does not change when the size limit does.
+    front of it ("honors_theses_662_VIEW.pdf"). Should that still leave two
+    records with one name (two records in one folder, or a file already
+    named like that), the record's id goes in front as well. Files skipped
+    for their size count, so a name does not change when the size limit does.
     """
-    users: dict[str, set[int]] = {}
-    for number, plan in enumerate(plans):
-        refs = plan.entries + [ref for ref, _ in plan.skipped if _uploadable(ref.kind)]
-        for ref in refs:
-            users.setdefault(ref.key.casefold(), set()).add(number)
 
-    def told_apart(plan: RecordFiles, ref: FileRef) -> FileRef:
-        if len(users.get(ref.key.casefold(), ())) < 2 or not _uploadable(ref.kind):
-            return ref
-        return replace(ref, key=f"{(plan.folder or '').replace('/', '_')}_{ref.key}")
+    def shared() -> set[str]:
+        users: dict[str, set[int]] = {}
+        for number, plan in enumerate(plans):
+            for ref in plan.entries + [ref for ref, _ in plan.skipped]:
+                if _uploadable(ref.kind):
+                    users.setdefault(ref.key.casefold(), set()).add(number)
+        return {key for key, records in users.items() if len(records) > 1}
 
-    for plan in plans:
-        plan.entries = [told_apart(plan, ref) for ref in plan.entries]
-        plan.skipped = [(told_apart(plan, ref), reason) for ref, reason in plan.skipped]
+    def tell_apart(prefix: Callable[[int, RecordFiles], str]) -> bool:
+        """Put a prefix on every shared name; False when none is shared."""
+        clashing = shared()
+        for number, plan in enumerate(plans):
+
+            def renamed(ref: FileRef, start: str = prefix(number, plan)) -> FileRef:
+                if ref.key.casefold() not in clashing or not _uploadable(ref.kind):
+                    return ref
+                return replace(ref, key=f"{start}_{ref.key}")
+
+            plan.entries = [renamed(ref) for ref in plan.entries]
+            plan.skipped = [(renamed(ref), reason) for ref, reason in plan.skipped]
+        return bool(clashing)
+
+    if not tell_apart(lambda _, plan: (plan.folder or "").replace("/", "_")):
+        return
+    if not tell_apart(lambda number, plan: plan.record_id or str(number + 1)):
+        return
+    for _ in range(3):  # ids that repeat: the record's place in the file settles it
+        if not tell_apart(lambda number, _: str(number + 1)):
+            return
 
 
 def _listed(ref: FileRef) -> dict:

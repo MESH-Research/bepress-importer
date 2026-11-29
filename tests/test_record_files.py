@@ -364,6 +364,38 @@ class TestMakeKeysUnique:
         make_keys_unique([first, second])
         assert keys(first.held_back) == ["Permission.pdf"]
 
+    def test_two_records_in_one_folder_still_get_names_of_their_own(self):
+        first = a_plan("fac_conf/2", "ASLE2011.pdf", "Sirsi2005.ppt")
+        second = a_plan("fac_conf/2", "ASLE2011.pdf", "Sirsi2005.ppt")
+        first.record_id, second.record_id = "101", "102"
+        make_keys_unique([first, second])
+        names = keys(first.entries) + keys(second.entries)
+        assert len({name.casefold() for name in names}) == 4
+        assert all(name.endswith(("ASLE2011.pdf", "Sirsi2005.ppt")) for name in names)
+
+    def test_a_name_made_by_telling_two_apart_cannot_land_on_a_third_records(self):
+        plans = [a_plan("a/1", "VIEW.pdf"), a_plan("a/2", "VIEW.pdf"),
+                 a_plan("a/3", "a_1_VIEW.pdf")]
+        for number, made in enumerate(plans):
+            made.record_id = str(number + 1)
+        make_keys_unique(plans)
+        names = [name for made in plans for name in keys(made.entries)]
+        assert len({name.casefold() for name in names}) == 3
+
+    def test_records_without_an_id_are_still_told_apart(self):
+        plans = [a_plan("t/1", "VIEW.pdf"), a_plan("t/1", "VIEW.pdf")]
+        make_keys_unique(plans)
+        assert len({keys(made.entries)[0].casefold() for made in plans}) == 2
+
+    def test_telling_apart_gives_the_same_names_every_time(self):
+        def made():
+            plans = [a_plan("t/1", "VIEW.pdf"), a_plan("t/1", "VIEW.pdf")]
+            plans[0].record_id, plans[1].record_id = "5", "6"
+            make_keys_unique(plans)
+            return [keys(one.entries) for one in plans]
+
+        assert made() == made()
+
 
 class TestFilesBlock:
     def test_entries_are_keyed_by_name_with_size_and_source(self):

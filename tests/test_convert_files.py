@@ -159,6 +159,14 @@ class TestNamesWithinACollection:
         assert list(records["1"]["files"]["entries"]) == ["Sirsi2005.ppt"]
         assert list(records["2"]["files"]["entries"]) == ["ASLE2011.pdf"]
 
+    def test_two_rows_with_one_folder_naming_neither_file_do_not_share_a_name(self, tmp_path):
+        archive = {"fac_conf/2/ASLE2011.pdf": 10, "fac_conf/2/Sirsi2005.ppt": 11}
+        rows = [row("1", "fac_conf/2", native_filename="Lost.pdf"),
+                row("2", "fac_conf/2", native_filename="Gone.pdf")]
+        records = by_id(convert(tmp_path, rows, options(archive)))
+        names = [name for recid in ("1", "2") for name in records[recid]["files"]["entries"]]
+        assert len(names) == 4 and len({name.casefold() for name in names}) == 4
+
 
 class TestWhatIsReported:
     def test_a_full_text_that_cannot_be_found_is_an_issue_on_its_record(self, tmp_path):
