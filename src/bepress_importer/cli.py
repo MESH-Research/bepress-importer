@@ -940,12 +940,18 @@ def upload_client_command(metadata_file, collection_id, api_url, api_key_env, ap
               help="Ops note for the server's audit log (default: names the collection).")
 @click.option("--batch-size", type=click.IntRange(1, 100), default=25, show_default=True,
               help="Records per hard-delete request (the server accepts at most 100).")
+@click.option("--dry-run", is_flag=True,
+              help="List the records that would be deleted, and delete nothing. "
+                   "Needs no confirmation flag.")
 def hard_delete_command(collection_slug, confirmed, production_confirmed, cascade, api_url,
-                        api_key_env, api_key_file, note, batch_size) -> None:
+                        api_key_env, api_key_file, note, batch_size, dry_run) -> None:
     """Permanently delete every record in a KC Works collection.
 
     Meant for clearing test imports on dev and staging. Uses the REST
     hard-delete API with its own key, and logs each record to stdout.
+
+    With --dry-run the collection is only listed: each record that would be
+    deleted is named, and nothing is deleted.
     """
     import os
 
@@ -959,12 +965,13 @@ def hard_delete_command(collection_slug, confirmed, production_confirmed, cascad
 
     api_url = api_url or os.environ.get(API_URL_ENV) or DEFAULT_API_URL
     target = f"every record in collection {collection_slug!r} on {api_url}"
-    if not confirmed:
+    if not confirmed and not dry_run:
         raise click.ClickException(
             f"This would permanently delete {target}. Pass --yes-i-want-to-run-this "
-            "to go ahead. Nothing was contacted or deleted."
+            "to go ahead, or --dry-run to list the records without deleting them. "
+            "Nothing was contacted or deleted."
         )
-    if is_production(api_url) and not production_confirmed:
+    if is_production(api_url) and not production_confirmed and not dry_run:
         raise click.ClickException(
             f"{api_url} is the PRODUCTION instance. To permanently delete {target}, "
             "also pass --yes-i-want-to-run-this-on-production; for dev or staging, "
@@ -980,6 +987,7 @@ def hard_delete_command(collection_slug, confirmed, production_confirmed, cascad
             note=note,
             batch_size=batch_size,
             log=click.echo,
+            dry_run=dry_run,
         )
     except HardDeleteError as exc:
         raise click.ClickException(str(exc)) from exc

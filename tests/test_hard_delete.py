@@ -575,3 +575,163 @@ class TestHardDeleteCommand:
         )
         assert result.exit_code != 0
         assert self.server.requests == []
+
+
+class TestDryRun:
+    """A dry run lists what a real run would delete, and deletes nothing."""
+
+    def plan(self, server, slug="parent", **kwargs):
+        kwargs.setdefault("api_url", STAGING)
+        return hard_delete_collection(
+            slug, api_key=DELETE_KEY, session=session_with(server), dry_run=True, **kwargs
+        )
+
+    def really_delete(self, server, slug="parent", **kwargs):
+        return hard_delete_collection(
+            slug, api_key=DELETE_KEY, api_url=STAGING, session=session_with(server), **kwargs
+        )
+
+    def test_nothing_is_deleted(self):
+        server = FakeKCWorks().add_collection("coll").add_records("a", 7, "coll")
+        result = self.plan(server, "coll")
+        assert len(server.recids_in("coll")) == 7
+        assert server.batch_sizes == []
+        assert result.dry_run is True
+        assert result.outcomes == []
+        assert result.success
+
+    def test_it_names_every_record_a_real_run_would_delete(self):
+        server = FakeKCWorks().add_collection("coll").add_collection("other")
+        server.add_records("a", 7, "coll").add_records("b", 3, "other")
+        result = self.plan(server, "coll")
+        assert sorted(result.planned) == [f"a-{n:05d}" for n in range(7)]
+
+    @pytest.mark.parametrize("cascade", [False, True])
+    def test_it_agrees_with_a_real_run_about_sub_collections(self, cascade):
+        planned = self.plan(nested_server(), cascade=cascade)
+        real = self.really_delete(nested_server(), cascade=cascade)
+        assert sorted(planned.planned) == sorted(o.recid for o in real.outcomes)
+        assert sorted(planned.skipped) == sorted(real.skipped)
+        assert sorted(planned.subcollections) == sorted(real.subcollections)
+        assert planned.cascade is cascade
+
+    def test_cascade_is_planned_without_touching_any_collection(self):
+        server = nested_server()
+        self.plan(server, cascade=True)
+        assert len(server.records) == 14
+
+    def test_each_record_is_named_once(self):
+        result = self.plan(nested_server(), cascade=True)
+        assert len(result.planned) == len(set(result.planned)) == 10
+
+    def test_an_empty_collection_has_nothing_planned(self):
+        result = self.plan(FakeKCWorks().add_collection("coll"), "coll")
+        assert result.planned == [] and result.incomplete is False
+
+    def test_a_listing_the_server_cuts_short_is_reported_as_incomplete(self):
+        server = FakeKCWorks(result_window=300).add_collection("coll")
+        server.add_records("a", 750, "coll")
+        result = self.plan(server, "coll")
+        assert result.incomplete is True
+        assert 0 < len(result.planned) < 750
+        assert len(server.recids_in("coll")) == 750
+
+    def test_a_complete_listing_is_not_marked_incomplete(self):
+        server = FakeKCWorks().add_collection("coll").add_records("a", 250, "coll")
+        result = self.plan(server, "coll")
+        assert result.incomplete is False
+        assert len(result.planned) == 250
+
+    def test_unknown_collection_is_an_error_naming_the_slug(self):
+        with pytest.raises(HardDeleteError) as error:
+            self.plan(FakeKCWorks().add_collection("coll"), "nope")
+        assert "nope" in str(error.value)
+
+    def test_the_log_names_each_record_but_claims_no_deletion_and_never_shows_the_key(self):
+        server = FakeKCWorks().add_collection("coll").add_records("a", 4, "coll")
+        lines = []
+        self.plan(server, "coll", log=lines.append)
+        for number in range(4):
+            assert sum(1 for line in lines if f"a-{number:05d}" in line) == 1
+        assert not any(line.startswith(("DELETED", "FAILED")) for line in lines)
+        assert DELETE_KEY not in "\n".join(lines)
+
+    def test_the_log_names_records_that_would_be_skipped(self):
+        lines = []
+        self.plan(nested_server(), log=lines.append)
+        assert any("shared-00000" in line and line.startswith("SKIPPED") for line in lines)
+
+    def test_listing_still_works_when_the_key_is_refused_for_reads(self):
+        server = FakeKCWorks().add_collection("coll").add_records("a", 3, "coll")
+        server.listing_rejects_token = True
+        assert len(self.plan(server, "coll").planned) == 3
+
+
+class TestDryRunCommand:
+    def run(self, monkeypatch, *args, server=None, env=None):
+        self.server = server or FakeKCWorks().add_collection("coll").add_records("a", 5, "coll")
+        monkeypatch.setattr(hard_delete, "make_session", lambda: session_with(self.server))
+        base_env = {
+            "KCWORKS_IMPORT_API_URL": "",
+            "KCWORKS_IMPORT_API_KEY": "",
+            "KCWORKS_HARD_DELETE_API_KEY": DELETE_KEY,
+        }
+        return CliRunner().invoke(
+            cli, ["hard-delete", *map(str, args)], env={**base_env, **(env or {})}
+        )
+
+    def test_it_lists_the_records_and_deletes_nothing(self, monkeypatch):
+        result = self.run(monkeypatch, "coll", "--api-url", STAGING, "--dry-run")
+        assert result.exit_code == 0, result.output
+        assert len(self.server.recids_in("coll")) == 5
+        assert self.server.batch_sizes == []
+        for number in range(5):
+            assert f"a-{number:05d}" in result.stdout
+        assert "works.hcommons-staging.org" in result.stdout
+        assert DELETE_KEY not in result.output
+
+    def test_it_needs_no_confirmation_flag(self, monkeypatch):
+        result = self.run(monkeypatch, "coll", "--api-url", STAGING, "--dry-run")
+        assert result.exit_code == 0, result.output
+
+    def test_it_runs_against_production_without_the_production_flag(self, monkeypatch):
+        result = self.run(monkeypatch, "coll", "--api-url", PRODUCTION, "--dry-run")
+        assert result.exit_code == 0, result.output
+        assert len(self.server.recids_in("coll")) == 5
+        assert "a-00000" in result.stdout
+
+    def test_it_deletes_nothing_even_with_every_confirmation_flag(self, monkeypatch):
+        result = self.run(
+            monkeypatch, "coll", "--api-url", PRODUCTION, "--dry-run",
+            "--yes-i-want-to-run-this", "--yes-i-want-to-run-this-on-production",
+        )
+        assert result.exit_code == 0, result.output
+        assert len(self.server.recids_in("coll")) == 5
+        assert self.server.batch_sizes == []
+
+    def test_sub_collections_are_listed_only_with_cascade(self, monkeypatch):
+        result = self.run(
+            monkeypatch, "parent", "--api-url", STAGING, "--dry-run", server=nested_server(),
+        )
+        plain = result.stdout
+        result = self.run(
+            monkeypatch, "parent", "--api-url", STAGING, "--dry-run", "--cascade",
+            server=nested_server(),
+        )
+        assert "childonly-00000" not in plain
+        assert "childonly-00000" in result.stdout
+        assert len(self.server.records) == 14
+
+    def test_unknown_collection_exits_nonzero(self, monkeypatch):
+        result = self.run(monkeypatch, "nope", "--api-url", STAGING, "--dry-run")
+        assert result.exit_code != 0
+        assert "nope" in result.output
+
+    def test_missing_key_names_the_hard_delete_variable(self, monkeypatch):
+        result = self.run(
+            monkeypatch, "coll", "--api-url", STAGING, "--dry-run",
+            env={"KCWORKS_HARD_DELETE_API_KEY": ""},
+        )
+        assert result.exit_code != 0
+        assert "KCWORKS_HARD_DELETE_API_KEY" in result.output
+        assert self.server.requests == []

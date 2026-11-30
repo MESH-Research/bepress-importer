@@ -45,6 +45,11 @@ class HardDeleteResult:
     outcomes: list[DeleteOutcome] = field(default_factory=list)
     # Records left alone because they also belong to a sub-collection.
     skipped: list[str] = field(default_factory=list)
+    # A dry run: the records that would have been deleted, and whether the
+    # server stopped listing before the end (so there are more than these).
+    dry_run: bool = False
+    planned: list[str] = field(default_factory=list)
+    incomplete: bool = False
 
     @property
     def succeeded(self) -> int:
@@ -84,6 +89,7 @@ def hard_delete_collection(
     batch_size: int = DEFAULT_BATCH_SIZE,
     session: requests.Session | None = None,
     log: Callable[[str], None] | None = None,
+    dry_run: bool = False,
 ) -> HardDeleteResult:
     """Hard-delete every record in the collection `slug`; returns per-record outcomes.
 
@@ -92,20 +98,25 @@ def hard_delete_collection(
     sub-collection (at any depth) go too. Every step is narrated through
     `log`. Raises HardDeleteError when the collection cannot be listed or
     the server refuses the key.
+
+    With `dry_run`, the collection is listed in the same way and every record
+    that would go is named in `planned`, but no delete request is sent.
     """
     log = log or (lambda line: None)
     batch_size = max(1, min(batch_size, BATCH_MAX))
     api = _Api(session or make_session(), api_url, api_key, log)
     note = note or f"bepress-importer hard-delete of collection {slug}"
-    result = HardDeleteResult(slug=slug, cascade=cascade)
+    result = HardDeleteResult(slug=slug, cascade=cascade, dry_run=dry_run)
 
-    log(f"Hard delete on {api.instance}: collection {slug!r}, "
-        f"sub-collections {'included' if cascade else 'not included'}")
+    log(f"{'DRY RUN of a hard delete' if dry_run else 'Hard delete'} on {api.instance}: "
+        f"collection {slug!r}, sub-collections {'included' if cascade else 'not included'}")
     descendants = _descendants(api, slug)
     result.subcollections = [child_slug for _, child_slug in descendants]
     if descendants:
         log(f"Sub-collections of {slug!r}: {', '.join(result.subcollections)} "
             f"({'their records will be deleted too' if cascade else 'left alone'})")
+    if dry_run:
+        return _plan(api, slug, descendants, cascade, result, log)
 
     attempted: set[str] = set()
     skipped: set[str] = set()
@@ -136,6 +147,26 @@ def hard_delete_collection(
             "records may remain, so run this again to check")
     log(f"Summary: total={len(result.outcomes)} succeeded={result.succeeded} "
         f"failed={result.failed} skipped={len(result.skipped)}")
+    return result
+
+
+def _plan(api: _Api, slug: str, descendants: list[tuple[str, str]], cascade: bool,
+          result: HardDeleteResult, log: Callable[[str], None]) -> HardDeleteResult:
+    """The dry run: name what one listing of the collection would delete."""
+    records, in_subcollections, cut_off = _gather(api, slug, descendants, cascade)
+    for recid, title in in_subcollections.items():
+        result.skipped.append(recid)
+        log(f"SKIPPED {recid}  {title}  (also in a sub-collection)")
+    for recid, title in records.items():
+        result.planned.append(recid)
+        log(f"WOULD DELETE {recid}  {title}")
+    result.incomplete = cut_off
+    if cut_off:
+        log("NOTE the server stopped listing before the end of the collection; "
+            "a real run would delete more records than are named here")
+    log(f"Dry run summary: would delete={len(result.planned)}"
+        f"{' or more' if cut_off else ''} skipped={len(result.skipped)}. "
+        "Nothing was deleted.")
     return result
 
 
