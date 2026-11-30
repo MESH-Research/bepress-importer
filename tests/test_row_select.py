@@ -210,3 +210,124 @@ class TestRowRouting:
         result = convert_workbook(Workbook(tables=(table,)), filtered_profile, as_of=AS_OF)
         titles = [r["metadata"]["title"] for r in result.collections["journals"]]
         assert titles == ["Published article"]
+
+
+SPLIT_TOML = PROFILE_TOML.replace(
+    'collection = "everything_else"',
+    'collection = "everything_else"\ncollection_column = "publication"',
+)
+
+
+@pytest.fixture(scope="module")
+def split_profile(tmp_path_factory):
+    path = tmp_path_factory.mktemp("profiles") / "split.toml"
+    path.write_text(SPLIT_TOML + '''
+  [sheet.filter]
+  column = "state"
+  keep = ["published"]
+''')
+    return load_profile(path)
+
+
+def convert_split(split_profile, *rows):
+    table = Table(name="Content Inventory", columns=COLUMNS, rows=tuple(rows))
+    return convert_workbook(Workbook(tables=(table,)), split_profile, as_of=AS_OF)
+
+
+def published(context_key, publication, title, **overrides):
+    return row(context_key, publication, title, state="published", **overrides)
+
+
+class TestACollectionPerColumnValue:
+    """A block may name each row's collection from a column, so the rows of
+    one mapping group are written as one file per value."""
+
+    def test_each_value_of_the_column_is_a_collection_of_its_own(self, split_profile):
+        result = convert_split(
+            split_profile,
+            published("1", "fac_books", "A book"), published("2", "fac_conf", "A talk"),
+            published("3", "fac_books", "Another book"),
+        )
+        assert set(result.collections) == {"fac_books", "fac_conf"}
+        assert [r["metadata"]["title"] for r in result.collections["fac_books"]] == [
+            "A book", "Another book"
+        ]
+        assert [r["metadata"]["title"] for r in result.collections["fac_conf"]] == ["A talk"]
+
+    def test_the_blocks_mapping_applies_to_every_one(self, split_profile):
+        result = convert_split(
+            split_profile,
+            published("1", "fac_books", "A book"), published("2", "fac_conf", "A talk"),
+        )
+        types = {
+            record["metadata"]["resource_type"]["id"]
+            for records in result.collections.values() for record in records
+        }
+        assert types == {"textDocument-other"}
+
+    def test_blocks_with_a_fixed_collection_are_unaffected(self, split_profile):
+        result = convert_split(
+            split_profile,
+            published("1", "fac_journ", "An article"), published("2", "tnp_journ", "Another"),
+            published("3", "fac_conf", "A talk"),
+        )
+        assert set(result.collections) == {"journals", "fac_conf"}
+        assert len(result.collections["journals"]) == 2
+
+    def test_a_row_with_nothing_in_the_column_takes_the_blocks_own_name(self, split_profile):
+        result = convert_split(
+            split_profile, published("1", "", "No home"), published("2", "  ", "Nor this"),
+        )
+        assert set(result.collections) == {"everything_else"}
+        assert len(result.collections["everything_else"]) == 2
+
+    def test_a_value_is_made_safe_to_use_as_a_file_name(self, split_profile):
+        result = convert_split(
+            split_profile, published("1", "../odd name/x", "Odd"),
+            published("2", "nSF-SB-Cutoff-Wall-dataset", "Fine"),
+        )
+        names = set(result.collections)
+        assert "nSF-SB-Cutoff-Wall-dataset" in names
+        (odd,) = names - {"nSF-SB-Cutoff-Wall-dataset"}
+        assert "/" not in odd and not odd.startswith(".") and odd
+
+    def test_a_value_whose_rows_are_all_filtered_out_writes_no_collection(self, split_profile):
+        result = convert_split(
+            split_profile,
+            published("1", "fac_books", "A book"),
+            row("2", "fac_conf", "Withdrawn talk", state="withdrawn"),
+        )
+        assert set(result.collections) == {"fac_books"}
+
+    def test_every_row_is_converted_exactly_once(self, split_profile):
+        rows = [published(str(n), pub, f"T{n}") for n, pub in enumerate(
+            ["fac_books", "fac_conf", "fac_journ", "masters_theses", "fac_books", ""], 1
+        )]
+        result = convert_split(split_profile, *rows)
+        ids = sorted(
+            record["metadata"]["identifiers"][0]["identifier"]
+            for records in result.collections.values() for record in records
+        )
+        assert ids == ["1", "2", "3", "4", "5", "6"]
+
+    def test_the_log_describes_each_collection(self, split_profile):
+        result = convert_split(
+            split_profile,
+            published("1", "fac_books", "A book"), published("2", "fac_conf", "A talk"),
+        )
+        assert sorted(doc["collection"] for doc in result.sheet_docs) == ["fac_books", "fac_conf"]
+
+    def test_the_order_of_the_rows_does_not_change_the_output(self, split_profile):
+        rows = [published("1", "fac_conf", "A"), published("2", "fac_books", "B"),
+                published("3", "fac_conf", "C")]
+        forward = convert_split(split_profile, *rows)
+        backward = convert_split(split_profile, *reversed(rows))
+        assert forward.collections == backward.collections
+        assert list(forward.collections) == list(backward.collections)
+
+    def test_a_setting_that_is_not_a_column_name_is_a_profile_error(self, tmp_path):
+        path = tmp_path / "bad.toml"
+        path.write_text(SPLIT_TOML.replace('collection_column = "publication"',
+                                           "collection_column = 3"))
+        with pytest.raises(ProfileError):
+            load_profile(path)

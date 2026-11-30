@@ -1,5 +1,7 @@
 """Behavioural tests for scalar transforms: raw cell value in → normalized value out."""
 
+from types import MappingProxyType
+
 import pytest
 
 from bepress_importer.transforms import apply_transform
@@ -618,3 +620,221 @@ class TestFallbackPublisher:
 
     def test_without_a_fallback_an_unknown_publisher_stays_empty(self):
         assert apply("publisher", "") is None
+
+
+class TestNameList:
+    def test_each_name_is_a_contributor_with_the_given_role(self):
+        assert apply("name_list", "Hugh MacDougall and Ada Lovelace", args={"role": "editor"}) == [
+            {
+                "person_or_org": {
+                    "type": "personal", "name": "MacDougall, Hugh",
+                    "given_name": "Hugh", "family_name": "MacDougall",
+                },
+                "role": {"id": "editor"},
+            },
+            {
+                "person_or_org": {
+                    "type": "personal", "name": "Lovelace, Ada",
+                    "given_name": "Ada", "family_name": "Lovelace",
+                },
+                "role": {"id": "editor"},
+            },
+        ]
+
+    def test_a_cell_naming_nobody_is_omitted(self):
+        assert apply("name_list", "et al.", args={"role": "editor"}) is None
+        assert apply("name_list", "", args={"role": "editor"}) is None
+
+
+class TestIsbn:
+    @pytest.mark.parametrize(
+        "raw, expected",
+        [
+            ("9780295744292", "9780295744292"),
+            ("978-0-415-69423-0", "978-0-415-69423-0"),
+            ("0826437524", "0826437524"),
+            ("080442957X", "080442957X"),
+            ("13: 978-84-697-0762-3", "978-84-697-0762-3"),
+            ("13\t978-0300135510", "978-0300135510"),
+            ("‍9780841296893", "9780841296893"),
+            ("978-9949-19-623-4.", "978-9949-19-623-4"),
+            ("9781138335974 pub: 2019-12-09", "9781138335974"),
+            ("9781684480760; eISBN; PDF", "9781684480760"),
+        ],
+    )
+    def test_the_isbn_is_read_out_of_the_cell(self, raw, expected):
+        assert apply("isbn", raw) == expected
+
+    def test_the_first_of_several_is_used(self):
+        assert apply("isbn", "9781501358715 (print); 9781501358692 (epub)") == "9781501358715"
+
+    def test_a_thirteen_digit_isbn_is_preferred_to_a_ten_digit_one(self):
+        assert apply("isbn", "0826437524, 9780826437525") == "9780826437525"
+
+    @pytest.mark.parametrize(
+        "raw", ["970310495734", "9780295744293", "forthcoming", "12345", "0826437525"]
+    )
+    def test_a_cell_with_no_valid_isbn_is_omitted(self, raw):
+        assert apply("isbn", raw) is None
+
+
+class TestPageRange:
+    ARGS = MappingProxyType({"last_column": "lpage"})
+
+    def test_first_and_last_page(self):
+        assert apply("page_range", "69", {"lpage": "76"}, self.ARGS) == "69-76"
+
+    def test_roman_numerals(self):
+        assert apply("page_range", "vi", {"lpage": "xvi"}, self.ARGS) == "vi-xvi"
+
+    def test_a_first_page_alone(self):
+        assert apply("page_range", "69", {"lpage": ""}, self.ARGS) == "69"
+        assert apply("page_range", "69", {}, self.ARGS) == "69"
+
+    def test_a_last_page_alone(self):
+        assert apply("page_range", "", {"lpage": "819"}, self.ARGS) == "819"
+
+    def test_the_same_page_twice_is_one_page(self):
+        assert apply("page_range", "12", {"lpage": "12"}, self.ARGS) == "12"
+
+    def test_no_pages_at_all(self):
+        assert apply("page_range", "", {"lpage": " "}, self.ARGS) is None
+
+    def test_two_ranges_given_as_lists(self):
+        assert apply("page_range", "251, 346", {"lpage": "265, 347"}, self.ARGS) == (
+            "251-265, 346-347"
+        )
+
+    @pytest.mark.parametrize("junk", ["https://example.org/p/12", "see the note", "x" * 40])
+    def test_a_cell_that_is_not_a_page_is_left_out(self, junk):
+        assert apply("page_range", junk, {"lpage": "76"}, self.ARGS) == "76"
+        assert apply("page_range", "69", {"lpage": junk}, self.ARGS) == "69"
+        assert apply("page_range", junk, {"lpage": junk}, self.ARGS) is None
+
+
+class TestBookSeries:
+    ARGS = MappingProxyType({"volume_column": "volnum"})
+
+    def test_a_series_with_a_number(self):
+        assert apply(
+            "book_series", "Papers from the Cooper Seminar", {"volnum": "17"}, self.ARGS
+        ) == [{"series_title": "Papers from the Cooper Seminar", "series_volume": "17"}]
+
+    def test_a_series_without_a_number(self):
+        assert apply("book_series", "New Middle Ages", {"volnum": ""}, self.ARGS) == [
+            {"series_title": "New Middle Ages"}
+        ]
+        assert apply("book_series", "New Middle Ages", {}, {}) == [
+            {"series_title": "New Middle Ages"}
+        ]
+
+    @pytest.mark.parametrize(
+        "raw, title, number",
+        [
+            ("Serie ACP ; v.10", "Serie ACP", "10"),
+            ("Chinese Culture, v.6", "Chinese Culture", "6"),
+            ("Hamburg Buddhist Studies : 13", "Hamburg Buddhist Studies", "13"),
+            ("Digital Religion ; v. 4", "Digital Religion", "4"),
+            ("Studies in Things, vol. 12", "Studies in Things", "12"),
+            ("Studies in Things, volume 12", "Studies in Things", "12"),
+            ("Handbook of Things, Volume: 2", "Handbook of Things", "2"),
+        ],
+    )
+    def test_a_number_written_after_the_title_is_the_number_in_the_series(
+        self, raw, title, number
+    ):
+        assert apply("book_series", raw, {"volnum": ""}, self.ARGS) == [
+            {"series_title": title, "series_volume": number}
+        ]
+
+    def test_the_volume_column_wins_over_a_number_in_the_title(self):
+        assert apply("book_series", "Serie ACP ; v.10", {"volnum": "11"}, self.ARGS) == [
+            {"series_title": "Serie ACP", "series_volume": "11"}
+        ]
+
+    @pytest.mark.parametrize("raw", ["Class : Culture", "Sixteenth Century Essays & Studies",
+                                     "Transits (Bucknell University)", "Studies of 1848"])
+    def test_a_title_with_punctuation_or_a_year_is_left_whole(self, raw):
+        assert apply("book_series", raw, {}, self.ARGS) == [{"series_title": raw}]
+
+    def test_closing_punctuation_is_trimmed(self):
+        assert apply("book_series", "The International Handbook,", {}, self.ARGS) == [
+            {"series_title": "The International Handbook"}
+        ]
+
+    @pytest.mark.parametrize("raw", ["1", "3", " 12 "])
+    def test_a_bare_number_is_not_a_series(self, raw):
+        assert apply("book_series", raw, {"volnum": "25"}, self.ARGS) is None
+
+    def test_a_volume_cell_that_is_not_a_number_is_left_out(self):
+        assert apply(
+            "book_series", "New Middle Ages",
+            {"volnum": "Online Publication Date: Jan 2021"}, self.ARGS,
+        ) == [{"series_title": "New Middle Ages"}]
+
+
+class TestWorkVolume:
+    ARGS = MappingProxyType({"series_column": "series_num"})
+
+    def test_a_volume_of_a_work_in_several_volumes(self):
+        assert apply("work_volume", "24", {"series_num": ""}, self.ARGS) == "24"
+        assert apply("work_volume", "Volume III and Index", {}, self.ARGS) == (
+            "Volume III and Index"
+        )
+
+    def test_the_number_belongs_to_the_series_when_the_row_names_one(self):
+        assert apply(
+            "work_volume", "17", {"series_num": "Papers from the Cooper Seminar"}, self.ARGS
+        ) is None
+
+    def test_a_bare_number_in_the_series_column_is_not_a_series(self):
+        assert apply("work_volume", "25", {"series_num": "1"}, self.ARGS) == "25"
+
+    @pytest.mark.parametrize(
+        "junk", ["Online Publication Date: Jan 2021", "https://doi.org/10.1/x", "doi:10.1/x"]
+    )
+    def test_a_cell_that_is_not_a_volume_is_omitted(self, junk):
+        assert apply("work_volume", junk, {}, self.ARGS) is None
+
+
+class TestBareLink:
+    @pytest.mark.parametrize("raw", ["https://example.org/a?b=1", "http://example.org/x"])
+    def test_a_cell_that_is_a_link_gives_the_link(self, raw):
+        assert apply("bare_link", raw) == raw
+
+    def test_a_scheme_wraps_it_as_an_identifier(self):
+        assert apply("bare_link", "https://example.org/a", args={"scheme": "url"}) == {
+            "identifier": "https://example.org/a", "scheme": "url"
+        }
+
+    @pytest.mark.parametrize(
+        "raw", ["Antipode", "Antipode, https://example.org/a", "see https://example.org/a",
+                "example.org", "ftp://example.org/a", ""]
+    )
+    def test_any_other_cell_is_passed_over(self, raw):
+        assert apply("bare_link", raw) is None
+        assert apply("bare_link", raw, args={"scheme": "url"}) is None
+
+
+class TestPlainTextUnlessLink:
+    def test_a_cell_that_is_only_a_link_is_not_a_title(self):
+        assert apply("plain_text", "https://example.org/a", args={"unless_link": True}) is None
+
+    def test_a_title_that_mentions_a_link_is_kept(self):
+        raw = "Critical Questions Series 3, https://tnyurl.com/yb58eyk4"
+        assert apply("plain_text", raw, args={"unless_link": True}) == raw
+
+    def test_a_link_is_kept_as_text_when_not_asked_otherwise(self):
+        assert apply("plain_text", "https://example.org/a") == "https://example.org/a"
+
+
+class TestAdditionalDescriptionLabel:
+    def test_a_label_says_what_the_note_is(self):
+        assert apply("additional_description", "<b>Albany Records</b>", args={"label": "Source"}) == [
+            {"description": "Source: Albany Records", "type": {"id": "other"}}
+        ]
+
+    def test_no_label_leaves_the_note_as_it_is(self):
+        assert apply("additional_description", "Albany Records") == [
+            {"description": "Albany Records", "type": {"id": "other"}}
+        ]

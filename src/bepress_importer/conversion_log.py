@@ -24,9 +24,11 @@ def mapped_columns(
     if files is not None:
         mapped |= {
             files.url_column, files.fulltext_column, files.original_column,
-            files.supplemental_column,
+            files.supplemental_column, files.download_column,
         }
     for f in sheet.fields:
+        if f.when is not None:
+            mapped.add(f.when.column)
         for arg, value in f.args.items():
             if arg.endswith("_column") and isinstance(value, str):
                 mapped.add(value)
@@ -80,6 +82,13 @@ _TRANSFORM_NOTES = {
     "doi_mention": "a DOI typed into this cell is recorded as the work's DOI; "
                    "any other value is left to the column's ordinary mapping",
     "plain_text": "markup removed, whitespace collapsed",
+    "bare_link": "a cell holding a link and nothing else, recorded as a link; "
+                 "any other value is left to the column's other mappings",
+    "name_list": "a free-text list of names read into separate contributors",
+    "isbn": "the valid ISBN in the cell; a cell without one is omitted",
+    "page_range": "first and last page joined into a page range",
+    "book_series": "series title, with the book's number in the series",
+    "work_volume": "volume of a work in several volumes, when the row names no series",
 }
 
 
@@ -103,6 +112,10 @@ def describe_sheet(
             entry["how"] = "copied unchanged"
         if f.required:
             entry["required"] = True
+        if f.when is not None:
+            entry["when"] = {"column": f.when.column, "values": list(f.when.values)}
+        if f.otherwise:
+            entry["otherwise"] = True
         mappings.append(entry)
 
     doc: dict = {
@@ -205,6 +218,7 @@ def describe_sheet(
             "fulltext_column": files.fulltext_column,
             "original_column": files.original_column,
             "supplemental_column": files.supplemental_column,
+            "download_column": files.download_column,
         }
 
     mapped = mapped_columns(sheet, defaults, files)
@@ -368,6 +382,12 @@ def render_text(payload: dict) -> str:
                     "are hidden files, kept back from KC Works and saved on disk at upload"
                 ),
                 (
+                    f"  a record with a file of its own but no "
+                    f"{fl.get('download_column', 'download link')} is not downloadable on "
+                    "the source site: the file is attached and the record's files are "
+                    "restricted (access.files)"
+                ),
+                (
                     "  a file name that several records of the collection share gets "
                     "the record's folder in front of it"
                 ),
@@ -384,6 +404,15 @@ def render_text(payload: dict) -> str:
             if m.get("args"):
                 how += f" (settings: {json.dumps(m['args'], sort_keys=True)})"
             lines.append(f"    how: {how}")
+            if m.get("when"):
+                lines.append(
+                    f"    only for rows whose {m['when']['column']} is "
+                    + ", ".join(m["when"]["values"])
+                )
+            if m.get("otherwise"):
+                lines.append(
+                    f"    only when no mapping of {m['source']} above took the value"
+                )
         for name, description in doc.get("builders", {}).items():
             lines.append(f"Built {name}:")
             if isinstance(description, dict):

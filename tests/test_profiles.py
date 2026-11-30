@@ -237,10 +237,12 @@ class TestFileSettings:
             files.url_column, files.fulltext_column, files.original_column,
             files.supplemental_column,
         ) == ("front_end_url", "has_fulltext", "native_filename", "supplemental_filenames")
+        assert files.download_column == "download_url"
 
     @pytest.mark.parametrize(
         "setting",
-        ["url_column", "fulltext_column", "original_column", "supplemental_column"],
+        ["url_column", "fulltext_column", "original_column", "supplemental_column",
+         "download_column"],
     )
     def test_each_column_can_be_named(self, tmp_path, setting):
         body = FILES_PROFILE.replace("[[sheet]]", "").replace(

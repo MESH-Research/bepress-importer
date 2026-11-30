@@ -26,6 +26,11 @@ class FieldMapping:
     args: dict = field(default_factory=dict)
     required: bool = False
     append: bool = False  # allows several sources to accumulate into one list target
+    # the mapping applies only to rows whose column holds one of these values
+    when: RowSelect | None = None
+    # the mapping applies only when no mapping of the same source above it
+    # took the row's value
+    otherwise: bool = False
 
 
 @dataclass(frozen=True)
@@ -143,6 +148,9 @@ class FileSettings:
     fulltext_column: str = "has_fulltext"
     original_column: str = "native_filename"
     supplemental_column: str = "supplemental_filenames"
+    # The column holding the record's public download link. A record with a
+    # file but no such link is not downloadable on the source site.
+    download_column: str = "download_url"
 
 
 @dataclass(frozen=True)
@@ -155,6 +163,9 @@ class SheetProfile:
     contributors: ContributorColumns | None = None
     constants: dict[str, str] = field(default_factory=dict)
     collection: str | None = None
+    # A column whose value names each row's collection, so one block writes
+    # a file per value; `collection` is then the name for rows with none.
+    collection_column: str | None = None
     filter: RowFilter | None = None
     require_columns: tuple[str, ...] = ()
     select: RowSelect | None = None
@@ -258,7 +269,10 @@ def _parse_files(raw: dict | None, path: Path) -> FileSettings | None:
         )
     columns = {
         name: raw[name]
-        for name in ("url_column", "fulltext_column", "original_column", "supplemental_column")
+        for name in (
+            "url_column", "fulltext_column", "original_column", "supplemental_column",
+            "download_column",
+        )
         if name in raw
     }
     return FileSettings(s3=location.rstrip("/") + "/", **columns)
@@ -305,6 +319,34 @@ def _parse_defaults(raw: dict, path: Path) -> Defaults:
     )
 
 
+def _parse_when(where: str, source: str, f_raw: dict) -> RowSelect | None:
+    if "when" not in f_raw:
+        return None
+    w_raw = f_raw["when"]
+    values = w_raw.get("values") if isinstance(w_raw, dict) else None
+    if (
+        not isinstance(w_raw, dict)
+        or not isinstance(w_raw.get("column"), str)
+        or not w_raw["column"]
+        or not isinstance(values, list)
+        or not values
+    ):
+        raise ProfileError(
+            f"{where}: 'when' on the field for {source!r} needs a 'column' and a "
+            "non-empty 'values' list"
+        )
+    return RowSelect(column=w_raw["column"], values=tuple(str(v) for v in values))
+
+
+def _parse_otherwise(where: str, source: str, f_raw: dict) -> bool:
+    otherwise = f_raw.get("otherwise", False)
+    if not isinstance(otherwise, bool):
+        raise ProfileError(
+            f"{where}: 'otherwise' on the field for {source!r} must be true or false"
+        )
+    return otherwise
+
+
 def _parse_sheet(
     path: Path, index: int, raw: dict, known_transforms: set[str] | None
 ) -> SheetProfile:
@@ -312,6 +354,12 @@ def _parse_sheet(
     match = raw.get("match")
     if not match:
         raise ProfileError(f"{where}: 'match' is required")
+    named_by = raw.get("collection_column")
+    if named_by is not None and (not isinstance(named_by, str) or not named_by.strip()):
+        raise ProfileError(
+            f"{where}: collection_column must be the name of the column whose value "
+            f"names each row's collection (got {named_by!r})"
+        )
 
     fields = []
     target_appends: dict[str, bool] = {}
@@ -339,6 +387,8 @@ def _parse_sheet(
                 args=dict(f_raw.get("args", {})),
                 required=f_raw.get("required", False),
                 append=append,
+                when=_parse_when(where, source, f_raw),
+                otherwise=_parse_otherwise(where, source, f_raw),
             )
         )
 
@@ -418,6 +468,7 @@ def _parse_sheet(
         contributors=contributors,
         constants=constants,
         collection=raw.get("collection"),
+        collection_column=raw.get("collection_column"),
         filter=row_filter,
         require_columns=tuple(raw.get("require_columns", [])),
         select=select,

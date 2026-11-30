@@ -94,6 +94,77 @@ class TestTheMainFile:
         assert files_block(result) == {"enabled": False}
 
 
+
+LINK = "https://digitalcommons.example.edu/cgi/viewcontent.cgi?article=1&context=fac_journ"
+
+
+class TestARecordWithNoDownloadLink:
+    """The source site offers no download for such a record: its file is
+    still attached, and the record is marked as one whose files are restricted."""
+
+    def test_its_file_is_attached_and_the_record_is_restricted(self):
+        result = plan(PAPER, download_url="")
+        assert [(ref.key, ref.size, ref.source) for ref in result.entries] == [
+            ("Paper.pdf", 10, "s3://bkt/archive/site/fac_journ/1/Paper.pdf")
+        ]
+        assert result.restricted is True and result.held_back == []
+
+    def test_a_link_of_only_spaces_is_no_link(self):
+        assert plan(PAPER, download_url="   ").restricted is True
+
+    def test_a_record_with_a_download_link_is_not_restricted(self):
+        result = plan(PAPER, download_url=LINK)
+        assert keys(result.entries) == ["Paper.pdf"] and result.restricted is False
+
+    def test_an_export_without_the_column_restricts_nothing(self):
+        result = plan(PAPER)
+        assert keys(result.entries) == ["Paper.pdf"] and result.restricted is False
+
+    def test_every_main_file_of_the_record_is_attached(self):
+        objects = {"fac_journ/1/Interview.WAV": 10, "fac_journ/1/Transcription.pdf": 9}
+        result = plan(objects, download_url="")
+        assert sorted(keys(result.entries)) == ["Interview.WAV", "Transcription.pdf"]
+        assert result.restricted is True
+
+    def test_a_hidden_supplemental_is_still_held_back(self):
+        objects = {**PAPER, "fac_journ/1/0-Permission.pdf": 4}
+        result = plan(objects, download_url="", supplemental_filenames="[Permission.pdf]")
+        assert keys(result.entries) == ["Paper.pdf"]
+        assert keys(result.held_back) == ["Permission.pdf"]
+
+    def test_a_file_in_a_folder_marked_as_having_no_full_text_is_restricted_too(self):
+        result = plan(PAPER, has_fulltext="FALSE", download_url="")
+        assert keys(result.entries) == ["Paper.pdf"] and result.restricted is True
+
+    def test_a_record_with_no_file_is_not_restricted(self):
+        result = plan({"fac_journ/1/metadata.xml": 3}, has_fulltext="FALSE", download_url="")
+        assert result.entries == [] and result.restricted is False
+
+    def test_a_record_with_only_supplementals_is_not_restricted(self):
+        objects = {"fac_journ/1/metadata.xml": 3, "fac_journ/1/0-Data.xlsx": 4}
+        result = plan(objects, has_fulltext="FALSE", download_url="",
+                      supplemental_filenames="Data.xlsx")
+        assert keys(result.entries) == ["Data.xlsx"] and result.restricted is False
+
+    def test_the_cover_page_option_does_not_lift_the_restriction(self):
+        result = plan(PAPER, download_url="", cover_page_pdfs=True)
+        assert len(result.entries) == 1 and result.restricted is True
+
+    def test_a_file_left_out_for_its_size_leaves_the_record_restricted(self):
+        result = plan(PAPER, download_url="", size_limit=5)
+        assert result.entries == [] and result.restricted is True
+
+    def test_the_column_can_be_another_one(self):
+        settings = FileSettings(s3=S3, download_column="public_link")
+        index = ArchiveIndex(
+            (ArchiveObject(PREFIX + path, size) for path, size in PAPER.items()), PREFIX
+        )
+        row = {"front_end_url": f"{SITE}/fac_journ/1", "has_fulltext": "TRUE",
+               "native_filename": "", "supplemental_filenames": "", "public_link": "",
+               "download_url": LINK}
+        assert plan_record_files(row, settings, FileOptions(index=index)).restricted is True
+
+
 class TestTheCoverPagePdf:
     def test_it_replaces_the_authors_file_under_the_authors_name(self):
         result = plan(PAPER, cover_page_pdfs=True)

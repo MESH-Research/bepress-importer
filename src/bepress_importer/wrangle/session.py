@@ -22,8 +22,8 @@ def load_collections(data_dir: str | Path) -> dict[str, list[dict]]:
 
     collections = {}
     for path in sorted(Path(data_dir).glob("*.json")):
-        if not path.is_file():
-            continue
+        if not path.is_file() or path.name.endswith(".payload.json"):
+            continue  # a replay copy of the records, saved by `upload --debug`
         data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, list):
             continue  # report.json, conversion-log.json, receipts — not record arrays

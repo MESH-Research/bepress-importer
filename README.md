@@ -205,10 +205,11 @@ A profile can name the Bepress Archive export that holds its records' files:
 ```toml
 [files]
 s3 = "s3://bucknell-digital-commons-archive/archive/digitalcommons.bucknell.edu/"
-url_column = "front_end_url"                   # these four are the defaults
+url_column = "front_end_url"                   # these five are the defaults
 fulltext_column = "has_fulltext"
 original_column = "native_filename"
 supplemental_column = "supplemental_filenames"
+download_column = "download_url"               # empty → the record's files are restricted
 ```
 
 `convert` then finds each record's files and writes them into the record's
@@ -226,6 +227,15 @@ In that folder:
 | `auto_convert.pdf` | Bepress's own PDF rendition | not attached |
 | `<n>-<name>` | a supplemental file | attached, unless the inventory lists it in `[brackets]` (hidden from the public): then held back |
 | anything else | the file the author deposited | attached |
+
+A record with a file of its own but an empty `download_url` is one the
+source site does not let the public download ("This document is currently
+not available here"). Its files are attached all the same, and the record
+is given `"access": {"record": "public", "files": "restricted"}`: the
+metadata is public on KC Works and the files are not. The restriction is the
+record's, so it covers every file sent with it. A hidden supplemental is
+still held back, since KC Works cannot hide one file of a record. An export
+with no such column restricts nothing.
 
 A record whose `has_fulltext` is not `TRUE` is expected to have no main
 file. If its folder holds one all the same, the file **is attached** and the
@@ -344,6 +354,23 @@ Bucknell collection export (thesis fields, journal groups, press constants,
 podcasts…) apply equally to inventory rows, with output split into the same
 per-collection files.
 
+A block can also name each row's collection from a column, so that the rows
+sharing one mapping are written as one file per value:
+
+```toml
+[[sheet]]
+match = "*"
+collection = "inventory"            # the name for rows with nothing in the column
+collection_column = "publication"   # fac_books.json, fac_conf.json, ...
+```
+
+The Bucknell catch-all does this: every Bepress collection without a mapping
+group of its own gets the generic mapping and a file of its own, ready to be
+sent to its own KC Works collection. A value whose rows are all filtered out
+writes no file. `convert` does not remove files left in the output directory
+by an earlier run, so clear the directory (or delete the old `inventory.json`)
+when the set of collections changes.
+
 An inventory profile also declares `signature_columns`
 (`context_key`/`state`/`document_type`); `convert` refuses to run a profile
 whose signature the export doesn't carry, and when a profile matches no
@@ -369,7 +396,73 @@ resolver link into a DOI, `find_url` recovers the link from a messy cell,
 into some other cell), `publisher`, `rights_statement`,
 `misplaced_description`, `plain_text`, `split` (one separator or several),
 `strip_html`, `additional_description`, `url`, `embargo`, `language_list`,
-`license_url`.
+`license_url`, and for works that appeared inside a book: `name_list` (a
+free-text list of names, "A. Smith, B. Jones and C. Lee, editors", read into
+separate contributors with the role in `args.role`), `isbn` (the valid ISBN
+in a messy cell; KC Works refuses one whose check digit fails, so a cell
+without a valid ISBN is left out and reported), `page_range` (first page
+joined with the last page in `args.last_column`), `book_series` (a series
+title for `kcr:book_series`, numbered from `args.volume_column`) and
+`work_volume` (the volume of a work in several volumes, unless the row names
+a series in `args.series_column`).
+
+A field can target a single key of a custom field, so a chapter's book is
+described with ordinary field mappings:
+
+```toml
+[[sheet.field]]
+source = "source_publication"
+target = "/custom_fields/imprint:imprint/title"
+
+[[sheet.field]]
+source = "fpage"
+target = "/custom_fields/imprint:imprint/pages"
+transform = "page_range"
+args = { last_column = "lpage" }
+
+[[sheet.field]]
+source = "ed_name"
+target = "/metadata/contributors"
+transform = "name_list"
+args = { role = "editor" }
+```
+
+`inventory-bucknell.toml` does this for `fac_books`, the faculty
+contributions to books.
+
+A field mapping can be limited to some rows. `when` names a column and the
+values it must hold; `otherwise = true` applies the mapping only when no
+mapping of the same source column above it took the row's value. One group
+can then send a column to different fields by kind of item:
+
+```toml
+[[sheet.field]]
+source = "source_publication"
+target = "/custom_fields/journal:journal/title"
+transform = "plain_text"
+args = { unless_link = true }          # a bare link is not a title
+when = { column = "document_type", values = ["article", "bookreview"] }
+
+[[sheet.field]]
+source = "source_publication"
+target = "/metadata/identifiers"
+append = true
+transform = "bare_link"                # a cell that is only a link
+args = { scheme = "url" }
+
+[[sheet.field]]
+source = "source_publication"
+target = "/metadata/additional_descriptions"
+transform = "additional_description"
+args = { label = "Source" }            # "Source: Albany Records"
+append = true
+otherwise = true
+```
+
+A mapping whose `when` does not hold is skipped for that row altogether:
+nothing is recorded, and `required` is not asked of it. `fac_pubs` (a mixed
+collection) is mapped this way; `fac_conf` sends the source publication to
+the record's meeting details.
 Composite builders: `authorN_*` columns → `creators` (corporate detection
 included; `json_column` names a JSON author list to read corporate authors
 from), advisor columns → `contributors`, journal/imprint column groups →
@@ -506,5 +599,8 @@ uv run ruff check
   that still goes in one request; try one on staging before a production run.
 - With files, the `--debug` replay command of `upload-client` reproduces the
   metadata only: it does not attach the files.
-- Conversion sets no access restriction on files. A record that should be
-  restricted, or is under embargo, would have its files public on import.
+- The only access restriction conversion sets is on records with no
+  download link (above). A record the client wants restricted for another
+  reason, or one under embargo, would have its files public on import.
+- `access.files: "restricted"` is not in the Import API reference; confirm on
+  staging that the server accepts it and hides the files.

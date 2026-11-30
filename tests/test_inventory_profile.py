@@ -56,6 +56,9 @@ class TestProfileShape:
             "masters_theses": ("masters_theses",),
             "honors_theses": ("honors_theses",),
             "books": ("books",),
+            "fac_books": ("fac_books",),
+            "fac_conf": ("fac_conf",),
+            "fac_pubs": ("fac_pubs",),
             "bucknell-press": ("bucknell-press",),
             "bucknell_digital_scholarship": ("bucknell_digital_scholarship",),
             "dssrf": ("dssrf",),
@@ -276,7 +279,9 @@ def routed_result(profile):
 
 class TestEndToEndRouting:
     def test_rows_are_routed_to_their_collections(self, routed_result):
-        assert set(routed_result.collections) == {"fac_journ", "masters_theses", "inventory"}
+        assert set(routed_result.collections) == {
+            "fac_journ", "masters_theses", "susquehanna-river-symposium"
+        }
 
     def test_thesis_rows_get_the_thesis_treatment(self, routed_result):
         thesis = routed_result.collections["masters_theses"][0]
@@ -286,7 +291,7 @@ class TestEndToEndRouting:
         assert thesis["metadata"]["contributors"][0]["person_or_org"]["name"] == "Hopper, Grace"
 
     def test_event_rows_fall_to_the_catch_all_with_their_start_date(self, routed_result):
-        event = routed_result.collections["inventory"][0]
+        event = routed_result.collections["susquehanna-river-symposium"][0]
         assert event["metadata"]["title"] == "Opening keynote"
         assert event["metadata"]["publication_date"] == "2012-11-17"
 
@@ -698,7 +703,7 @@ class TestAffiliationRorIds:
 ARCHIVE = "s3://bucknell-digital-commons-archive/archive/digitalcommons.bucknell.edu/"
 FILE_COLUMNS = (
     *IMPORT_COLUMNS, "front_end_url", "has_fulltext", "native_filename",
-    "supplemental_filenames",
+    "supplemental_filenames", "download_url",
 )
 
 
@@ -710,6 +715,7 @@ class TestFilesComeFromTheArchive:
                 files.supplemental_column) == (
             "front_end_url", "has_fulltext", "native_filename", "supplemental_filenames"
         )
+        assert files.download_column == "download_url"
 
     def test_a_record_gets_the_file_in_its_archive_folder(self, profile):
         from bepress_importer.archive import ArchiveIndex, ArchiveObject
@@ -721,6 +727,7 @@ class TestFilesComeFromTheArchive:
                 ArchiveObject(prefix + "fac_journ/1293/Paper.pdf", 1234),
                 ArchiveObject(prefix + "fac_journ/1293/stamped.pdf", 1300),
                 ArchiveObject(prefix + "fac_journ/1293/metadata.xml", 50),
+                ArchiveObject(prefix + "fac_journ/90/Withheld.pdf", 77),
             ],
             prefix,
         )
@@ -729,11 +736,20 @@ class TestFilesComeFromTheArchive:
         row.update(
             front_end_url="https://digitalcommons.bucknell.edu/fac_journ/1293",
             has_fulltext="TRUE", native_filename="Paper.pdf",
+            download_url="https://digitalcommons.bucknell.edu/cgi/viewcontent.cgi?article=2356",
         )
-        table = Table(name="Content Inventory", columns=FILE_COLUMNS, rows=(row,))
+        hidden = dict(
+            row, context_key="78", download_url="", native_filename="Withheld.pdf",
+            front_end_url="https://digitalcommons.bucknell.edu/fac_journ/90",
+        )
+        table = Table(name="Content Inventory", columns=FILE_COLUMNS, rows=(row, hidden))
         result = convert_workbook(
             Workbook(tables=(table,)), profile, as_of=AS_OF, files=FileOptions(index=index)
         )
+        restricted = records_by_id(result)["78"]
+        assert list(restricted["files"]["entries"]) == ["Withheld.pdf"]
+        assert restricted["access"]["files"] == "restricted"
+        assert "access" not in records_by_id(result)["77"]
         assert records_by_id(result)["77"]["files"] == {
             "enabled": True,
             "entries": {
@@ -743,3 +759,423 @@ class TestFilesComeFromTheArchive:
                 }
             },
         }
+
+
+class TestEveryBepressCollectionGetsItsOwnFile:
+    """Rows with no mapping group of their own share the generic mapping,
+    and are written as one file per Bepress collection."""
+
+    def test_the_catch_all_names_collections_from_the_publication_column(self, profile):
+        assert profile.sheets[-1].collection_column == "publication"
+
+    def test_each_publication_is_a_collection(self, profile):
+        result = convert_rows(
+            profile,
+            import_row(context_key="1", publication="fac_books", document_type="book"),
+            import_row(context_key="2", publication="fac_conf", document_type="presentation"),
+            import_row(context_key="3", publication="fac_books", document_type="book"),
+            import_row(context_key="4", publication="fac_journ"),
+            import_row(context_key="5", publication="books", document_type="book"),
+        )
+        assert {name: len(records) for name, records in result.collections.items()} == {
+            "fac_journ": 1, "books": 1, "fac_books": 2, "fac_conf": 1
+        }
+
+
+CHAPTER_COLUMNS = (
+    *IMPORT_COLUMNS, "source_publication", "ed_name", "pub_name", "city_name",
+    "series_num", "isbn_num", "ed_number", "comments", "custom_citation",
+    "acknowledgements", "embargo_date",
+)
+
+
+def chapter_row(**overrides):
+    """A faculty contribution to a book, as the Content Inventory describes one."""
+    row = {column: "" for column in CHAPTER_COLUMNS}
+    row.update(
+        state="published", publication="fac_books", document_type="book_contribution",
+        context_key="2433763", author1_fname="Paul", author1_lname="Siewers",
+        title="Cooper's Green World", publication_date="2009-07-01",
+        source_publication="James Fenimore Cooper, His Country and His Art",
+        ed_name="Hugh MacDougall", fpage="69", lpage="76", volnum="17",
+        series_num="Papers from the Cooper Seminar",
+        pub_name="SUNY Oneonta and James Fenimore Cooper Society",
+        city_name="Oneonta and Cooperstown, NY",
+    )
+    row.update(overrides)
+    return row
+
+
+def convert_chapters(profile, *rows):
+    table = Table(name="Content Inventory", columns=CHAPTER_COLUMNS, rows=tuple(rows))
+    return convert_workbook(Workbook(tables=(table,)), profile, as_of=AS_OF)
+
+
+def chapter(profile, **overrides):
+    result = convert_chapters(profile, chapter_row(**overrides))
+    (record,) = result.collections["fac_books"]
+    return record
+
+
+class TestFacultyContributionsToBooks:
+    """`fac_books` holds chapters faculty wrote for books: the record says
+    which book, who edited it, who published it and where the chapter sits."""
+
+    def test_a_chapter_is_a_book_section(self, profile):
+        assert chapter(profile)["metadata"]["resource_type"] == {"id": "textDocument-bookSection"}
+
+    def test_the_book_it_appeared_in(self, profile):
+        imprint = chapter(profile)["custom_fields"]["imprint:imprint"]
+        assert imprint["title"] == "James Fenimore Cooper, His Country and His Art"
+
+    def test_the_pages_it_runs_over(self, profile):
+        assert chapter(profile)["custom_fields"]["imprint:imprint"]["pages"] == "69-76"
+
+    def test_the_place_of_publication(self, profile):
+        imprint = chapter(profile)["custom_fields"]["imprint:imprint"]
+        assert imprint["place"] == "Oneonta and Cooperstown, NY"
+
+    def test_the_series_and_the_books_number_in_it(self, profile):
+        assert chapter(profile)["custom_fields"]["kcr:book_series"] == [
+            {"series_title": "Papers from the Cooper Seminar", "series_volume": "17"}
+        ]
+
+    def test_the_editor_of_the_book(self, profile):
+        assert chapter(profile)["metadata"]["contributors"] == [
+            {
+                "person_or_org": {
+                    "type": "personal", "name": "MacDougall, Hugh",
+                    "given_name": "Hugh", "family_name": "MacDougall",
+                },
+                "role": {"id": "editor"},
+            }
+        ]
+
+    def test_several_editors(self, profile):
+        record = chapter(profile, ed_name="Lee B. Brown, David Goldblatt, and Ann Patridge")
+        assert [
+            (c["person_or_org"]["family_name"], c["role"]["id"])
+            for c in record["metadata"]["contributors"]
+        ] == [("Brown", "editor"), ("Goldblatt", "editor"), ("Patridge", "editor")]
+
+    def test_the_publisher_of_the_book(self, profile):
+        assert chapter(profile)["metadata"]["publisher"] == (
+            "SUNY Oneonta and James Fenimore Cooper Society"
+        )
+
+    def test_the_author_is_still_the_creator(self, profile):
+        (creator,) = chapter(profile)["metadata"]["creators"]
+        assert creator["person_or_org"]["family_name"] == "Siewers"
+
+    def test_nothing_is_filed_as_a_journal(self, profile):
+        assert "journal:journal" not in chapter(profile)["custom_fields"]
+
+    def test_the_isbn_of_the_book(self, profile):
+        record = chapter(profile, isbn_num="13: 978-84-697-0762-3")
+        assert record["custom_fields"]["imprint:imprint"]["isbn"] == "978-84-697-0762-3"
+
+    def test_an_isbn_that_is_not_valid_is_left_out_and_reported(self, profile):
+        result = convert_chapters(profile, chapter_row(isbn_num="970310495734"))
+        (record,) = result.collections["fac_books"]
+        assert "isbn" not in record["custom_fields"]["imprint:imprint"]
+        assert [issue.record_id for issue in result.issues] == ["2433763"]
+
+    def test_the_edition(self, profile):
+        assert chapter(profile, ed_number="2nd edition")["custom_fields"]["kcr:edition"] == (
+            "2nd edition"
+        )
+
+    def test_a_volume_of_a_work_in_several_volumes(self, profile):
+        record = chapter(
+            profile, series_num="", volnum="24",
+            source_publication="Encyclopedia of the Bible and Its Reception",
+        )
+        assert record["custom_fields"]["kcr:volumes"] == {"volume": "24"}
+        assert "kcr:book_series" not in record["custom_fields"]
+
+    def test_a_number_in_a_series_is_not_also_a_volume_of_the_work(self, profile):
+        assert "kcr:volumes" not in chapter(profile)["custom_fields"]
+
+    def test_a_number_where_the_series_title_should_be_is_left_out_and_reported(self, profile):
+        result = convert_chapters(profile, chapter_row(series_num="1", volnum="25"))
+        (record,) = result.collections["fac_books"]
+        assert "kcr:book_series" not in record["custom_fields"]
+        assert record["custom_fields"]["kcr:volumes"] == {"volume": "25"}
+        assert [issue.record_id for issue in result.issues] == ["2433763"]
+
+    def test_a_volume_cell_that_is_not_a_volume_is_left_out_and_reported(self, profile):
+        result = convert_chapters(
+            profile, chapter_row(series_num="", volnum="Online Publication Date: Jan 2021")
+        )
+        (record,) = result.collections["fac_books"]
+        assert "kcr:volumes" not in record["custom_fields"]
+        assert [issue.record_id for issue in result.issues] == ["2433763"]
+
+    def test_a_clean_chapter_raises_no_issue(self, profile):
+        assert convert_chapters(profile, chapter_row()).issues == []
+
+    def test_a_chapter_with_no_named_publisher_is_unspecified(self, profile):
+        assert chapter(profile, pub_name="")["metadata"]["publisher"] == "Unspecified"
+
+    def test_a_whole_book_in_the_collection_is_a_book(self, profile):
+        record = chapter(
+            profile, document_type="book", source_publication="", fpage="", lpage="",
+            ed_name="",
+        )
+        assert record["metadata"]["resource_type"] == {"id": "textDocument-book"}
+        assert "title" not in record["custom_fields"]["imprint:imprint"]
+        assert "contributors" not in record["metadata"]
+
+    def test_the_link_to_the_published_chapter(self, profile):
+        record = chapter(profile, pub_link="http://external.oneonta.edu/cooper/x.html")
+        assert {
+            "identifier": "http://external.oneonta.edu/cooper/x.html", "scheme": "url"
+        } in record["metadata"]["identifiers"]
+
+    def test_notes_and_the_depositors_citation_are_kept(self, profile):
+        record = chapter(
+            profile, comments="<p>Reprinted with permission.</p>",
+            custom_citation="Siewers, P. (2009). Cooper's Green World.",
+            acknowledgements="Chapter 14.",
+        )
+        assert [d["description"] for d in record["metadata"]["additional_descriptions"]] == [
+            "Reprinted with permission.", "Siewers, P. (2009). Cooper's Green World.",
+            "Chapter 14.",
+        ]
+
+    def test_subject_details_are_carried(self, profile):
+        record = chapter(
+            profile, abstract="<p>About Cooper.</p>", keywords="Cooper, Ecocriticism",
+            disciplines="Philosophy; Sustainability", department="English",
+        )
+        assert record["metadata"]["description"] == "About Cooper."
+        assert record["custom_fields"]["kcr:user_defined_tags"] == ["Cooper", "Ecocriticism"]
+        assert record["custom_fields"]["kcr:discipline"] == "Philosophy, Sustainability"
+        assert record["custom_fields"]["kcr:institution_department"] == "English"
+
+    def test_a_future_embargo_is_carried(self, profile):
+        record = chapter(profile, embargo_date="2030-06-01")
+        assert record["access"]["embargo"] == {"active": True, "until": "2030-06-01"}
+
+    def test_every_column_the_group_reads_counts_as_mapped(self, profile):
+        result = convert_chapters(profile, chapter_row())
+        (doc,) = result.sheet_docs
+        unmapped = {entry["column"] if isinstance(entry, dict) else entry
+                    for entry in doc.get("unmapped_columns", [])}
+        assert not unmapped & {
+            "source_publication", "ed_name", "pub_name", "city_name", "series_num",
+            "isbn_num", "ed_number", "volnum", "fpage", "lpage",
+        }
+
+
+SOURCED_COLUMNS = (*CHAPTER_COLUMNS, "multimedia_url")
+
+
+def sourced(profile, publication, **overrides):
+    """Convert one row of a collection whose items name a source publication."""
+    row = {column: "" for column in SOURCED_COLUMNS}
+    row.update(
+        state="published", publication=publication, context_key="7",
+        author1_fname="Ada", author1_lname="Lovelace", title="A work",
+        publication_date="2020-01-01",
+    )
+    row.update(overrides)
+    table = Table(name="Content Inventory", columns=SOURCED_COLUMNS, rows=(row,))
+    result = convert_workbook(Workbook(tables=(table,)), profile, as_of=AS_OF)
+    (record,) = result.collections[publication]
+    return record, result
+
+
+def link_identifiers(record):
+    return [i["identifier"] for i in record["metadata"]["identifiers"] if i["scheme"] == "url"]
+
+
+def notes(record):
+    return [d["description"] for d in record["metadata"].get("additional_descriptions", [])]
+
+
+class TestFacultyConferencePapers:
+    """`fac_conf`: papers and presentations given at conferences. The source
+    publication names the conference."""
+
+    @pytest.mark.parametrize(
+        "document_type, resource_type",
+        [
+            ("conference_paper", "presentation-conferencePaper"),
+            ("presentation", "presentation-other"),
+            ("proceedingsPaper", "textDocument-conferenceProceeding"),
+            ("article", "textDocument-journalArticle"),
+            ("", "presentation-conferencePaper"),
+        ],
+    )
+    def test_each_item_keeps_its_type(self, profile, document_type, resource_type):
+        record, result = sourced(profile, "fac_conf", document_type=document_type)
+        assert record["metadata"]["resource_type"] == {"id": resource_type}
+        assert result.issues == []
+
+    def test_the_conference_it_was_given_at(self, profile):
+        record, _ = sourced(
+            profile, "fac_conf", document_type="conference_paper",
+            source_publication="2005 ASEE Annual Conference and Exposition",
+        )
+        assert record["custom_fields"]["meeting:meeting"] == {
+            "title": "2005 ASEE Annual Conference and Exposition"
+        }
+
+    def test_a_link_to_the_conference_is_its_address_not_its_name(self, profile):
+        record, _ = sourced(
+            profile, "fac_conf", document_type="conference_paper",
+            source_publication="https://csl2025.github.io/",
+        )
+        assert record["custom_fields"]["meeting:meeting"] == {"url": "https://csl2025.github.io/"}
+
+    def test_nothing_is_filed_as_a_journal_or_a_book(self, profile):
+        record, _ = sourced(
+            profile, "fac_conf", document_type="article", source_publication="DISC 2023",
+        )
+        assert set(record["custom_fields"]) == {"meeting:meeting"}
+
+    def test_links_to_the_paper_and_its_media(self, profile):
+        record, _ = sourced(
+            profile, "fac_conf", document_type="conference_paper",
+            pub_link="https://arxiv.org/abs/2501.15325",
+            multimedia_url="https://www.youtube.com/watch?v=hieQLOQCuzk",
+        )
+        assert link_identifiers(record) == [
+            "https://arxiv.org/abs/2501.15325", "https://www.youtube.com/watch?v=hieQLOQCuzk",
+        ]
+
+    def test_notes_are_kept(self, profile):
+        record, _ = sourced(
+            profile, "fac_conf", document_type="conference_paper",
+            comments="ASEE holds the copyright.", custom_citation="Lovelace, A. (2020).",
+            acknowledgements="Best poster award.",
+        )
+        assert notes(record) == [
+            "ASEE holds the copyright.", "Lovelace, A. (2020).", "Best poster award.",
+        ]
+
+    def test_subject_details_and_publisher(self, profile):
+        record, _ = sourced(
+            profile, "fac_conf", document_type="conference_paper", department="Biology",
+            keywords="a, b", abstract="<p>About.</p>",
+        )
+        assert record["custom_fields"]["kcr:institution_department"] == "Biology"
+        assert record["custom_fields"]["kcr:user_defined_tags"] == ["a", "b"]
+        assert record["metadata"]["description"] == "About."
+        assert record["metadata"]["publisher"] == "Unspecified"
+
+
+class TestOtherFacultyPublications:
+    """`fac_pubs`: a mixed collection (reviews, articles, exhibitions, films,
+    patents...). What the source publication is depends on the kind of item."""
+
+    @pytest.mark.parametrize(
+        "document_type",
+        ["article", "bookreview", "popular_press", "editorial", "onlinePublication",
+         "poeticWork", "response", "letter", "textDocument/other", "journalArticle", "review"],
+    )
+    def test_writing_in_a_periodical_names_the_periodical(self, profile, document_type):
+        record, _ = sourced(
+            profile, "fac_pubs", document_type=document_type, source_publication="Antipode",
+        )
+        assert record["custom_fields"] == {"journal:journal": {"title": "Antipode"}}
+        assert notes(record) == []
+
+    @pytest.mark.parametrize("document_type", ["book_contribution", "bookSection"])
+    def test_a_contribution_to_a_book_names_the_book(self, profile, document_type):
+        record, _ = sourced(
+            profile, "fac_pubs", document_type=document_type,
+            source_publication="The Encyclopedia of Religion and Film",
+        )
+        assert record["custom_fields"] == {
+            "imprint:imprint": {"title": "The Encyclopedia of Religion and Film"}
+        }
+
+    @pytest.mark.parametrize("document_type", ["conference_paper", "performance"])
+    def test_something_given_at_an_event_names_the_event(self, profile, document_type):
+        record, _ = sourced(
+            profile, "fac_pubs", document_type=document_type,
+            source_publication="2013 NeuroMusic Conference",
+        )
+        assert record["custom_fields"] == {
+            "meeting:meeting": {"title": "2013 NeuroMusic Conference"}
+        }
+
+    @pytest.mark.parametrize("document_type", ["exhibition", "presentation"])
+    def test_an_exhibition_or_talk_names_where_it_was_held(self, profile, document_type):
+        record, _ = sourced(
+            profile, "fac_pubs", document_type=document_type,
+            source_publication="Amos Eno Gallery, Brooklyn, NY",
+        )
+        assert record["custom_fields"] == {
+            "meeting:meeting": {"place": "Amos Eno Gallery, Brooklyn, NY"}
+        }
+
+    @pytest.mark.parametrize(
+        "document_type", ["film", "musicalRecording", "patent", "report", "book",
+                          "interactiveResource", "unpublished_paper", "videoRecording"]
+    )
+    def test_the_source_of_any_other_kind_of_item_is_kept_as_a_note(self, profile, document_type):
+        record, result = sourced(
+            profile, "fac_pubs", document_type=document_type,
+            source_publication="Albany Records",
+        )
+        assert "custom_fields" not in record
+        (note,) = notes(record)
+        assert "Albany Records" in note
+        assert result.issues == []
+
+    @pytest.mark.parametrize("document_type", ["article", "exhibition", "film", "bookSection"])
+    def test_a_source_that_is_a_link_is_recorded_as_a_link(self, profile, document_type):
+        record, _ = sourced(
+            profile, "fac_pubs", document_type=document_type,
+            source_publication="https://www.amoseno.org/tulu-bayar-2021",
+        )
+        assert "custom_fields" not in record
+        assert notes(record) == []
+        assert link_identifiers(record) == ["https://www.amoseno.org/tulu-bayar-2021"]
+
+    @pytest.mark.parametrize(
+        "document_type, resource_type",
+        [
+            ("exhibition", "other-event"),
+            ("bookreview", "textDocument-review"),
+            ("popular_press", "textDocument-magazineArticle"),
+            ("patent", "other-patent"),
+            ("film", "audiovisual-videoRecording"),
+            ("unpublished_paper", "textDocument-workingPaper"),
+            ("interactiveResource", "other-interactiveResource"),
+            ("", "textDocument-other"),
+        ],
+    )
+    def test_each_item_keeps_its_type(self, profile, document_type, resource_type):
+        record, result = sourced(profile, "fac_pubs", document_type=document_type)
+        assert record["metadata"]["resource_type"] == {"id": resource_type}
+        assert result.issues == []
+
+    def test_the_link_to_the_work_itself(self, profile):
+        record, _ = sourced(
+            profile, "fac_pubs", document_type="film",
+            multimedia_url="https://youtu.be/2Rmd61WlwCU",
+        )
+        assert link_identifiers(record) == ["https://youtu.be/2Rmd61WlwCU"]
+
+    def test_a_note_that_is_only_a_link_is_a_link_and_not_a_note(self, profile):
+        record, _ = sourced(
+            profile, "fac_pubs", document_type="exhibition",
+            comments="http://museum.blogs.bucknell.edu/2014/08/19/20s-something/",
+            custom_citation="2014 Young Painters Competition, Miami University.",
+        )
+        assert notes(record) == ["2014 Young Painters Competition, Miami University."]
+        assert link_identifiers(record) == [
+            "http://museum.blogs.bucknell.edu/2014/08/19/20s-something/"
+        ]
+
+    def test_the_same_link_given_three_times_is_one_link(self, profile):
+        link = "https://www.artsy.net/show/amos-eno-gallery"
+        record, _ = sourced(
+            profile, "fac_pubs", document_type="exhibition",
+            source_publication=link, comments=link, custom_citation=link,
+        )
+        assert link_identifiers(record) == [link]

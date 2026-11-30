@@ -239,6 +239,17 @@ its folder. The output was made from the listing in `Data/recursive.txt`
 - **Attached:** 2,387 main files and 79 public supplemental files. 23
   records have two main files (a recording and its transcript, slides and
   their PDF); both are attached and the record is listed in the issues.
+- **Restricted, no download link:** 53 records have a file of their own
+  but an empty `download_url` (34 Faculty: 25 journal articles, 7 book
+  contributions, 2 books; 18 theses; 1 BU Press book). Digital Commons does
+  not offer these to the public: of the 53 live pages, 49 say "This document
+  is currently not available here", 3 are book pages that could not be
+  classified, and one (`fac_journ/48`) does have a download button. Their
+  files are attached and the record carries
+  `"access": {"record": "public", "files": "restricted"}`, so the metadata
+  is public and the files are not. The column is a strong signal, not a
+  perfect one: of 25 sampled records that do have a `download_url`, 2
+  (`fac_conf/2`, `fac_conf/4`) were also "not available".
 - **Held back:** 58 supplemental files the inventory marks as hidden (names
   in `[brackets]`: mostly signed permission forms) and 6 more that could not
   be told apart from a hidden file of the same name (records 12188938,
@@ -267,6 +278,138 @@ Metadata is unchanged by this: apart from `files`, every record is identical
 to the output before it. The new conversion issues are all about files
 (Faculty 43 → 65, Student 0 → 11, BU Press 0 → 1, Thesis 0 → 1); `check`
 findings are unchanged (3, 9, 0, 0).
+
+### 9. One file per Bepress collection
+
+The collections with no mapping group of their own used to be written
+together as `inventory.json`. They still share the generic mapping, but each
+is now a file of its own, named by the row's `publication`
+(`collection_column` on the profile's last block), so that each can be sent
+to its own KC Works collection. No record changed apart from two file names
+that no longer need their folder in front.
+
+| Workbook | Files in place of `inventory.json` |
+|---|---|
+| Faculty and Staff Scholarship (751 records) | `fac_books` 317, `fac_pubs` 176, `fac_conf` 97, `fac_coll` 56, `art-faculty-exhibitions` 30, `bipp-faculty-scholarship` 13, `bipp-working-papers` 11, `lit_pubs` 11, `cinematic` 10, `technical-reports` 6, `newsletters` 4, `griot-books` 3, `nSF-SB-Cutoff-Wall-dataset` 3, `nSF-SB-Cutoff-Wall-documents` 3, `scholarly-publications` 3, `staff-scholarship` 3, `election_data` 2, `coal-region-professional` 1, `griot-projects` 1, `presentations` 1 |
+| Student Scholarship (141 records) | `chr` 45, `coal-region-student` 33, `humanities-review` 18, `enst411` 15, `student-project-reports` 14, `bipp-student-scholarship` 6, `student-posters` 6, `bucknell-farm` 2, `griot-projects` 1, `sylvan-dell-student` 1 |
+
+`books.json` (157 records, Bepress collection `books`) and `fac_books.json`
+(317, Bepress collection `fac_books`) are two different collections. Where
+this document says Faculty or Student `inventory.json` below, read the files
+listed here.
+
+### 10. Faculty contributions to books (`fac_books`)
+
+`fac_books` (317 records) now has a mapping group of its own. Under the
+generic mapping a chapter said nothing of the book it appeared in: the
+Content Inventory keeps that in `source_publication`, `ed_name`, `pub_name`,
+`city_name`, `isbn_num`, `ed_number` and `series_num`, none of which the
+generic group reads, so the publisher came out "Unspecified" and the pages
+were filed as a journal's.
+
+| Inventory column | KC Works field | Records |
+|---|---|---|
+| `source_publication` | `imprint:imprint.title` (the book) | 291 |
+| `fpage`, `lpage` | `imprint:imprint.pages`, as "69-76" | 249 |
+| `city_name` | `imprint:imprint.place` | 252 |
+| `isbn_num` | `imprint:imprint.isbn` | 220 |
+| `ed_name` | `metadata.contributors`, role `editor` | 247 (517 editors) |
+| `pub_name` | `metadata.publisher` | 303 as given, 4 inferred from the link; 10 remain "Unspecified" |
+| `series_num` (+ `volnum`) | `kcr:book_series` | 61, 25 with a number |
+| `volnum`, no series | `kcr:volumes.volume` | 53 |
+| `ed_number` | `kcr:edition` | 28 |
+| `comments`, `custom_citation`, `acknowledgements` | `metadata.additional_descriptions` | 121 |
+
+Decisions taken, to confirm:
+
+- **`volnum` with a series is the number in the series.** "Papers from the
+  Cooper Seminar" 17, "Norm und Struktur" 21. With no series it is the volume
+  of a work in several volumes ("Encyclopedia of the Bible and Its
+  Reception" 24). A few rows fit neither reading well: the three volumes of
+  the Synoptic Edition of Pesiqta Rabbati sit in "Studies in Judaism Series"
+  and carry their own volume number.
+- **Editor names are read out of free text.** 229 different cells, in every
+  style ("A and B", "A, B, and C", "Family, Initials", "A, editor ; B,
+  editor"). Role words and "et al." are dropped. Four worth a look:
+  "Goldstein, Hazy, and Silberstang" (family names alone),
+  "Marie-Emmanuelle and Dominique Quéro" (the first has no family name),
+  "Sara Morais dos Santos Bruss" (family name taken as "Bruss"), and
+  "Kulturwissenschaftliches Institut Essen" (kept as a body).
+- **The ISBN is the book's, in the imprint.** KC Works refuses an ISBN whose
+  check digit fails, so three are left out and reported: 16562410
+  (`9780367231801`), 38355761 (`970310495734`), 28417683 (`1263812017`).
+  Where a cell lists several, the first 13-digit one is used.
+- **Every record keeps the type the export gives it.** 284 book sections,
+  22 whole books, 10 "article" and 1 "conference_paper". The 11 are still
+  described by the book fields; about five read as chapters in edited books,
+  three as proceedings papers and two or three as journal articles
+  (38107514, in the Journal of Educational Research in Mathematics, has its
+  issue number in `series_num`).
+- **Also reported:** `series_num` is a bare number in 38107514, 3112738 and
+  16564544; `volnum` holds "Online Publication Date: Jul 2020" in 21115382.
+- **Not imported:** `department2` (18 rows), as in every other group.
+
+### 11. Conference papers (`fac_conf`) and other faculty publications (`fac_pubs`)
+
+Both now have mapping groups of their own. Under the generic mapping their
+`source_publication` (237 rows), `custom_citation`, `comments`,
+`acknowledgements` and `multimedia_url` were not read. No value that was
+imported before has changed or gone; the groups only add.
+
+**`fac_conf`** (97 records: 70 conference papers, 18 presentations, 8
+"article", 1 proceedings paper). The source publication names the
+conference, or its proceedings:
+
+| Inventory column | KC Works field | Records |
+|---|---|---|
+| `source_publication` | `meeting:meeting.title` | 93 |
+| `source_publication`, a bare link | `meeting:meeting.url` | 2 |
+| `comments`, `custom_citation`, `acknowledgements` | `metadata.additional_descriptions` | 34 |
+| `multimedia_url` | `metadata.identifiers` (url) | 2 |
+
+**`fac_pubs`** (176 records) is not a collection of working papers: it holds
+23 kinds of item (36 exhibitions, 27 book reviews, 24 articles, 12
+contributions to books, 10 interactive resources, 9 popular-press pieces, 8
+reports, 7 films, 5 patents, 5 recordings, 5 unpublished papers...). What
+`source_publication` names depends on the kind, so it is routed by
+`document_type`:
+
+| Kind of item | `source_publication` goes to | Records |
+|---|---|---|
+| article, book review, popular press, editorial, online publication, poem, response, letter | `journal:journal.title` | 71 |
+| contribution to a book | `imprint:imprint.title` | 13 |
+| exhibition, presentation | `meeting:meeting.place` (the venue) | 20 |
+| conference paper, performance | `meeting:meeting.title` | 5 |
+| any kind, when the cell is only a link | `metadata.identifiers` (url) | 13 |
+| film, recording, patent, report, book, interactive resource, unpublished paper | a note, "Source: ..." | 20 |
+
+Also read in `fac_pubs`: `multimedia_url` (39 rows) as a link to the work,
+and `comments` / `custom_citation` as notes (a note that is only a link is
+recorded as a link). One publisher is now inferred from its link (36500403,
+Oxford University Press); the rest stay "Unspecified", since the export
+names no publisher for these collections.
+
+Decisions taken, to confirm:
+
+- **The periodical title is kept as written.** About fifteen carry the
+  volume and pages inside it ("Monumenta Nipponica 70, 2: 326–328", "Math.
+  Intelligencer 36 (2014), no. 1, 78–79"); these are not split into
+  `journal:journal` volume, issue and pages.
+- **An exhibition's source is its venue**, often with the dates in the same
+  cell ("Lycoming College Art Gallery, Williamsport, PA January 19-February
+  19, 2012"); it is kept whole in `meeting:meeting.place`.
+- **Kinds with no obvious home keep the source as a note**: a record label
+  ("Albany Records"), a patent number ("Patent Number: US9279188B2"), a film
+  festival, a report's grant reference.
+- **Every record keeps the type the export gives it.** The 8 "article" rows
+  of `fac_conf` are papers in conference proceedings and stay journal
+  articles, with the conference in the meeting details.
+
+Still on the generic mapping: 17 small Faculty collections (161 records) and
+the 10 Student ones. Columns with data it does not read there: `rights`
+(78 rows), `description` (44), `venue` (27) and the other exhibition columns
+of `art-faculty-exhibitions` (`exhibition_type`, `visual_work_type`,
+`technique`, `medium`), `multimedia_url` (92, of which `fac_coll` 56).
 
 ## How the output differs
 
@@ -364,6 +507,17 @@ DOIs, 6 shared DOIs, 4 non-rights statements.
   first, or leave them out with `--size-limit`.
 - The six `enst411` records whose files cannot be located, and the six
   held-back supplementals that may in fact be public (above).
+- **Files Digital Commons links out to.** 41 Faculty records have a full
+  text and a `download_url` on another site; the 15 sampled all link out
+  from their page instead of serving the file, yet the archive's copy is
+  attached (89 MB in all). Not restricted: the rule covers an empty
+  `download_url` only.
+- **`access.files` is not verified against the server.** The Import API
+  reference does not document the `access` block; that it takes
+  `files: "restricted"` and hides the files is to be confirmed on staging.
+- **Where the held-back files should live.** The 64 hidden supplementals
+  are saved on local disk at upload. A lasting home, such as a private
+  bucket, is to be decided.
 
 ### Outside this work
 
