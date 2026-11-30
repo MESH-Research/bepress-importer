@@ -205,10 +205,11 @@ A profile can name the Bepress Archive export that holds its records' files:
 ```toml
 [files]
 s3 = "s3://bucknell-digital-commons-archive/archive/digitalcommons.bucknell.edu/"
-url_column = "front_end_url"                   # these four are the defaults
+url_column = "front_end_url"                   # these five are the defaults
 fulltext_column = "has_fulltext"
 original_column = "native_filename"
 supplemental_column = "supplemental_filenames"
+download_column = "download_url"               # empty → the file is held back
 ```
 
 `convert` then finds each record's files and writes them into the record's
@@ -225,7 +226,14 @@ In that folder:
 | `stamped.pdf` | the PDF with Bepress's cover page | attached only with `--cover-page-pdfs` |
 | `auto_convert.pdf` | Bepress's own PDF rendition | not attached |
 | `<n>-<name>` | a supplemental file | attached, unless the inventory lists it in `[brackets]` (hidden from the public): then held back |
-| anything else | the file the author deposited | attached |
+| anything else | the file the author deposited | attached, unless the record has no download link: then held back |
+
+A record whose `download_url` is empty is one the source site does not let
+the public download ("This document is currently not available here"). Its
+own file(s) are **held back** like hidden supplementals, whatever
+`has_fulltext` says, and the record is metadata-only on KC Works; its public
+supplemental files are still attached. An export with no such column
+attaches files as usual.
 
 A record whose `has_fulltext` is not `TRUE` is expected to have no main
 file. If its folder holds one all the same, the file **is attached** and the
@@ -294,8 +302,8 @@ uv run bepress-importer upload-client converted/honors_theses.json --collection-
 - `--file-cache DIR` (default `file-cache/`): files are downloaded here, laid
   out as in the archive, and reused by later runs. A cached file is used only
   when its size is the listed one, so an interrupted download is fetched again.
-- `--held-back DIR` (default `held-back-files/`): hidden files are **not sent
-  to KC Works**. They are saved as `<DIR>/<collection>/<import-recid>/<name>`,
+- `--held-back DIR` (default `held-back-files/`): hidden supplementals, and
+  the files of records with no download link, are **not sent to KC Works**. They are saved as `<DIR>/<collection>/<import-recid>/<name>`,
   and `<DIR>/index.csv` has one row per file: `collection`, `import_recid`,
   `title`, `key`, `size`, `source`, and the `kcworks_record_id` and
   `kcworks_record_url` the record was given. Later runs add to the index.
