@@ -279,6 +279,25 @@ to the output before it. The new conversion issues are all about files
 (Faculty 43 → 65, Student 0 → 11, BU Press 0 → 1, Thesis 0 → 1); `check`
 findings are unchanged (3, 9, 0, 0).
 
+### 9. One file per Bepress collection
+
+The collections with no mapping group of their own used to be written
+together as `inventory.json`. They still share the generic mapping, but each
+is now a file of its own, named by the row's `publication`
+(`collection_column` on the profile's last block), so that each can be sent
+to its own KC Works collection. No record changed apart from two file names
+that no longer need their folder in front.
+
+| Workbook | Files in place of `inventory.json` |
+|---|---|
+| Faculty and Staff Scholarship (751 records) | `fac_books` 317, `fac_pubs` 176, `fac_conf` 97, `fac_coll` 56, `art-faculty-exhibitions` 30, `bipp-faculty-scholarship` 13, `bipp-working-papers` 11, `lit_pubs` 11, `cinematic` 10, `technical-reports` 6, `newsletters` 4, `griot-books` 3, `nSF-SB-Cutoff-Wall-dataset` 3, `nSF-SB-Cutoff-Wall-documents` 3, `scholarly-publications` 3, `staff-scholarship` 3, `election_data` 2, `coal-region-professional` 1, `griot-projects` 1, `presentations` 1 |
+| Student Scholarship (141 records) | `chr` 45, `coal-region-student` 33, `humanities-review` 18, `enst411` 15, `student-project-reports` 14, `bipp-student-scholarship` 6, `student-posters` 6, `bucknell-farm` 2, `griot-projects` 1, `sylvan-dell-student` 1 |
+
+`books.json` (157 records, Bepress collection `books`) and `fac_books.json`
+(317, Bepress collection `fac_books`) are two different collections. Where
+this document says Faculty or Student `inventory.json` below, read the files
+listed here.
+
 ## How the output differs
 
 ### `fac_journ.json` (2,118 records, 1,538 changed)

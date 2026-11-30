@@ -354,6 +354,23 @@ Bucknell collection export (thesis fields, journal groups, press constants,
 podcasts…) apply equally to inventory rows, with output split into the same
 per-collection files.
 
+A block can also name each row's collection from a column, so that the rows
+sharing one mapping are written as one file per value:
+
+```toml
+[[sheet]]
+match = "*"
+collection = "inventory"            # the name for rows with nothing in the column
+collection_column = "publication"   # fac_books.json, fac_conf.json, ...
+```
+
+The Bucknell catch-all does this: every Bepress collection without a mapping
+group of its own gets the generic mapping and a file of its own, ready to be
+sent to its own KC Works collection. A value whose rows are all filtered out
+writes no file. `convert` does not remove files left in the output directory
+by an earlier run, so clear the directory (or delete the old `inventory.json`)
+when the set of collections changes.
+
 An inventory profile also declares `signature_columns`
 (`context_key`/`state`/`document_type`); `convert` refuses to run a profile
 whose signature the export doesn't carry, and when a profile matches no
