@@ -140,9 +140,18 @@ Hard-deleted records cannot be restored.
 export KCWORKS_HARD_DELETE_API_KEY=...   # not the import key; see below
 export KCWORKS_IMPORT_API_URL=https://works.hcommons-staging.org
 
+uv run bepress-importer hard-delete <collection-slug> --dry-run                  # list only
 uv run bepress-importer hard-delete <collection-slug> --yes-i-want-to-run-this
 ```
 
+- **Dry run.** `--dry-run` lists the collection exactly as a real run would
+  and writes a `WOULD DELETE` line for each record, a `SKIPPED` line for each
+  one a real run would leave alone, and a count. It sends no delete request,
+  so it needs neither confirmation flag, on any instance; it does still read
+  the hard-delete key, so that restricted records are listed too. Combine it
+  with `--cascade` to see what that would add. On a collection larger than
+  the server will list in one pass (10,000 records) the count is a minimum,
+  and the output says so.
 - **Confirmation.** Without `--yes-i-want-to-run-this` the command refuses and
   contacts nothing.
 - **Production.** When the instance is `works.hcommons.org` (which is also the
