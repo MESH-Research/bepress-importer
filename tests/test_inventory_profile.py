@@ -693,3 +693,53 @@ class TestAffiliationRorIds:
 
     def test_other_institutions_are_looked_up_in_ror(self, profile):
         assert profile.defaults.affiliations.ror_lookup is True
+
+
+ARCHIVE = "s3://bucknell-digital-commons-archive/archive/digitalcommons.bucknell.edu/"
+FILE_COLUMNS = (
+    *IMPORT_COLUMNS, "front_end_url", "has_fulltext", "native_filename",
+    "supplemental_filenames",
+)
+
+
+class TestFilesComeFromTheArchive:
+    def test_the_profile_names_bucknells_archive_and_columns(self, profile):
+        files = profile.files
+        assert files.s3 == ARCHIVE
+        assert (files.url_column, files.fulltext_column, files.original_column,
+                files.supplemental_column) == (
+            "front_end_url", "has_fulltext", "native_filename", "supplemental_filenames"
+        )
+
+    def test_a_record_gets_the_file_in_its_archive_folder(self, profile):
+        from bepress_importer.archive import ArchiveIndex, ArchiveObject
+        from bepress_importer.record_files import FileOptions
+
+        prefix = "archive/digitalcommons.bucknell.edu/"
+        index = ArchiveIndex(
+            [
+                ArchiveObject(prefix + "fac_journ/1293/Paper.pdf", 1234),
+                ArchiveObject(prefix + "fac_journ/1293/stamped.pdf", 1300),
+                ArchiveObject(prefix + "fac_journ/1293/metadata.xml", 50),
+            ],
+            prefix,
+        )
+        row = {column: "" for column in FILE_COLUMNS}
+        row.update(import_row(context_key="77"))
+        row.update(
+            front_end_url="https://digitalcommons.bucknell.edu/fac_journ/1293",
+            has_fulltext="TRUE", native_filename="Paper.pdf",
+        )
+        table = Table(name="Content Inventory", columns=FILE_COLUMNS, rows=(row,))
+        result = convert_workbook(
+            Workbook(tables=(table,)), profile, as_of=AS_OF, files=FileOptions(index=index)
+        )
+        assert records_by_id(result)["77"]["files"] == {
+            "enabled": True,
+            "entries": {
+                "Paper.pdf": {
+                    "key": "Paper.pdf", "size": 1234,
+                    "source": ARCHIVE + "fac_journ/1293/Paper.pdf",
+                }
+            },
+        }

@@ -103,6 +103,70 @@ def _ror_resolver(profile, cache_path: str, lookup: bool) -> ror_api.RorResolver
     )
 
 
+def _file_options(profile, listing_path: str | None, *, no_files: bool,
+                  cover_page_pdfs: bool, size_limit: str | None):
+    """How this run attaches files, or None when it attaches none."""
+    from bepress_importer import s3
+    from bepress_importer.archive import ArchiveIndex, parse_listing
+    from bepress_importer.record_files import FileOptions, parse_size
+
+    limit = None
+    if size_limit is not None:
+        try:
+            limit = parse_size(size_limit)
+        except ValueError as exc:
+            raise click.BadParameter(str(exc), param_hint="--size-limit") from exc
+    if profile.files is None or no_files:
+        return None
+    if listing_path is not None:
+        try:
+            objects = parse_listing(Path(listing_path).read_text(encoding="utf-8"))
+        except ValueError as exc:
+            raise click.ClickException(f"{listing_path}: {exc}") from exc
+    else:
+        try:
+            objects = s3.list_objects(profile.files.s3)
+        except s3.S3Unavailable as exc:
+            raise click.ClickException(
+                f"the file archive {profile.files.s3} could not be listed ({exc}). "
+                "Make AWS credentials for it available, or pass --files-listing FILE "
+                "with a saved `aws s3 ls --recursive` listing of it, or pass "
+                "--no-files to convert without files."
+            ) from exc
+    _, prefix = s3.parse_s3_url(profile.files.s3)
+    return FileOptions(
+        index=ArchiveIndex(objects, prefix), cover_page_pdfs=cover_page_pdfs,
+        size_limit=limit,
+    )
+
+
+def _echo_files(result, size_limit: int | None) -> None:
+    """Say how many files were attached, and call out any left out for size."""
+    from bepress_importer.record_files import format_size
+
+    blocks = [record["files"] for records in result.collections.values() for record in records]
+    attached = sum(len(block.get("entries", {})) for block in blocks)
+    with_files = sum(1 for block in blocks if block.get("entries"))
+    held_back = sum(len(block.get("held_back", [])) for block in blocks)
+    click.echo(
+        f"files: {attached} attached to {with_files} record(s), {held_back} held back "
+        "(hidden files, saved on disk at upload)"
+    )
+    skipped = result.skipped_files
+    if not skipped:
+        return
+    total = format_size(sum(item.size for item in skipped))
+    limit = f", larger than the size limit of {format_size(size_limit)}" if size_limit else ""
+    click.echo("")
+    click.echo(f"FILES SKIPPED: {len(skipped)} file(s), {total}{limit}")
+    for item in skipped:
+        click.echo(
+            f"  [{item.collection} {item.record_id}] {item.key} ({format_size(item.size)})"
+        )
+    click.echo("  These files are not in the import files and will not be uploaded.")
+    click.echo("")
+
+
 @cli.command()
 @click.argument("input_file", type=click.Path(exists=True, dir_okay=False))
 @click.option("--profile", "profile_path", required=True,
@@ -122,9 +186,23 @@ def _ror_resolver(profile, cache_path: str, lookup: bool) -> ror_api.RorResolver
 @click.option("--no-ror-lookup", is_flag=True,
               help="Do not contact the ROR API: use only the ROR ids the profile "
                    "fixes and answers already in the cache.")
+@click.option("--files-listing", "files_listing", default=None,
+              type=click.Path(exists=True, dir_okay=False),
+              help="A saved `aws s3 ls --recursive` listing of the profile's file "
+                   "archive, used instead of listing it from S3.")
+@click.option("--no-files", is_flag=True,
+              help="Leave every record metadata-only, even when the profile names a "
+                   "file archive.")
+@click.option("--cover-page-pdfs", is_flag=True,
+              help="Attach the archive's cover-page PDF (stamped.pdf) in place of the "
+                   "author's original file, where one exists.")
+@click.option("--size-limit", "size_limit", default=None, metavar="SIZE",
+              help="Leave out files larger than this (e.g. 500MB, 2GB, 1.5GiB); they "
+                   "are listed at the top of the conversion log.")
 def convert(
     input_file: str, profile_path: str, output_dir: str, sheets: tuple[str, ...],
-    as_of: str | None, ror_cache: str, no_ror_lookup: bool
+    as_of: str | None, ror_cache: str, no_ror_lookup: bool, files_listing: str | None,
+    no_files: bool, cover_page_pdfs: bool, size_limit: str | None,
 ) -> None:
     """Convert an export to per-collection KC Works JSON.
 
@@ -134,6 +212,11 @@ def convert(
     When the profile turns on ROR lookups, creators' affiliations are matched
     against the ROR API (a result is used only when it has every word of the
     affiliation text) and the answers cached in --ror-cache.
+
+    When the profile names a file archive ([files]), each record's files are
+    looked up in it and written into the record's `files` field; nothing is
+    downloaded until upload. The archive is listed from S3 (AWS credentials
+    needed) unless --files-listing gives a saved listing.
     """
     workbook = read_workbook(input_file)
     if sheets:
@@ -153,8 +236,14 @@ def convert(
             )
     as_of = as_of or datetime.date.today().isoformat()  # noqa: DTZ011
 
+    file_options = _file_options(
+        profile, files_listing, no_files=no_files, cover_page_pdfs=cover_page_pdfs,
+        size_limit=size_limit,
+    )
     resolver = _ror_resolver(profile, ror_cache, lookup=not no_ror_lookup)
-    result = convert_workbook(workbook, profile, as_of=as_of, ror=resolver)
+    result = convert_workbook(
+        workbook, profile, as_of=as_of, ror=resolver, files=file_options
+    )
     if not result.collections:
         message = (
             f"no sheet in the input matched profile {profile.name!r} "
@@ -193,6 +282,8 @@ def convert(
         sheet_docs=result.sheet_docs,
         value_changes=result.value_changes,
         issues=result.issues,
+        skipped_files=result.skipped_files,
+        size_limit=file_options.size_limit if file_options else None,
     )
     write_json(out / "conversion-log.json", payload)
     (out / "conversion-log.txt").write_text(render_text(payload), encoding="utf-8")
@@ -205,6 +296,8 @@ def convert(
         )
     if result.unmatched_sheets:
         click.echo(f"unmatched sheets: {', '.join(result.unmatched_sheets)}")
+    if file_options is not None:
+        _echo_files(result, file_options.size_limit)
     click.echo(f"{len(result.issues)} conversion issue(s) → {out / 'report.json'}")
     click.echo(
         f"conversion log ({len(result.value_changes)} value changes) → "
@@ -276,6 +369,7 @@ def _findings_for(wrangled, rule_names, record_id, as_of):
     findings = run_rules(
         flatten(wrangled), names=list(rule_names) or None,
         as_of=as_of or datetime.date.today().isoformat(),  # noqa: DTZ011
+        collections=wrangled,
     )
     if record_id:
         findings = [f for f in findings if f.record_id == record_id]
@@ -579,6 +673,27 @@ def _read_api_key(api_key_env, api_key_file, reporter, default_env=None) -> str:
     return api_key
 
 
+def _echo_skipped_at_conversion(records: list[dict]) -> None:
+    """Remind the operator of the files conversion left out for their size."""
+    from bepress_importer.record_files import format_size
+    from bepress_importer.upload_files import skipped_files
+
+    skipped = skipped_files(records)
+    if not skipped:
+        return
+    total = format_size(sum(int(item.get("size", 0)) for item in skipped))
+    click.echo("")
+    click.echo(f"FILES SKIPPED AT CONVERSION: {len(skipped)} file(s), {total}")
+    for item in skipped:
+        click.echo(
+            f"  [{item['import_recid']}] {item.get('key')} "
+            f"({format_size(int(item.get('size', 0)))}) — {item['title']} — "
+            f"{item.get('reason', '')}"
+        )
+    click.echo("  These files are not in the import file and will not be uploaded.")
+    click.echo("")
+
+
 def _finish_upload(result, metadata_file: str, receipts_path, reporter,
                    batched: bool = False) -> None:
     """Write receipts, print the summary, and exit non-zero on failure.
@@ -625,9 +740,23 @@ def upload(metadata_file, collection_id, api_url, api_key_env, api_key_file, rec
     to its created record URL.
     """
     from bepress_importer.upload import build_form, upload_collection
+    from bepress_importer.upload_files import for_sending
 
     reporter = _debug_reporter(debug_mode)
     records = _load_upload_records(metadata_file, reporter)
+    with_files = sum(
+        1 for record in records
+        if isinstance(record.get("files"), dict)
+        and (record["files"].get("enabled") or record["files"].get("held_back"))
+    )
+    if with_files:
+        raise click.ClickException(
+            f"{with_files} record(s) in {metadata_file} have files, and `upload` sends "
+            "metadata only. Use `upload-client`, which fetches each record's files "
+            "and sends them with it."
+        )
+    _echo_skipped_at_conversion(records)
+    records = for_sending(records)
     api_url, target = _resolve_upload_target(api_url, collection_id, records, reporter)
     form = build_form(
         records,
@@ -671,33 +800,69 @@ def upload(metadata_file, collection_id, api_url, api_key_env, api_key_file, rec
 @_upload_options
 @click.option("--batch", "batch_size", type=click.IntRange(min=1), default=None,
               help="Send the records this many at a time, one request per batch "
-                   "(default: the whole file in one request).")
+                   "(default: the whole file in one request; with files, as many "
+                   "records as fit in --batch-bytes).")
+@click.option("--file-cache", "file_cache", default="file-cache", show_default=True,
+              type=click.Path(file_okay=False),
+              help="Where files fetched from the archive are kept, so each is "
+                   "downloaded once however many times the upload is run.")
+@click.option("--held-back", "held_back_dir", default="held-back-files", show_default=True,
+              type=click.Path(file_okay=False),
+              help="Where hidden files are saved instead of being sent; index.csv in "
+                   "it matches each file to its record.")
+@click.option("--batch-bytes", "batch_bytes", default="1GB", show_default=True,
+              metavar="SIZE",
+              help="Send at most this much file content in one request (e.g. 500MB, "
+                   "2GB). A record whose files are larger travels in a request of its own.")
 def upload_client_command(metadata_file, collection_id, api_url, api_key_env, api_key_file,
                           receipts_path, dry_run, debug_mode, notify_record_owners,
-                          all_or_none, batch_size) -> None:
+                          all_or_none, batch_size, file_cache, held_back_dir,
+                          batch_bytes) -> None:
     """Upload a collection JSON file via kcworks-import-client.
 
     Same route and receipts as `upload`, but the request is built and sent
     by MESH's client library rather than by this tool. The library cannot
     send review_required or strict_validation, so the server defaults apply.
+
+    Records that name files have them fetched from the archive (AWS
+    credentials needed) into --file-cache and sent with the record. Hidden
+    files are not sent: they are saved under --held-back.
     """
     from kcworks_import_client import ImportRequestError
 
+    from bepress_importer import s3
+    from bepress_importer.record_files import format_size, parse_size
     from bepress_importer.upload_client import (
         split_batches,
         upload_batches_via_client,
         upload_collection_via_client,
     )
+    from bepress_importer.upload_files import FileCache, HeldBackStore, record_bytes
 
+    try:
+        byte_limit = parse_size(batch_bytes)
+    except ValueError as exc:
+        raise click.BadParameter(str(exc), param_hint="--batch-bytes") from exc
     reporter = _debug_reporter(debug_mode)
     records = _load_upload_records(metadata_file, reporter)
     api_url, target = _resolve_upload_target(api_url, collection_id, records, reporter)
+    blocks = [r["files"] for r in records if isinstance(r.get("files"), dict)]
+    sending = sum(len(b.get("entries") or {}) for b in blocks if b.get("enabled"))
+    holding = sum(len(b.get("held_back") or []) for b in blocks)
+    has_files = bool(sending or holding)
+    _echo_skipped_at_conversion(records)
 
     if dry_run:
         batches = ""
-        if batch_size is not None:
-            batches = (f" in {len(split_batches(records, batch_size))} batch(es) "
-                       f"of up to {batch_size}")
+        if batch_size is not None or has_files:
+            count = len(split_batches(records, batch_size, byte_limit if has_files else None))
+            limits = [f"{batch_size} record(s)"] if batch_size is not None else []
+            limits += [format_size(byte_limit)] if has_files else []
+            batches = f" in {count} batch(es) of up to {' and '.join(limits)}"
+        if has_files:
+            total = format_size(sum(record_bytes(record) for record in records))
+            batches += (f"; {sending} file(s), {total}, would be fetched and sent, "
+                        f"{holding} held back (saved on disk, not sent)")
         if reporter:
             reporter.say("Dry run: no token needed and nothing will be POSTed. The client "
                          "library builds the request at send time; it would be given "
@@ -708,7 +873,7 @@ def upload_client_command(metadata_file, collection_id, api_url, api_key_env, ap
         return
 
     api_key = _read_api_key(api_key_env, api_key_file, reporter)
-    if batch_size is not None:
+    if batch_size is not None or has_files:
         result = upload_batches_via_client(
             records,
             collection_id,
@@ -720,7 +885,14 @@ def upload_client_command(metadata_file, collection_id, api_url, api_key_env, ap
             debug=reporter,
             metadata_file=metadata_file,
             on_batch=lambda report: click.echo(report.describe()),
+            batch_bytes=byte_limit if has_files else None,
+            cache=FileCache(Path(file_cache), s3.download) if has_files else None,
+            held_back=HeldBackStore(Path(held_back_dir)) if holding else None,
+            collection=Path(metadata_file).stem,
         )
+        if holding:
+            click.echo(f"held-back files → {held_back_dir} "
+                       f"(matched to records in {Path(held_back_dir) / 'index.csv'})")
         _finish_upload(result, metadata_file, receipts_path, reporter, batched=True)
         return
     try:

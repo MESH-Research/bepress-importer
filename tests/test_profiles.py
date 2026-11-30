@@ -215,3 +215,55 @@ class TestAffiliationSettings:
         )
         with pytest.raises(ProfileError):
             load_profile(write_profile(tmp_path, body))
+
+
+FILES_PROFILE = """
+[profile]
+name = "p"
+
+[files]
+s3 = "s3://bucket/a/b/"
+
+[[sheet]]
+match = "x"
+"""
+
+
+class TestFileSettings:
+    def test_the_archive_location_is_read_with_the_usual_columns(self, tmp_path):
+        files = load_profile(write_profile(tmp_path, FILES_PROFILE)).files
+        assert files.s3 == "s3://bucket/a/b/"
+        assert (
+            files.url_column, files.fulltext_column, files.original_column,
+            files.supplemental_column,
+        ) == ("front_end_url", "has_fulltext", "native_filename", "supplemental_filenames")
+
+    @pytest.mark.parametrize(
+        "setting",
+        ["url_column", "fulltext_column", "original_column", "supplemental_column"],
+    )
+    def test_each_column_can_be_named(self, tmp_path, setting):
+        body = FILES_PROFILE.replace("[[sheet]]", "").replace(
+            's3 = "s3://bucket/a/b/"', f's3 = "s3://bucket/a/b/"\n{setting} = "other"'
+        ) + '[[sheet]]\nmatch = "x"\n'
+        assert getattr(load_profile(write_profile(tmp_path, body)).files, setting) == "other"
+
+    def test_a_profile_that_says_nothing_about_files_has_no_settings(self, tmp_path):
+        path = write_profile(tmp_path, '[profile]\nname = "p"\n[[sheet]]\nmatch = "x"\n')
+        assert load_profile(path).files is None
+
+    def test_the_location_always_ends_in_a_slash(self, tmp_path):
+        body = FILES_PROFILE.replace("s3://bucket/a/b/", "s3://bucket/a/b")
+        assert load_profile(write_profile(tmp_path, body)).files.s3 == "s3://bucket/a/b/"
+
+    def test_a_bucket_alone_is_a_location(self, tmp_path):
+        body = FILES_PROFILE.replace("s3://bucket/a/b/", "s3://bucket")
+        assert load_profile(write_profile(tmp_path, body)).files.s3 == "s3://bucket/"
+
+    @pytest.mark.parametrize(
+        "line", ['s3 = "https://bucket.example/a/"', 's3 = "s3://"', 'url_column = "x"', "s3 = 3"]
+    )
+    def test_a_location_that_is_not_an_s3_address_is_refused(self, tmp_path, line):
+        body = FILES_PROFILE.replace('s3 = "s3://bucket/a/b/"', line)
+        with pytest.raises(ProfileError, match=r"\[files\]"):
+            load_profile(write_profile(tmp_path, body))

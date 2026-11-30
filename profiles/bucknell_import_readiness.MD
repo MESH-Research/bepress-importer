@@ -213,6 +213,61 @@ The 733 in `fac_journ` are the 642 with neither DOI nor publisher and 91
 that keep an outside DOI whose publisher could not be identified. The
 before/after tables below were taken before this change.
 
+### 8. Files from the S3 archive
+
+Each record now names its files. They are found in the Bepress Archive
+export at `s3://bucknell-digital-commons-archive/archive/digitalcommons.bucknell.edu/`
+(the profile's `[files]` section) and written into the record's `files`
+field. Conversion downloads nothing; `upload-client` fetches the files, with
+a cache, when it sends the records. The README's "Files from the S3 archive"
+has the rules and the options.
+
+The inventory and the archive are joined on the record's URL: the archive
+folder of `https://digitalcommons.bucknell.edu/fac_journ/1293` is
+`fac_journ/1293/`. Every one of the 4,381 records with a `front_end_url` has
+its folder. The output was made from the listing in `Data/recursive.txt`
+(11,659 objects) with the author's originals, no size limit.
+
+| Workbook | Records | With files | Files attached | Held back | Size |
+|---|---:|---:|---:|---:|---:|
+| BU Press | 136 | 135 | 136 | 0 | 2.8 GB |
+| Faculty and Staff Scholarship | 3,055 | 1,076 | 1,129 | 29 | 9.0 GB |
+| Student Scholarship | 167 | 128 | 149 | 35 | 0.8 GB |
+| Thesis Collection | 1,030 | 1,029 | 1,052 | 0 | 14.1 GB |
+| **Total** | **4,388** | **2,368** | **2,466** | **64** | **26.7 GB** |
+
+- **Attached:** 2,387 main files and 79 public supplemental files. 23
+  records have two main files (a recording and its transcript, slides and
+  their PDF); both are attached and the record is listed in the issues.
+- **Held back:** 58 supplemental files the inventory marks as hidden (names
+  in `[brackets]`: mostly signed permission forms) and 6 more that could not
+  be told apart from a hidden file of the same name (records 12188938,
+  15419951, 20955007; two files each). They are not sent to KC Works. At
+  upload they are saved under `held-back-files/<collection>/<record id>/`
+  with an `index.csv` matching each to its record. One student record has
+  only held-back files and stays metadata-only.
+- **Renamed:** 191 files share their name with another record's file in the
+  same collection (`Notes.pdf`, `VIEW.pdf`) and carry their folder in front
+  (`chr_vol1_iss1_14_Notes.pdf`), since KC Works matches files to records by
+  name.
+- **Not attached:** `metadata.xml`, Bepress's `auto_convert.pdf` renditions
+  (49 folders) and, unless `--cover-page-pdfs` is given, the cover-page
+  `stamped.pdf`. With that option 2,183 of the 2,466 files are the
+  cover-page versions.
+- **Large files:** 24 files are over 100 MB and two are over 1 GB: a 7.2 GB
+  film (35576970) and a 1.4 GB film (14456903), both honors theses.
+  `--size-limit` leaves such files out and lists them at the top of the
+  conversion log; none is left out in this output.
+- **Could not be located:** six Student Scholarship records (`enst411`:
+  38765061, 38766489, 38768026, 40311727, 40314103, 40314811) say they have a
+  full text but have no `front_end_url`, so there is no folder to look in.
+  They are metadata-only and listed in the issues.
+
+Metadata is unchanged by this: apart from `files`, every record is identical
+to the output before it. The new conversion issues are all about files
+(Faculty 43 → 65, Student 0 → 11, BU Press 0 → 1, Thesis 0 → 1); `check`
+findings are unchanged (3, 9, 0, 0).
+
 ## How the output differs
 
 ### `fac_journ.json` (2,118 records, 1,538 changed)
@@ -292,11 +347,26 @@ DOIs, 6 shared DOIs, 4 non-rights statements.
   Department)`), 34038163 and 16535464 (trailing comma).
 - The three shared-DOI pairs listed above.
 
+### Files
+
+- **Access is not restricted, and now there are files to restrict.** The
+  client readme asks for Bucknell: Occupied, all BU Press items and the
+  `honors_thesis_b` / `masters_thesis_b` items to be restricted to Bucknell:
+  610 records with files (135, 27, 293 and 155). A further 26 records with
+  files are under an active embargo (23 theses, 3 faculty), and the output
+  gives them `access.embargo` with no `files: "restricted"`. As it stands
+  these full texts would be public on import. To be decided before a
+  production run.
+- **The Import API states no request-size limit.** Whether the server takes
+  a multi-gigabyte request is not known; `upload-client` sends at most 1 GB
+  of files per request unless told otherwise, but the 7.2 GB and 1.4 GB
+  films each need a request of that size. Try one large file on staging
+  first, or leave them out with `--size-limit`.
+- The six `enst411` records whose files cannot be located, and the six
+  held-back supplementals that may in fact be public (above).
+
 ### Outside this work
 
-- The client readme asks for Bucknell: Occupied, all BU Press items and the
-  `honors_thesis_b` / `masters_thesis_b` items to be restricted to Bucknell.
-  The output sets no access restriction.
 - 151 journal articles in the two `inventory.json` files have no journal
   block, because their rows have no `src_journal` (for the student journals
   the journal is the collection itself).

@@ -28,6 +28,9 @@ wrangled/
 wrangling.json
 wrangling.log
 receipts.json
+# Files fetched from the client's archive at upload
+file-cache/
+held-back-files/
 # ROR lookup cache (affiliation text from client data)
 *.sqlite3
 

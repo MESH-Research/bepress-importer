@@ -7,14 +7,26 @@ The bearer token is never logged.
 
 from __future__ import annotations
 
+import mimetypes
 from collections.abc import Callable, Mapping
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 
 import requests
 from kcworks_import_client import ImportClient, ImportRequestError
+from requests_toolbelt import MultipartEncoder
 
+from bepress_importer.s3 import S3Unavailable
 from bepress_importer.upload import DEFAULT_API_URL, UploadResult, build_receipts
+from bepress_importer.upload_files import (
+    FileCache,
+    FileFetchError,
+    HeldBackStore,
+    batch_files,
+    for_sending,
+    record_bytes,
+)
 
 TIMEOUT_SECONDS = 600
 
@@ -37,12 +49,22 @@ class MultipartSession(requests.Session):
     def post(self, url, data=None, json=None, **kwargs):
         if isinstance(data, Mapping):
             self.last_form = dict(data)
-            if not kwargs.get("files"):
+            fields = [
+                (name, (None, value, "application/json") if name == "metadata" else value)
+                for name, value in data.items()
+            ]
+            if kwargs.get("files"):
+                # With files the body is streamed from disk: requests would
+                # otherwise read every file into memory to build it.
+                encoder = MultipartEncoder(fields=fields + list(kwargs.pop("files")))
+                kwargs["headers"] = {
+                    **(kwargs.get("headers") or {}), "Content-Type": encoder.content_type
+                }
+                data = encoder
+            else:
                 kwargs["files"] = {
-                    name: (None, value, "application/json")
-                    if name == "metadata"
-                    else (None, value)
-                    for name, value in data.items()
+                    name: value if isinstance(value, tuple) else (None, value)
+                    for name, value in fields
                 }
                 data = None
         kwargs.setdefault("timeout", TIMEOUT_SECONDS)
@@ -67,6 +89,8 @@ class BatchReport:
     # None when no response was received at all.
     status_code: int | None
     message: str
+    # False when the batch was held back before any request was made.
+    sent: bool = True
 
     @property
     def success(self) -> bool:
@@ -74,6 +98,8 @@ class BatchReport:
 
     @property
     def outcome(self) -> str:
+        if not self.sent:
+            return f"NOT SENT: {self.message}"
         if self.status_code is None:
             return f"no response: {self.message}"
         return f"HTTP {self.status_code}: {self.message}"
@@ -84,24 +110,40 @@ class BatchReport:
         return f"batch {self.number}/{self.total} ({span}): {self.outcome}"
 
 
-def split_batches(records: list[dict], batch_size: int) -> list[list[dict]]:
-    """The records in file order, `batch_size` to a batch; the last may be smaller.
+def split_batches(
+    records: list[dict], batch_size: int | None, batch_bytes: int | None = None
+) -> list[list[dict]]:
+    """The records in file order, cut into batches.
 
-    An empty list is still one (empty) batch, so the server answers for it as
-    it would for an unbatched upload.
+    A batch closes before it would hold more than `batch_size` records or
+    more than `batch_bytes` of files; a record whose files alone exceed
+    `batch_bytes` travels by itself. Either limit may be None. An empty list
+    is still one (empty) batch, so the server answers for it as it would for
+    an unbatched upload.
     """
-    if batch_size < 1:
+    if batch_size is not None and batch_size < 1:
         raise ValueError("batch_size must be at least 1")
-    return [
-        records[start:start + batch_size] for start in range(0, len(records), batch_size)
-    ] or [records]
+    batches: list[list[dict]] = []
+    current: list[dict] = []
+    held = 0
+    for record in records:
+        size = record_bytes(record)
+        full = batch_size is not None and len(current) >= batch_size
+        heavy = batch_bytes is not None and held + size > batch_bytes
+        if current and (full or heavy):
+            batches.append(current)
+            current, held = [], 0
+        current.append(record)
+        held += size
+    batches.append(current)
+    return batches
 
 
 def upload_batches_via_client(
     records: list[dict],
     collection_id: str,
     api_key: str,
-    batch_size: int,
+    batch_size: int | None,
     api_url: str = DEFAULT_API_URL,
     notify_record_owners: bool = False,
     all_or_none: bool = True,
@@ -109,8 +151,18 @@ def upload_batches_via_client(
     debug=None,
     metadata_file: str | None = None,
     on_batch: Callable[[BatchReport], None] | None = None,
+    batch_bytes: int | None = None,
+    cache: FileCache | None = None,
+    held_back: HeldBackStore | None = None,
+    collection: str | None = None,
 ) -> UploadResult:
-    """POST one collection's records `batch_size` at a time, in file order.
+    """POST one collection's records a batch at a time, in file order.
+
+    Batches are cut by `batch_size` records and `batch_bytes` of files (see
+    split_batches). With a `cache`, each batch's files are fetched into it
+    and sent with the records; with a `held_back` store, the batch's hidden
+    files are saved under `collection` and indexed against the records KC
+    Works creates. A batch whose files cannot be fetched is not sent.
 
     Each batch is its own request, so `all_or_none` holds within a batch, not
     across the file. Every batch is sent whatever happened to the ones before
@@ -124,7 +176,7 @@ def upload_batches_via_client(
     `metadata_file`, each batch saves its own curl replay payload.
     """
     session = session or make_session()
-    batches = split_batches(records, batch_size)
+    batches = split_batches(records, batch_size, batch_bytes)
     width = len(str(len(batches)))
     receipts: dict[str, dict] = {}
     reports: list[BatchReport] = []
@@ -140,6 +192,16 @@ def upload_batches_via_client(
                 Path(metadata_file).with_suffix(f".batch-{number:0{width}d}.payload.json")
             )
         try:
+            try:
+                files = batch_files(batch, cache) if cache else None
+                if cache and held_back:
+                    for record in batch:
+                        held_back.keep(collection or "", record, cache)
+            except (OSError, KeyError, TypeError, ValueError) as exc:
+                # A full disk, an unwritable directory, a file entry with no
+                # source or size: the batch cannot be made ready, and the
+                # run must still reach its other batches and its receipts.
+                raise FileFetchError(f"{type(exc).__name__}: {exc}") from exc
             result = upload_collection_via_client(
                 batch,
                 collection_id,
@@ -151,14 +213,24 @@ def upload_batches_via_client(
                 debug=debug,
                 metadata_file=metadata_file,
                 payload_file=payload_file,
+                files=files,
+            )
+        except (FileFetchError, S3Unavailable) as exc:
+            report = BatchReport(
+                number, len(batches), first, sent, None,
+                f"its files could not be made ready: {exc}", sent=False,
             )
         except ImportRequestError as exc:
             report = BatchReport(number, len(batches), first, sent, None, str(exc))
         else:
             receipts.update(result.receipts)
+            if held_back:
+                held_back.note_receipts(result.receipts)
             report = BatchReport(
                 number, len(batches), first, sent, result.status_code, result.message
             )
+        if held_back:
+            held_back.write_index()
         reports.append(report)
         if on_batch:
             on_batch(report)
@@ -209,8 +281,13 @@ def upload_collection_via_client(
     debug=None,
     metadata_file: str | None = None,
     payload_file: str | None = None,
+    files: list[tuple[str, Path]] | None = None,
 ) -> UploadResult:
     """POST one collection's records via kcworks-import-client.
+
+    `files` are (key, local path) pairs sent with the records, each under
+    its key. The records go out without this tool's own fields (the S3
+    source of each file, and the held-back and skipped lists).
 
     Returns the same result shape as `upload.upload_collection`. Raises the
     library's ImportRequestError when no response was received. With a
@@ -228,13 +305,21 @@ def upload_collection_via_client(
         debug.say(f"Submitting {len(records)} record(s) through kcworks-import-client "
                   f"to {client.import_url(collection_id)}")
         debug.say(f"POSTing now; large imports can take a while (timeout {TIMEOUT_SECONDS}s)...")
-    result = client.import_works(
-        collection_id,
-        records,
-        files=[],
-        notify_owners=notify_record_owners,
-        all_or_none=all_or_none,
-    )
+    with ExitStack() as opened:
+        result = client.import_works(
+            collection_id,
+            for_sending(records),
+            files=[
+                (
+                    key,
+                    opened.enter_context(open(path, "rb")),
+                    mimetypes.guess_type(key)[0] or "application/octet-stream",
+                )
+                for key, path in files or []
+            ],
+            notify_owners=notify_record_owners,
+            all_or_none=all_or_none,
+        )
     response = getattr(session, "last_response", None)
     if debug and response is not None:
         debug.say("Request as the client library sent it:")

@@ -9,15 +9,23 @@ from __future__ import annotations
 
 import json
 
-from bepress_importer.profiles import Defaults, SheetProfile
+from bepress_importer.profiles import Defaults, FileSettings, SheetProfile
 from bepress_importer.readers import Table
+from bepress_importer.record_files import format_size
 
 AUTHOR_PARTS = ("fname", "mname", "lname", "suffix", "email", "institution", "is_corporate")
 
 
-def mapped_columns(sheet: SheetProfile, defaults: Defaults) -> set[str]:
+def mapped_columns(
+    sheet: SheetProfile, defaults: Defaults, files: FileSettings | None = None
+) -> set[str]:
     """Every source column consumed by a sheet's mapping rules."""
     mapped = {f.source for f in sheet.fields}
+    if files is not None:
+        mapped |= {
+            files.url_column, files.fulltext_column, files.original_column,
+            files.supplemental_column,
+        }
     for f in sheet.fields:
         for arg, value in f.args.items():
             if arg.endswith("_column") and isinstance(value, str):
@@ -76,9 +84,13 @@ _TRANSFORM_NOTES = {
 
 
 def describe_sheet(
-    table: Table, sheet: SheetProfile, defaults: Defaults, collection: str
+    table: Table, sheet: SheetProfile, defaults: Defaults, collection: str,
+    files: FileSettings | None = None,
 ) -> dict:
-    """A client-inspectable description of every mapping rule applied to a sheet."""
+    """A client-inspectable description of every mapping rule applied to a sheet.
+
+    files: the archive settings, when the records' files are being attached.
+    """
     mappings = []
     for f in sheet.fields:
         entry: dict = {"source": f.source, "target": f.target}
@@ -186,7 +198,16 @@ def describe_sheet(
     if sheet.constants:
         doc["constants"] = dict(sheet.constants)
 
-    mapped = mapped_columns(sheet, defaults)
+    if files is not None:
+        doc["files"] = {
+            "s3": files.s3,
+            "url_column": files.url_column,
+            "fulltext_column": files.fulltext_column,
+            "original_column": files.original_column,
+            "supplemental_column": files.supplemental_column,
+        }
+
+    mapped = mapped_columns(sheet, defaults, files)
     doc["unmapped_columns"] = [
         c for c in table.columns if c not in mapped and not column_is_empty(table, c)
     ]
@@ -201,11 +222,15 @@ def build_payload(
     sheet_docs: list[dict],
     value_changes: list,
     issues: list = (),
+    skipped_files: list = (),
+    size_limit: int | None = None,
 ) -> dict:
     return {
         "input": input_name,
         "profile": profile_name,
         "as_of": as_of,
+        "size_limit": size_limit,
+        "skipped_files": [vars(item) for item in skipped_files],
         "issues": [vars(issue) for issue in issues],
         "sheets": sheet_docs,
         "value_changes": [vars(change) for change in value_changes],
@@ -231,6 +256,26 @@ def render_text(payload: dict) -> str:
         "place a value was altered or omitted, so the transformation from the",
         "Bepress export to KC Works records is fully inspectable.",
     ]
+
+    skipped = payload.get("skipped_files", [])
+    if skipped:
+        total = format_size(sum(item["size"] for item in skipped))
+        limit = payload.get("size_limit")
+        over = f" — larger than the size limit of {format_size(limit)}" if limit else ""
+        lines += [
+            "",
+            "#" * 78,
+            f"=== FILES SKIPPED ({len(skipped)} file(s), {total}){over} ===",
+            "These files are NOT in the import files and will NOT be uploaded.",
+            "#" * 78,
+            "",
+        ]
+        for item in skipped:
+            record = item["record_id"] or "?"
+            lines.append(
+                f"[{item['collection']} {record}] {item['key']} "
+                f"({format_size(item['size'])}) — {item['title']} — {item['source']}"
+            )
 
     issues = payload.get("issues", [])
     if issues:
@@ -304,6 +349,33 @@ def render_text(payload: dict) -> str:
                     lines.append(f"  {rt['column']} = {raw!r} → {target}")
                 if rt.get("default"):
                     lines.append(f"  (blank {rt['column']}) → {rt['default']} (default)")
+        if "files" in doc:
+            fl = doc["files"]
+            lines += [
+                "Files:",
+                (
+                    f"  each record's files are taken from {fl['s3']}<path of "
+                    f"{fl['url_column']}>/ — nothing is downloaded at conversion"
+                ),
+                (
+                    "  the file(s) the depositor uploaded are attached (or, when "
+                    "cover-page PDFs were asked for, the archive's stamped.pdf in their "
+                    "place); metadata.xml and auto_convert.pdf never are"
+                ),
+                (
+                    f"  supplemental files (\"<n>-<name>\") are attached unless "
+                    f"{fl['supplemental_column']} lists them in [square brackets]: those "
+                    "are hidden files, kept back from KC Works and saved on disk at upload"
+                ),
+                (
+                    "  a file name that several records of the collection share gets "
+                    "the record's folder in front of it"
+                ),
+                (
+                    f"    why: {fl['fulltext_column']} says whether a row has a full "
+                    f"text; {fl['original_column']} names it"
+                ),
+            ]
         lines.append("Field mappings:")
         for m in doc["mappings"]:
             flags = " [required]" if m.get("required") else ""

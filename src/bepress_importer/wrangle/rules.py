@@ -34,11 +34,16 @@ class Finding:
 RuleFn = Callable[[list[dict], str | None], list[Finding]]
 
 _RULES: dict[str, RuleFn] = {}
+# Rules that compare the records of one collection with each other, and so
+# are run a collection at a time when the collections are known.
+_BY_COLLECTION: set[str] = set()
 
 
-def _rule(name: str) -> Callable[[RuleFn], RuleFn]:
+def _rule(name: str, by_collection: bool = False) -> Callable[[RuleFn], RuleFn]:
     def register(fn: RuleFn) -> RuleFn:
         _RULES[name] = fn
+        if by_collection:
+            _BY_COLLECTION.add(name)
         return fn
 
     return register
@@ -53,13 +58,23 @@ def run_rules(
     records: list[dict],
     names: list[str] | None = None,
     as_of: str | None = None,
+    collections: dict[str, list[dict]] | None = None,
 ) -> list[Finding]:
-    """Run rules (all by default) over records and return their findings."""
+    """Run rules (all by default) over records and return their findings.
+
+    `collections` gives the same records by collection; with it, the rules
+    that are about one collection (a file name used twice in an import) are
+    run on each collection by itself.
+    """
     findings: list[Finding] = []
     for name, fn in _RULES.items():
         if names is not None and name not in names:
             continue
-        findings.extend(fn(records, as_of))
+        if collections is not None and name in _BY_COLLECTION:
+            for members in collections.values():
+                findings.extend(fn(members, as_of))
+        else:
+            findings.extend(fn(records, as_of))
     return findings
 
 
@@ -333,5 +348,68 @@ def embargo_past(records: list[dict], as_of: str | None) -> list[Finding]:
                     Proposal(None),
                     note=f"embargo expired on {until}",
                 )
+            )
+    return findings
+
+
+_FILE_FIELDS = ("key", "size", "source")
+
+
+def _file_problem(item: object) -> str | None:
+    """What is wrong with one file of a record, or None."""
+    if not isinstance(item, dict):
+        return "is not an object with key, size and source"
+    missing = [name for name in _FILE_FIELDS if item.get(name) in (None, "")]
+    if missing:
+        return f"has no {', '.join(missing)}"
+    size = item["size"]
+    if isinstance(size, bool) or not isinstance(size, int) or size < 0:
+        return f"size {size!r} is not a whole number of bytes"
+    if not re.fullmatch(r"s3://[^/\s]+/.+", str(item["source"])):
+        return f"source {item['source']!r} is not an s3://bucket/key address"
+    return None
+
+
+@_rule("files", by_collection=True)
+def files(records: list[dict], as_of: str | None) -> list[Finding]:
+    """Each record's files are complete, and no file name is used twice."""
+    findings = []
+    users: dict[str, list[tuple[str, str]]] = {}
+    for record in records:
+        rid = record_id_of(record)
+        block = record.get("files")
+        if not isinstance(block, dict):
+            continue
+        entries = block.get("entries") or {}
+        if block.get("enabled") and not entries:
+            findings.append(
+                Finding("files", rid, "/files", block,
+                        note="files are enabled but no entries are listed")
+            )
+        for name, entry in entries.items():
+            problem = _file_problem(entry)
+            if problem is None and entry["key"] != name:
+                problem = f"is filed under {name!r} but its key is {entry['key']!r}"
+            if problem:
+                findings.append(
+                    Finding("files", rid, f"/files/entries/{name}", entry, note=problem)
+                )
+            users.setdefault(str(name).lower(), []).append((rid, name))
+        for kind in ("held_back", "skipped"):
+            for position, item in enumerate(block.get(kind) or []):
+                problem = _file_problem(item)
+                if problem:
+                    findings.append(
+                        Finding("files", rid, f"/files/{kind}/{position}", item, note=problem)
+                    )
+    for uses in users.values():
+        if len(uses) > 1:
+            findings.extend(
+                Finding(
+                    "files", rid, f"/files/entries/{name}", name,
+                    note=f"the file name {name!r} is used {len(uses)} times in this "
+                         "collection; KC Works matches files to records by name",
+                )
+                for rid, name in uses
             )
     return findings
