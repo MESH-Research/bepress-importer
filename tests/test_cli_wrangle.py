@@ -84,6 +84,17 @@ class TestCheck:
         assert result.exception is None or isinstance(result.exception, SystemExit)
         assert result.exit_code == 1  # findings from coll.json still reported
 
+    def test_replay_payloads_left_by_a_debug_upload_are_not_collections(self, tmp_path):
+        clean = tmp_path / "clean"
+        clean.mkdir()
+        records = json.dumps([make_records()[1]])
+        (clean / "coll.json").write_text(records)
+        # upload --debug saves the records as sent, beside the collection file
+        (clean / "coll.payload.json").write_text(records)
+        (clean / "coll.batch-01.payload.json").write_text(records)
+        result = run("check", clean, "--as-of", AS_OF)
+        assert result.exit_code == 0, result.output
+
     def test_findings_exit_one_and_are_printed(self, data_dir):
         result = run("check", data_dir, "--as-of", AS_OF)
         assert result.exit_code == 1
