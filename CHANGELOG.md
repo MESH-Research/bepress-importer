@@ -1,3 +1,32 @@
+## 1.8.0 (2026-11-30)
+
+### Feat
+
+- **profile**: attach Bucknell's archive files
+- **cli**: file cache, held-back directory and size batching for upload-client
+- **upload-client**: send each record's files, batched by size and streamed from disk
+- **upload**: cache archive files and keep held-back files beside an index
+- **convert**: take the archive listing from S3 or a file, with cover-page and size-limit options
+- **s3**: list an archive prefix and download an object
+- **log**: open the conversion log with the files skipped for size
+- **convert**: write each record's archive files into its files field
+- **files**: decide a record's files from its archive folder
+- **archive**: read a bucket listing and sort a record folder's objects
+- **profile**: read the archive location and file columns from [files]
+- **profile**: name the publisher "Unspecified" where none is given or inferable
+
+### Fix
+
+- **deps**: add the AWS CRT extra so credentials from `aws login` can be used
+- **upload-client**: a batch whose files cannot be made ready is held, and the run goes on
+- **upload**: a failed re-run keeps the KC Works record already in index.csv
+- **files**: two records in one folder never end up with the same file name
+- **files**: the cover-page PDF stands in for one file, not for all of a record's files
+- **check**: compare file names within a collection, not across the directory
+- **upload**: keep index.csv cells from being read as spreadsheet formulas
+- **archive**: a long public name that also begins a hidden name is ambiguous
+- **archive**: tell hidden from public supplementals by whole names only
+
 ## 1.7.0 (2026-11-27)
 
 ### Feat
