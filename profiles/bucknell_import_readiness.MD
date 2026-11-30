@@ -230,32 +230,34 @@ its folder. The output was made from the listing in `Data/recursive.txt`
 
 | Workbook | Records | With files | Files attached | Held back | Size |
 |---|---:|---:|---:|---:|---:|
-| BU Press | 136 | 134 | 135 | 1 | 2.7 GB |
-| Faculty and Staff Scholarship | 3,055 | 1,042 | 1,095 | 63 | 9.0 GB |
+| BU Press | 136 | 135 | 136 | 0 | 2.8 GB |
+| Faculty and Staff Scholarship | 3,055 | 1,076 | 1,129 | 29 | 9.0 GB |
 | Student Scholarship | 167 | 128 | 149 | 35 | 0.8 GB |
-| Thesis Collection | 1,030 | 1,011 | 1,034 | 18 | 14.1 GB |
-| **Total** | **4,388** | **2,315** | **2,413** | **117** | **26.6 GB** |
+| Thesis Collection | 1,030 | 1,029 | 1,052 | 0 | 14.1 GB |
+| **Total** | **4,388** | **2,368** | **2,466** | **64** | **26.7 GB** |
 
-- **Attached:** 2,334 main files and 79 public supplemental files. 23
+- **Attached:** 2,387 main files and 79 public supplemental files. 23
   records have two main files (a recording and its transcript, slides and
   their PDF); both are attached and the record is listed in the issues.
-- **Held back, no download link:** the main files of 53 records that have
-  a full text but an empty `download_url` (34 Faculty: 25 journal articles,
-  7 book contributions, 2 books; 18 theses; 1 BU Press book). Digital
-  Commons does not offer these to the public: of the 53 live pages, 49 say
-  "This document is currently not available here", 3 are book pages that
-  could not be classified, and one (`fac_journ/48`) does have a download
-  button. The column is a strong signal, not a perfect one: of 25 sampled
-  records that do have a `download_url`, 2 (`fac_conf/2`, `fac_conf/4`) were
-  also "not available". These records are metadata-only on KC Works.
-- **Held back, hidden supplementals:** 58 supplemental files the inventory marks as hidden (names
+- **Restricted, no download link:** 53 records have a file of their own
+  but an empty `download_url` (34 Faculty: 25 journal articles, 7 book
+  contributions, 2 books; 18 theses; 1 BU Press book). Digital Commons does
+  not offer these to the public: of the 53 live pages, 49 say "This document
+  is currently not available here", 3 are book pages that could not be
+  classified, and one (`fac_journ/48`) does have a download button. Their
+  files are attached and the record carries
+  `"access": {"record": "public", "files": "restricted"}`, so the metadata
+  is public and the files are not. The column is a strong signal, not a
+  perfect one: of 25 sampled records that do have a `download_url`, 2
+  (`fac_conf/2`, `fac_conf/4`) were also "not available".
+- **Held back:** 58 supplemental files the inventory marks as hidden (names
   in `[brackets]`: mostly signed permission forms) and 6 more that could not
   be told apart from a hidden file of the same name (records 12188938,
   15419951, 20955007; two files each). They are not sent to KC Works. At
   upload they are saved under `held-back-files/<collection>/<record id>/`
   with an `index.csv` matching each to its record. One student record has
   only held-back files and stays metadata-only.
-- **Renamed:** 182 files share their name with another record's file in the
+- **Renamed:** 191 files share their name with another record's file in the
   same collection (`Notes.pdf`, `VIEW.pdf`) and carry their folder in front
   (`chr_vol1_iss1_14_Notes.pdf`), since KC Works matches files to records by
   name.
@@ -376,11 +378,14 @@ DOIs, 6 shared DOIs, 4 non-rights statements.
 - **Files Digital Commons links out to.** 41 Faculty records have a full
   text and a `download_url` on another site; the 15 sampled all link out
   from their page instead of serving the file, yet the archive's copy is
-  attached (89 MB in all). Not held back: the rule covers an empty
+  attached (89 MB in all). Not restricted: the rule covers an empty
   `download_url` only.
-- **Where the held-back files should live.** They are saved on local disk
-  at upload (117 files, 0.9 GB). A lasting home, such as a private bucket,
-  is to be decided.
+- **`access.files` is not verified against the server.** The Import API
+  reference does not document the `access` block; that it takes
+  `files: "restricted"` and hides the files is to be confirmed on staging.
+- **Where the held-back files should live.** The 64 hidden supplementals
+  are saved on local disk at upload. A lasting home, such as a private
+  bucket, is to be decided.
 
 ### Outside this work
 

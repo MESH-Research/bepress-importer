@@ -209,7 +209,7 @@ url_column = "front_end_url"                   # these five are the defaults
 fulltext_column = "has_fulltext"
 original_column = "native_filename"
 supplemental_column = "supplemental_filenames"
-download_column = "download_url"               # empty → the file is held back
+download_column = "download_url"               # empty → the record's files are restricted
 ```
 
 `convert` then finds each record's files and writes them into the record's
@@ -226,14 +226,16 @@ In that folder:
 | `stamped.pdf` | the PDF with Bepress's cover page | attached only with `--cover-page-pdfs` |
 | `auto_convert.pdf` | Bepress's own PDF rendition | not attached |
 | `<n>-<name>` | a supplemental file | attached, unless the inventory lists it in `[brackets]` (hidden from the public): then held back |
-| anything else | the file the author deposited | attached, unless the record has no download link: then held back |
+| anything else | the file the author deposited | attached |
 
-A record whose `download_url` is empty is one the source site does not let
-the public download ("This document is currently not available here"). Its
-own file(s) are **held back** like hidden supplementals, whatever
-`has_fulltext` says, and the record is metadata-only on KC Works; its public
-supplemental files are still attached. An export with no such column
-attaches files as usual.
+A record with a file of its own but an empty `download_url` is one the
+source site does not let the public download ("This document is currently
+not available here"). Its files are attached all the same, and the record
+is given `"access": {"record": "public", "files": "restricted"}`: the
+metadata is public on KC Works and the files are not. The restriction is the
+record's, so it covers every file sent with it. A hidden supplemental is
+still held back, since KC Works cannot hide one file of a record. An export
+with no such column restricts nothing.
 
 A record whose `has_fulltext` is not `TRUE` is expected to have no main
 file. If its folder holds one all the same, the file **is attached** and the
@@ -302,8 +304,8 @@ uv run bepress-importer upload-client converted/honors_theses.json --collection-
 - `--file-cache DIR` (default `file-cache/`): files are downloaded here, laid
   out as in the archive, and reused by later runs. A cached file is used only
   when its size is the listed one, so an interrupted download is fetched again.
-- `--held-back DIR` (default `held-back-files/`): hidden supplementals, and
-  the files of records with no download link, are **not sent to KC Works**. They are saved as `<DIR>/<collection>/<import-recid>/<name>`,
+- `--held-back DIR` (default `held-back-files/`): hidden files are **not sent
+  to KC Works**. They are saved as `<DIR>/<collection>/<import-recid>/<name>`,
   and `<DIR>/index.csv` has one row per file: `collection`, `import_recid`,
   `title`, `key`, `size`, `source`, and the `kcworks_record_id` and
   `kcworks_record_url` the record was given. Later runs add to the index.
@@ -514,5 +516,8 @@ uv run ruff check
   that still goes in one request; try one on staging before a production run.
 - With files, the `--debug` replay command of `upload-client` reproduces the
   metadata only: it does not attach the files.
-- Conversion sets no access restriction on files. A record that should be
-  restricted, or is under embargo, would have its files public on import.
+- The only access restriction conversion sets is on records with no
+  download link (above). A record the client wants restricted for another
+  reason, or one under embargo, would have its files public on import.
+- `access.files: "restricted"` is not in the Import API reference; confirm on
+  staging that the server accepts it and hides the files.
