@@ -80,6 +80,11 @@ _TRANSFORM_NOTES = {
     "doi_mention": "a DOI typed into this cell is recorded as the work's DOI; "
                    "any other value is left to the column's ordinary mapping",
     "plain_text": "markup removed, whitespace collapsed",
+    "name_list": "a free-text list of names read into separate contributors",
+    "isbn": "the valid ISBN in the cell; a cell without one is omitted",
+    "page_range": "first and last page joined into a page range",
+    "book_series": "series title, with the book's number in the series",
+    "work_volume": "volume of a work in several volumes, when the row names no series",
 }
 
 

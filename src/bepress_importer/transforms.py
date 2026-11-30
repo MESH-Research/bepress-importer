@@ -14,6 +14,7 @@ from collections.abc import Callable
 
 from bepress_importer import edtf as edtf_module
 from bepress_importer.doi import doi_reference, extract_doi, is_resolver_address
+from bepress_importer.names import parse_name_list
 from bepress_importer.publishers import PublisherMatch, find_publisher
 
 Transform = Callable[[str, dict[str, str], dict], object | None]
@@ -398,3 +399,115 @@ def doi_mention(value: str, row: dict[str, str], args: dict) -> object | None:
     passed over in silence."""
     doi = extract_doi(value)
     return {"identifier": doi, "scheme": "doi"} if doi else None
+
+
+@transform("name_list")
+def name_list(value: str, row: dict[str, str], args: dict) -> object | None:
+    """A free-text list of names → contributors with the role args.role."""
+    return [
+        {"person_or_org": name, "role": {"id": args["role"]}}
+        for name in parse_name_list(value)
+    ] or None
+
+
+_ISBN_RE = re.compile(r"(?=((?:97[89][- ]?)?(?:\d[- ]?){9}[\dXx]))")
+
+
+def _valid_isbn(candidate: str) -> bool:
+    digits = re.sub(r"[- ]", "", candidate).upper()
+    if len(digits) == 13 and digits.isdigit():
+        return sum(int(d) * (3 if i % 2 else 1) for i, d in enumerate(digits)) % 10 == 0
+    if len(digits) == 10 and digits[:9].isdigit():
+        values = [int(d) for d in digits[:9]] + [10 if digits[9] == "X" else int(digits[9])]
+        return sum(v * (10 - i) for i, v in enumerate(values)) % 11 == 0
+    return False
+
+
+@transform("isbn")
+def isbn(value: str, row: dict[str, str], args: dict) -> object | None:
+    """The first valid ISBN written in the cell (a 13-digit one in preference
+    to a 10-digit one), or None when the cell holds none. KC Works refuses a
+    record whose ISBN fails its check digit."""
+    found = []
+    for match in _ISBN_RE.finditer(value):
+        candidate = match.group(1)
+        before = value[match.start() - 1] if match.start() else " "
+        after = value[match.start() + len(candidate):][:1]
+        if before.isdigit() or after.isdigit() or not _valid_isbn(candidate):
+            continue  # part of a longer number, or a check digit that fails
+        found.append(candidate.strip())
+    found.sort(key=lambda candidate: len(re.sub(r"[- ]", "", candidate)) != 13)
+    return found[0] if found else None
+
+
+_ROMAN_PAGE_RE = re.compile(r"^[ivxlcdm]+$", re.IGNORECASE)
+
+
+def _page(cell: str) -> str:
+    """The cell if it reads as a page reference, else nothing."""
+    cell = cell.strip()
+    if len(cell) > 30 or "://" in cell:
+        return ""
+    return cell if any(ch.isdigit() for ch in cell) or _ROMAN_PAGE_RE.match(cell) else ""
+
+
+@transform("page_range", accepts_empty=True, derives=True)
+def page_range(value: str, row: dict[str, str], args: dict) -> object | None:
+    """First page, with the last page from args.last_column → "first-last".
+
+    One page alone is given as it is; "251, 346" to "265, 347" is read as
+    two ranges. A cell that is not a page reference is left out.
+    """
+    first, last = _page(value), _page(row.get(args.get("last_column", ""), ""))
+    if not (first and last) or first == last:
+        return first or last or None
+    firsts, lasts = ([part.strip() for part in cell.split(",")] for cell in (first, last))
+    if len(firsts) == len(lasts) > 1:
+        return ", ".join(f"{a}-{b}" for a, b in zip(firsts, lasts, strict=True))
+    return f"{first}-{last}"
+
+
+_NUMBER_AFTER_TITLE_RE = re.compile(
+    r"^(?P<title>.*?\D)\s*(?:[;,]\s*v(?:ol(?:ume)?)?[.:]?\s*|:\s*)(?P<number>\d{1,3})$",
+    re.IGNORECASE,
+)
+
+
+def _volume(cell: str) -> str:
+    """The cell if it reads as a volume designation, else nothing."""
+    cell = cell.strip()
+    return cell if len(cell) <= 25 and "://" not in cell and "doi" not in cell.lower() else ""
+
+
+def names_a_series(cell: str) -> bool:
+    """True when a series cell holds a title rather than a bare number."""
+    return bool(cell.strip()) and not cell.strip().isdigit()
+
+
+@transform("book_series")
+def book_series(value: str, row: dict[str, str], args: dict) -> object | None:
+    """A series title → [{"series_title": ..., "series_volume": ...}].
+
+    The number in the series comes from args.volume_column, or else from a
+    number written after the title ("Serie ACP ; v.10"). A cell holding only
+    a number is not a series title and is omitted.
+    """
+    if not names_a_series(value):
+        return None
+    title, number = value.strip(), _volume(row.get(args.get("volume_column", ""), ""))
+    match = _NUMBER_AFTER_TITLE_RE.match(title)
+    if match:
+        title, number = match.group("title"), number or match.group("number")
+    series = {"series_title": title.strip().rstrip(",;:").strip()}
+    if number:
+        series["series_volume"] = number
+    return [series]
+
+
+@transform("work_volume", opportunistic=True)
+def work_volume(value: str, row: dict[str, str], args: dict) -> object | None:
+    """The volume of a multi-volume work, unless the row names a series in
+    args.series_column (the number then belongs to the series)."""
+    if names_a_series(row.get(args.get("series_column", ""), "")):
+        return None
+    return _volume(value) or None

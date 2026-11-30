@@ -31,6 +31,7 @@ from bepress_importer.transforms import (
     apply_transform,
     derives_value,
     is_opportunistic,
+    names_a_series,
     publisher_evidence,
 )
 
@@ -525,12 +526,21 @@ def _collection_slug(table: Table, sheet_profile: SheetProfile) -> str:
 
 
 def _needs_review(
-    source: str, transform: str, args: dict, raw: str, value: object
+    source: str, transform: str, args: dict, raw: str, value: object, row: dict[str, str]
 ) -> str | None:
     """A message for the issue list when a value was left out for a reason a
     person should look at (as opposed to routine normalization)."""
     if not raw or value is not None:
         return None
+    if transform == "isbn":
+        return f"{source} value {raw!r} holds no valid ISBN — omitted"
+    if transform == "book_series":
+        return f"{source} value {raw!r} is a number, not the title of a series — omitted"
+    if transform == "work_volume" and not names_a_series(
+        row.get(args.get("series_column", ""), "")
+    ):
+        excerpt = raw if len(raw) <= 60 else raw[:60] + "…"
+        return f"{source} value {excerpt!r} is not a volume number — omitted"
     if transform == "identifier" and args.get("normalize") == "doi":
         return f"{source} value {raw!r} is not a readable DOI — omitted"
     if transform == "rights_statement":
@@ -640,6 +650,23 @@ def _describe_change(
         if value is None:
             return "license URL not recognized — value omitted"
         return "Creative Commons URL mapped to the matching KC Works rights id"
+    if transform == "name_list":
+        return f"names read out of the cell and recorded with the role {args.get('role')!r}"
+    if transform == "isbn":
+        if value is None:
+            return "no valid ISBN in this cell — value omitted"
+        return "the ISBN read out of the cell"
+    if transform == "page_range":
+        last = args.get("last_column", "")
+        if not raw:
+            return f"no first page — the page given in {last} used alone"
+        return f"joined with the last page in {last}"
+    if transform == "book_series":
+        if value is None:
+            return "a number, not the title of a series — value omitted"
+        return "recorded as the series the book belongs to, with its number in the series"
+    if transform == "work_volume":
+        return "recorded as the volume of a work in several volumes"
     return f"transform {transform!r} applied"
 
 
@@ -698,7 +725,9 @@ def _convert_sheet(
                             ),
                         )
                     )
-                concern = _needs_review(mapping.source, mapping.transform, args, raw, value)
+                concern = _needs_review(
+                    mapping.source, mapping.transform, args, raw, value, row
+                )
                 if concern:
                     issues.append(Issue(table.name, record_id, concern))
             else:
