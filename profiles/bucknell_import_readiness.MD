@@ -349,11 +349,67 @@ Decisions taken, to confirm:
   16564544; `volnum` holds "Online Publication Date: Jul 2020" in 21115382.
 - **Not imported:** `department2` (18 rows), as in every other group.
 
-The other collections on the generic mapping have the same gap in one
-column: `source_publication` holds a value in 237 of their rows (`fac_pubs`
-142, `fac_conf` 95) and is not read. Also unread there: `custom_citation`
-(83), `rights` (78), `comments` (51), and the exhibition columns of
-`art-faculty-exhibitions` (`venue`, `medium`, `technique`...).
+### 11. Conference papers (`fac_conf`) and other faculty publications (`fac_pubs`)
+
+Both now have mapping groups of their own. Under the generic mapping their
+`source_publication` (237 rows), `custom_citation`, `comments`,
+`acknowledgements` and `multimedia_url` were not read. No value that was
+imported before has changed or gone; the groups only add.
+
+**`fac_conf`** (97 records: 70 conference papers, 18 presentations, 8
+"article", 1 proceedings paper). The source publication names the
+conference, or its proceedings:
+
+| Inventory column | KC Works field | Records |
+|---|---|---|
+| `source_publication` | `meeting:meeting.title` | 93 |
+| `source_publication`, a bare link | `meeting:meeting.url` | 2 |
+| `comments`, `custom_citation`, `acknowledgements` | `metadata.additional_descriptions` | 34 |
+| `multimedia_url` | `metadata.identifiers` (url) | 2 |
+
+**`fac_pubs`** (176 records) is not a collection of working papers: it holds
+23 kinds of item (36 exhibitions, 27 book reviews, 24 articles, 12
+contributions to books, 10 interactive resources, 9 popular-press pieces, 8
+reports, 7 films, 5 patents, 5 recordings, 5 unpublished papers...). What
+`source_publication` names depends on the kind, so it is routed by
+`document_type`:
+
+| Kind of item | `source_publication` goes to | Records |
+|---|---|---|
+| article, book review, popular press, editorial, online publication, poem, response, letter | `journal:journal.title` | 71 |
+| contribution to a book | `imprint:imprint.title` | 13 |
+| exhibition, presentation | `meeting:meeting.place` (the venue) | 20 |
+| conference paper, performance | `meeting:meeting.title` | 5 |
+| any kind, when the cell is only a link | `metadata.identifiers` (url) | 13 |
+| film, recording, patent, report, book, interactive resource, unpublished paper | a note, "Source: ..." | 20 |
+
+Also read in `fac_pubs`: `multimedia_url` (39 rows) as a link to the work,
+and `comments` / `custom_citation` as notes (a note that is only a link is
+recorded as a link). One publisher is now inferred from its link (36500403,
+Oxford University Press); the rest stay "Unspecified", since the export
+names no publisher for these collections.
+
+Decisions taken, to confirm:
+
+- **The periodical title is kept as written.** About fifteen carry the
+  volume and pages inside it ("Monumenta Nipponica 70, 2: 326–328", "Math.
+  Intelligencer 36 (2014), no. 1, 78–79"); these are not split into
+  `journal:journal` volume, issue and pages.
+- **An exhibition's source is its venue**, often with the dates in the same
+  cell ("Lycoming College Art Gallery, Williamsport, PA January 19-February
+  19, 2012"); it is kept whole in `meeting:meeting.place`.
+- **Kinds with no obvious home keep the source as a note**: a record label
+  ("Albany Records"), a patent number ("Patent Number: US9279188B2"), a film
+  festival, a report's grant reference.
+- **Every record keeps the type the export gives it.** The 8 "article" rows
+  of `fac_conf` are papers in conference proceedings and stay journal
+  articles, with the conference in the meeting details.
+
+Still on the generic mapping: 17 small Faculty collections (161 records) and
+the 10 Student ones. Columns with data it does not read there: `rights`
+(78 rows), `description` (44), `venue` (27) and the other exhibition columns
+of `art-faculty-exhibitions` (`exhibition_type`, `visual_work_type`,
+`technique`, `medium`), `multimedia_url` (92, of which `fac_coll` 56).
 
 ## How the output differs
 

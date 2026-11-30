@@ -429,6 +429,40 @@ args = { role = "editor" }
 
 `inventory-bucknell.toml` does this for `fac_books`, the faculty
 contributions to books.
+
+A field mapping can be limited to some rows. `when` names a column and the
+values it must hold; `otherwise = true` applies the mapping only when no
+mapping of the same source column above it took the row's value. One group
+can then send a column to different fields by kind of item:
+
+```toml
+[[sheet.field]]
+source = "source_publication"
+target = "/custom_fields/journal:journal/title"
+transform = "plain_text"
+args = { unless_link = true }          # a bare link is not a title
+when = { column = "document_type", values = ["article", "bookreview"] }
+
+[[sheet.field]]
+source = "source_publication"
+target = "/metadata/identifiers"
+append = true
+transform = "bare_link"                # a cell that is only a link
+args = { scheme = "url" }
+
+[[sheet.field]]
+source = "source_publication"
+target = "/metadata/additional_descriptions"
+transform = "additional_description"
+args = { label = "Source" }            # "Source: Albany Records"
+append = true
+otherwise = true
+```
+
+A mapping whose `when` does not hold is skipped for that row altogether:
+nothing is recorded, and `required` is not asked of it. `fac_pubs` (a mixed
+collection) is mapped this way; `fac_conf` sends the source publication to
+the record's meeting details.
 Composite builders: `authorN_*` columns → `creators` (corporate detection
 included; `json_column` names a JSON author list to read corporate authors
 from), advisor columns → `contributors`, journal/imprint column groups →
