@@ -56,6 +56,7 @@ class TestProfileShape:
             "masters_theses": ("masters_theses",),
             "honors_theses": ("honors_theses",),
             "books": ("books",),
+            "fac_books": ("fac_books",),
             "bucknell-press": ("bucknell-press",),
             "bucknell_digital_scholarship": ("bucknell_digital_scholarship",),
             "dssrf": ("dssrf",),
@@ -776,4 +777,190 @@ class TestEveryBepressCollectionGetsItsOwnFile:
         )
         assert {name: len(records) for name, records in result.collections.items()} == {
             "fac_journ": 1, "books": 1, "fac_books": 2, "fac_conf": 1
+        }
+
+
+CHAPTER_COLUMNS = (
+    *IMPORT_COLUMNS, "source_publication", "ed_name", "pub_name", "city_name",
+    "series_num", "isbn_num", "ed_number", "comments", "custom_citation",
+    "acknowledgements", "embargo_date",
+)
+
+
+def chapter_row(**overrides):
+    """A faculty contribution to a book, as the Content Inventory describes one."""
+    row = {column: "" for column in CHAPTER_COLUMNS}
+    row.update(
+        state="published", publication="fac_books", document_type="book_contribution",
+        context_key="2433763", author1_fname="Paul", author1_lname="Siewers",
+        title="Cooper's Green World", publication_date="2009-07-01",
+        source_publication="James Fenimore Cooper, His Country and His Art",
+        ed_name="Hugh MacDougall", fpage="69", lpage="76", volnum="17",
+        series_num="Papers from the Cooper Seminar",
+        pub_name="SUNY Oneonta and James Fenimore Cooper Society",
+        city_name="Oneonta and Cooperstown, NY",
+    )
+    row.update(overrides)
+    return row
+
+
+def convert_chapters(profile, *rows):
+    table = Table(name="Content Inventory", columns=CHAPTER_COLUMNS, rows=tuple(rows))
+    return convert_workbook(Workbook(tables=(table,)), profile, as_of=AS_OF)
+
+
+def chapter(profile, **overrides):
+    result = convert_chapters(profile, chapter_row(**overrides))
+    (record,) = result.collections["fac_books"]
+    return record
+
+
+class TestFacultyContributionsToBooks:
+    """`fac_books` holds chapters faculty wrote for books: the record says
+    which book, who edited it, who published it and where the chapter sits."""
+
+    def test_a_chapter_is_a_book_section(self, profile):
+        assert chapter(profile)["metadata"]["resource_type"] == {"id": "textDocument-bookSection"}
+
+    def test_the_book_it_appeared_in(self, profile):
+        imprint = chapter(profile)["custom_fields"]["imprint:imprint"]
+        assert imprint["title"] == "James Fenimore Cooper, His Country and His Art"
+
+    def test_the_pages_it_runs_over(self, profile):
+        assert chapter(profile)["custom_fields"]["imprint:imprint"]["pages"] == "69-76"
+
+    def test_the_place_of_publication(self, profile):
+        imprint = chapter(profile)["custom_fields"]["imprint:imprint"]
+        assert imprint["place"] == "Oneonta and Cooperstown, NY"
+
+    def test_the_series_and_the_books_number_in_it(self, profile):
+        assert chapter(profile)["custom_fields"]["kcr:book_series"] == [
+            {"series_title": "Papers from the Cooper Seminar", "series_volume": "17"}
+        ]
+
+    def test_the_editor_of_the_book(self, profile):
+        assert chapter(profile)["metadata"]["contributors"] == [
+            {
+                "person_or_org": {
+                    "type": "personal", "name": "MacDougall, Hugh",
+                    "given_name": "Hugh", "family_name": "MacDougall",
+                },
+                "role": {"id": "editor"},
+            }
+        ]
+
+    def test_several_editors(self, profile):
+        record = chapter(profile, ed_name="Lee B. Brown, David Goldblatt, and Ann Patridge")
+        assert [
+            (c["person_or_org"]["family_name"], c["role"]["id"])
+            for c in record["metadata"]["contributors"]
+        ] == [("Brown", "editor"), ("Goldblatt", "editor"), ("Patridge", "editor")]
+
+    def test_the_publisher_of_the_book(self, profile):
+        assert chapter(profile)["metadata"]["publisher"] == (
+            "SUNY Oneonta and James Fenimore Cooper Society"
+        )
+
+    def test_the_author_is_still_the_creator(self, profile):
+        (creator,) = chapter(profile)["metadata"]["creators"]
+        assert creator["person_or_org"]["family_name"] == "Siewers"
+
+    def test_nothing_is_filed_as_a_journal(self, profile):
+        assert "journal:journal" not in chapter(profile)["custom_fields"]
+
+    def test_the_isbn_of_the_book(self, profile):
+        record = chapter(profile, isbn_num="13: 978-84-697-0762-3")
+        assert record["custom_fields"]["imprint:imprint"]["isbn"] == "978-84-697-0762-3"
+
+    def test_an_isbn_that_is_not_valid_is_left_out_and_reported(self, profile):
+        result = convert_chapters(profile, chapter_row(isbn_num="970310495734"))
+        (record,) = result.collections["fac_books"]
+        assert "isbn" not in record["custom_fields"]["imprint:imprint"]
+        assert [issue.record_id for issue in result.issues] == ["2433763"]
+
+    def test_the_edition(self, profile):
+        assert chapter(profile, ed_number="2nd edition")["custom_fields"]["kcr:edition"] == (
+            "2nd edition"
+        )
+
+    def test_a_volume_of_a_work_in_several_volumes(self, profile):
+        record = chapter(
+            profile, series_num="", volnum="24",
+            source_publication="Encyclopedia of the Bible and Its Reception",
+        )
+        assert record["custom_fields"]["kcr:volumes"] == {"volume": "24"}
+        assert "kcr:book_series" not in record["custom_fields"]
+
+    def test_a_number_in_a_series_is_not_also_a_volume_of_the_work(self, profile):
+        assert "kcr:volumes" not in chapter(profile)["custom_fields"]
+
+    def test_a_number_where_the_series_title_should_be_is_left_out_and_reported(self, profile):
+        result = convert_chapters(profile, chapter_row(series_num="1", volnum="25"))
+        (record,) = result.collections["fac_books"]
+        assert "kcr:book_series" not in record["custom_fields"]
+        assert record["custom_fields"]["kcr:volumes"] == {"volume": "25"}
+        assert [issue.record_id for issue in result.issues] == ["2433763"]
+
+    def test_a_volume_cell_that_is_not_a_volume_is_left_out_and_reported(self, profile):
+        result = convert_chapters(
+            profile, chapter_row(series_num="", volnum="Online Publication Date: Jan 2021")
+        )
+        (record,) = result.collections["fac_books"]
+        assert "kcr:volumes" not in record["custom_fields"]
+        assert [issue.record_id for issue in result.issues] == ["2433763"]
+
+    def test_a_clean_chapter_raises_no_issue(self, profile):
+        assert convert_chapters(profile, chapter_row()).issues == []
+
+    def test_a_chapter_with_no_named_publisher_is_unspecified(self, profile):
+        assert chapter(profile, pub_name="")["metadata"]["publisher"] == "Unspecified"
+
+    def test_a_whole_book_in_the_collection_is_a_book(self, profile):
+        record = chapter(
+            profile, document_type="book", source_publication="", fpage="", lpage="",
+            ed_name="",
+        )
+        assert record["metadata"]["resource_type"] == {"id": "textDocument-book"}
+        assert "title" not in record["custom_fields"]["imprint:imprint"]
+        assert "contributors" not in record["metadata"]
+
+    def test_the_link_to_the_published_chapter(self, profile):
+        record = chapter(profile, pub_link="http://external.oneonta.edu/cooper/x.html")
+        assert {
+            "identifier": "http://external.oneonta.edu/cooper/x.html", "scheme": "url"
+        } in record["metadata"]["identifiers"]
+
+    def test_notes_and_the_depositors_citation_are_kept(self, profile):
+        record = chapter(
+            profile, comments="<p>Reprinted with permission.</p>",
+            custom_citation="Siewers, P. (2009). Cooper's Green World.",
+            acknowledgements="Chapter 14.",
+        )
+        assert [d["description"] for d in record["metadata"]["additional_descriptions"]] == [
+            "Reprinted with permission.", "Siewers, P. (2009). Cooper's Green World.",
+            "Chapter 14.",
+        ]
+
+    def test_subject_details_are_carried(self, profile):
+        record = chapter(
+            profile, abstract="<p>About Cooper.</p>", keywords="Cooper, Ecocriticism",
+            disciplines="Philosophy; Sustainability", department="English",
+        )
+        assert record["metadata"]["description"] == "About Cooper."
+        assert record["custom_fields"]["kcr:user_defined_tags"] == ["Cooper", "Ecocriticism"]
+        assert record["custom_fields"]["kcr:discipline"] == "Philosophy, Sustainability"
+        assert record["custom_fields"]["kcr:institution_department"] == "English"
+
+    def test_a_future_embargo_is_carried(self, profile):
+        record = chapter(profile, embargo_date="2030-06-01")
+        assert record["access"]["embargo"] == {"active": True, "until": "2030-06-01"}
+
+    def test_every_column_the_group_reads_counts_as_mapped(self, profile):
+        result = convert_chapters(profile, chapter_row())
+        (doc,) = result.sheet_docs
+        unmapped = {entry["column"] if isinstance(entry, dict) else entry
+                    for entry in doc.get("unmapped_columns", [])}
+        assert not unmapped & {
+            "source_publication", "ed_name", "pub_name", "city_name", "series_num",
+            "isbn_num", "ed_number", "volnum", "fpage", "lpage",
         }

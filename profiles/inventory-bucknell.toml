@@ -891,6 +891,163 @@ select = { column = "publication", values = ["bucknell-occupied"] }
   [sheet.constants]
   "/metadata/publisher" = "Bucknell University"
 
+# ------------------------------------------- faculty contributions to books
+# `fac_books`: chapters, encyclopedia entries and essays that faculty wrote
+# for books. The record names the book (source_publication), the pages the
+# contribution runs over, the book's editors, publisher, place, ISBN, edition
+# and series. The Content Inventory keeps these in columns of their own
+# (pub_name, city_name, isbn_num, ed_name...), which the generic group below
+# does not read.
+[[sheet]]
+match = "*"
+collection = "fac_books"
+require_columns = ["context_key", "state", "document_type"]
+select = { column = "publication", values = ["fac_books"] }
+
+  [sheet.filter]
+  column = "state"
+  keep = ["published"]
+
+  # the collection also holds a few whole books, and items the export types
+  # as articles or conference papers; each keeps the type it was given
+  [sheet.resource_type]
+  column = "document_type"
+  default = "textDocument-bookSection"
+
+  [sheet.resource_type.map]
+  book_contribution = "textDocument-bookSection"
+  bookSection = "textDocument-bookSection"
+  book = "textDocument-book"
+  article = "textDocument-journalArticle"
+  journalArticle = "textDocument-journalArticle"
+  conference_paper = "presentation-conferencePaper"
+  proceedingsPaper = "textDocument-conferenceProceeding"
+  essay = "textDocument-essay"
+  review = "textDocument-review"
+  bookreview = "textDocument-review"
+
+  [[sheet.field]]
+  source = "title"
+  target = "/metadata/title"
+  transform = "plain_text"
+  required = true
+
+  [[sheet.field]]
+  source = "publication_date"
+  target = "/metadata/publication_date"
+  transform = "edtf_date"
+  args = { season_column = "season", fallback_columns = ["date_posted"] }
+  required = true
+
+  [[sheet.field]]
+  source = "abstract"
+  target = "/metadata/description"
+  transform = "strip_html"
+
+  [[sheet.field]]
+  source = "keywords"
+  target = "/custom_fields/kcr:user_defined_tags"
+  transform = "split"
+  args = { sep = [",", ";"] }
+
+  [[sheet.field]]
+  source = "disciplines"
+  target = "/custom_fields/kcr:discipline"
+  transform = "split"
+  args = { sep = ";", join = ", " }
+
+  [[sheet.field]]
+  source = "department"
+  target = "/custom_fields/kcr:institution_department"
+
+  # ---- the book the contribution appeared in
+  [[sheet.field]]
+  source = "source_publication"
+  target = "/custom_fields/imprint:imprint/title"
+  transform = "plain_text"
+
+  [[sheet.field]]
+  source = "fpage"
+  target = "/custom_fields/imprint:imprint/pages"
+  transform = "page_range"
+  args = { last_column = "lpage" }
+
+  [[sheet.field]]
+  source = "city_name"
+  target = "/custom_fields/imprint:imprint/place"
+
+  # KC Works refuses a record whose ISBN fails its check digit: the valid
+  # ISBN is read out of the cell, and a cell without one is reported
+  [[sheet.field]]
+  source = "isbn_num"
+  target = "/custom_fields/imprint:imprint/isbn"
+  transform = "isbn"
+
+  # the book's editors, as contributors beside the chapter's own authors
+  [[sheet.field]]
+  source = "ed_name"
+  target = "/metadata/contributors"
+  transform = "name_list"
+  args = { role = "editor" }
+
+  # the book's publisher where the export names one, else inferred from the
+  # link, else "Unspecified"
+  [[sheet.field]]
+  source = "pub_name"
+  target = "/metadata/publisher"
+  transform = "publisher"
+  args = { link_columns = ["pub_link"], fallback = "Unspecified" }
+
+  [[sheet.field]]
+  source = "ed_number"
+  target = "/custom_fields/kcr:edition"
+
+  # series_num holds the title of the series, despite its name. volnum is
+  # then the book's number in that series; in a row with no series it is the
+  # volume of a work in several volumes (an encyclopedia, say).
+  [[sheet.field]]
+  source = "series_num"
+  target = "/custom_fields/kcr:book_series"
+  transform = "book_series"
+  args = { volume_column = "volnum" }
+
+  [[sheet.field]]
+  source = "volnum"
+  target = "/custom_fields/kcr:volumes/volume"
+  transform = "work_volume"
+  args = { series_column = "series_num" }
+
+  # odt convention: work-level URLs are identifiers
+  [[sheet.field]]
+  source = "pub_link"
+  target = "/metadata/identifiers"
+  append = true
+  transform = "identifier"
+  args = { scheme = "url", doi_references = true, find_url = true, unproxy = ["ezproxy.bucknell.edu"] }
+
+  [[sheet.field]]
+  source = "comments"
+  target = "/metadata/additional_descriptions"
+  transform = "additional_description"
+  append = true
+
+  [[sheet.field]]
+  source = "custom_citation"
+  target = "/metadata/additional_descriptions"
+  transform = "additional_description"
+  append = true
+
+  [[sheet.field]]
+  source = "acknowledgements"
+  target = "/metadata/additional_descriptions"
+  transform = "additional_description"
+  append = true
+
+  [[sheet.field]]
+  source = "embargo_date"
+  target = "/access"
+  transform = "embargo"
+
 # ------------------------------------------------------- everything else
 # Rows from collections without client-specific instructions: the generic
 # inventory baseline (events, symposia, working papers, OER, archives...).
