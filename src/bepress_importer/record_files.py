@@ -45,6 +45,9 @@ class RecordFiles:
     issues: list[str] = field(default_factory=list)
     folder: str | None = None
     record_id: str = ""
+    # The record's own file is not offered to the public on the source site:
+    # its files are to be restricted on KC Works.
+    restricted: bool = False
 
 
 @dataclass(frozen=True)
@@ -86,8 +89,8 @@ def plan_record_files(
     """The files of the record a row describes.
 
     Every file the depositor uploaded is an entry, with the public
-    supplementals; hidden supplementals are held back, and so are the main
-    files of a record the source site offers no download for. With
+    supplementals; hidden supplementals are held back. A record with a file
+    of its own but no download link on the source site is marked restricted. With
     options.cover_page_pdfs the folder's stamped.pdf stands in for the main
     file(s). shared_folder says another row has the same folder, so only the
     main file this row names is its own.
@@ -115,12 +118,12 @@ def plan_record_files(
     source = f"{settings.s3}{plan.folder}/"
 
     # No download link: the source site does not offer the record's file to
-    # the public, so it is kept back from KC Works. An export without the
-    # column says nothing either way, and files are attached.
-    withheld = (
+    # the public. The file is attached all the same, and the record's files
+    # are restricted. An export without the column says nothing either way.
+    no_link = (
         settings.download_column in row and not row[settings.download_column].strip()
     )
-    fate = "held back" if withheld else "attached"
+    fate = "attached, restricted" if no_link else "attached"
     main = dict(sorted(folder.main.items()))
     if shared_folder and main:
         named = sanitise(row.get(settings.original_column, "").strip())
@@ -175,11 +178,9 @@ def plan_record_files(
             "holds no file for it"
         )
 
+    plan.restricted = no_link and bool(chosen)
     held: list[FileRef] = []
-    if withheld:
-        held = [replace(ref, kind="not downloadable") for ref in chosen]
-        chosen = []
-    taken = {ref.key for ref in chosen + held}
+    taken = {ref.key for ref in chosen}
     numbered = sorted(folder.supplementals, key=lambda name: int(name.split("-", 1)[0]))
     for name in numbered:
         key = _key(name.split("-", 1)[1])

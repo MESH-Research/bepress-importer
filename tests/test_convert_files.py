@@ -170,27 +170,67 @@ class TestNamesWithinACollection:
 
 
 class TestRecordsWithNoDownloadLink:
-    COLUMNS = (*COLUMNS, "download_url")
+    COLUMNS = (*COLUMNS, "download_url", "embargo_date")
+    EMBARGO = """
+[[sheet.field]]
+source = "embargo_date"
+target = "/access"
+transform = "embargo"
+"""
 
-    def convert(self, tmp_path, rows):
+    def convert(self, tmp_path, rows, **settings):
+        path = tmp_path / "p.toml"
+        path.write_text(PROFILE.format(files=FILES) + self.EMBARGO)
+        made = load_profile(path, known_transforms=known_transforms())
         table = Table(name="Inventory", columns=self.COLUMNS, rows=tuple(rows))
+        archive = {**ARCHIVE, "fac_journ/2/Essay.pdf": 20, "fac_journ/1/0-Permission.pdf": 4}
         return convert_workbook(
-            Workbook(tables=(table,)), profile(tmp_path), as_of="2026-01-01",
-            files=options({**ARCHIVE, "fac_journ/2/Essay.pdf": 20}),
+            Workbook(tables=(table,)), made, as_of="2026-01-01",
+            files=options(archive, **settings),
         )
 
-    def test_the_file_is_held_back_on_the_record(self, tmp_path):
-        rows = [row("1", "fac_journ/1", download_url=""),
-                row("2", "fac_journ/2", download_url=f"{SITE}/cgi/viewcontent.cgi?article=2")]
-        records = by_id(self.convert(tmp_path, rows))
-        assert records["1"]["files"]["enabled"] is False
-        assert [item["key"] for item in records["1"]["files"]["held_back"]] == ["Paper.pdf"]
-        assert records["2"]["files"]["enabled"] is True
+    def row(self, key, folder, **cells):
+        cells.setdefault("embargo_date", "")
+        return row(key, folder, **cells)
 
-    def test_the_log_gives_the_reason(self, tmp_path):
-        result = self.convert(tmp_path, [row("1", "fac_journ/1", download_url="")])
-        changes = [c for c in result.value_changes if c.target.startswith("/files/held_back/")]
-        assert [c.record_id for c in changes] == ["1"]
+    def test_the_file_is_attached_and_the_records_files_are_restricted(self, tmp_path):
+        records = by_id(self.convert(tmp_path, [self.row("1", "fac_journ/1", download_url="")]))
+        assert list(records["1"]["files"]["entries"]) == ["Paper.pdf"]
+        assert records["1"]["access"] == {"record": "public", "files": "restricted"}
+
+    def test_a_record_with_a_download_link_is_left_as_it_was(self, tmp_path):
+        link = f"{SITE}/cgi/viewcontent.cgi?article=2"
+        records = by_id(self.convert(tmp_path, [self.row("2", "fac_journ/2", download_url=link)]))
+        assert records["2"]["files"]["enabled"] is True and "access" not in records["2"]
+
+    def test_an_embargo_on_the_record_is_kept_beside_it(self, tmp_path):
+        rows = [self.row("1", "fac_journ/1", download_url="", embargo_date="2030-06-01")]
+        records = by_id(self.convert(tmp_path, rows))
+        assert records["1"]["access"] == {
+            "record": "public", "files": "restricted",
+            "embargo": {"active": True, "until": "2030-06-01"},
+        }
+
+    def test_a_record_with_no_file_gets_no_restriction(self, tmp_path):
+        records = by_id(self.convert(tmp_path, [self.row("9", "fac_journ/9", download_url="")]))
+        assert "access" not in records["9"]
+
+    def test_a_record_whose_file_was_left_out_for_its_size_is_still_restricted(self, tmp_path):
+        rows = [self.row("1", "fac_journ/1", download_url="")]
+        records = by_id(self.convert(tmp_path, rows, size_limit=5))
+        assert records["1"]["access"]["files"] == "restricted"
+
+    def test_a_hidden_supplemental_is_still_held_back(self, tmp_path):
+        rows = [self.row("1", "fac_journ/1", download_url="",
+                         supplemental_filenames="[Permission.pdf]")]
+        files = by_id(self.convert(tmp_path, rows))["1"]["files"]
+        assert list(files["entries"]) == ["Paper.pdf"]
+        assert [item["key"] for item in files["held_back"]] == ["Permission.pdf"]
+
+    def test_the_log_records_the_restriction_and_why(self, tmp_path):
+        result = self.convert(tmp_path, [self.row("1", "fac_journ/1", download_url="")])
+        changes = [c for c in result.value_changes if c.target == "/access/files"]
+        assert [(c.record_id, c.result) for c in changes] == [("1", "restricted")]
         assert changes[0].reason
 
     def test_the_download_column_is_not_reported_as_unmapped(self, tmp_path):

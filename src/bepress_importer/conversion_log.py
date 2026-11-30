@@ -369,9 +369,10 @@ def render_text(payload: dict) -> str:
                     "are hidden files, kept back from KC Works and saved on disk at upload"
                 ),
                 (
-                    f"  a record with no {fl.get('download_column', 'download link')} "
-                    "is not downloadable on the source site: its own file(s) are kept "
-                    "back from KC Works in the same way"
+                    f"  a record with a file of its own but no "
+                    f"{fl.get('download_column', 'download link')} is not downloadable on "
+                    "the source site: the file is attached and the record's files are "
+                    "restricted (access.files)"
                 ),
                 (
                     "  a file name that several records of the collection share gets "

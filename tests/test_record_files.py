@@ -100,56 +100,59 @@ LINK = "https://digitalcommons.example.edu/cgi/viewcontent.cgi?article=1&context
 
 class TestARecordWithNoDownloadLink:
     """The source site offers no download for such a record: its file is
-    kept back from KC Works, like a hidden supplemental."""
+    still attached, and the record is marked as one whose files are restricted."""
 
-    def test_its_file_is_held_back_and_not_sent(self):
+    def test_its_file_is_attached_and_the_record_is_restricted(self):
         result = plan(PAPER, download_url="")
-        assert result.entries == []
-        assert [(ref.key, ref.size, ref.source) for ref in result.held_back] == [
+        assert [(ref.key, ref.size, ref.source) for ref in result.entries] == [
             ("Paper.pdf", 10, "s3://bkt/archive/site/fac_journ/1/Paper.pdf")
         ]
+        assert result.restricted is True and result.held_back == []
 
     def test_a_link_of_only_spaces_is_no_link(self):
-        assert plan(PAPER, download_url="   ").entries == []
+        assert plan(PAPER, download_url="   ").restricted is True
 
-    def test_a_record_with_a_download_link_keeps_its_file(self):
+    def test_a_record_with_a_download_link_is_not_restricted(self):
         result = plan(PAPER, download_url=LINK)
-        assert keys(result.entries) == ["Paper.pdf"] and result.held_back == []
+        assert keys(result.entries) == ["Paper.pdf"] and result.restricted is False
 
-    def test_an_export_without_the_column_attaches_files_as_before(self):
+    def test_an_export_without_the_column_restricts_nothing(self):
         result = plan(PAPER)
-        assert keys(result.entries) == ["Paper.pdf"] and result.held_back == []
+        assert keys(result.entries) == ["Paper.pdf"] and result.restricted is False
 
-    def test_every_main_file_of_the_record_is_held_back(self):
+    def test_every_main_file_of_the_record_is_attached(self):
         objects = {"fac_journ/1/Interview.WAV": 10, "fac_journ/1/Transcription.pdf": 9}
         result = plan(objects, download_url="")
-        assert result.entries == []
-        assert sorted(keys(result.held_back)) == ["Interview.WAV", "Transcription.pdf"]
+        assert sorted(keys(result.entries)) == ["Interview.WAV", "Transcription.pdf"]
+        assert result.restricted is True
 
-    def test_the_record_stays_metadata_only_on_kc_works(self):
-        block = files_block(plan(PAPER, download_url=""))
-        assert block["enabled"] is False and "entries" not in block
-        assert [item["key"] for item in block["held_back"]] == ["Paper.pdf"]
+    def test_a_hidden_supplemental_is_still_held_back(self):
+        objects = {**PAPER, "fac_journ/1/0-Permission.pdf": 4}
+        result = plan(objects, download_url="", supplemental_filenames="[Permission.pdf]")
+        assert keys(result.entries) == ["Paper.pdf"]
+        assert keys(result.held_back) == ["Permission.pdf"]
 
-    def test_its_public_supplementals_are_still_attached(self):
-        objects = {**PAPER, "fac_journ/1/0-Data.xlsx": 4}
-        result = plan(objects, download_url="", supplemental_filenames="Data.xlsx")
-        assert keys(result.entries) == ["Data.xlsx"]
-        assert keys(result.held_back) == ["Paper.pdf"]
-
-    def test_a_hidden_supplemental_of_the_same_name_is_kept_beside_it(self):
-        objects = {**PAPER, "fac_journ/1/0-Paper.pdf": 4}
-        result = plan(objects, download_url="", supplemental_filenames="[Paper.pdf]")
-        held = keys(result.held_back)
-        assert len(held) == 2 and len(set(held)) == 2
-
-    def test_a_file_in_a_folder_marked_as_having_no_full_text_is_held_back_too(self):
+    def test_a_file_in_a_folder_marked_as_having_no_full_text_is_restricted_too(self):
         result = plan(PAPER, has_fulltext="FALSE", download_url="")
-        assert result.entries == [] and keys(result.held_back) == ["Paper.pdf"]
+        assert keys(result.entries) == ["Paper.pdf"] and result.restricted is True
 
-    def test_the_cover_page_option_does_not_make_it_public(self):
+    def test_a_record_with_no_file_is_not_restricted(self):
+        result = plan({"fac_journ/1/metadata.xml": 3}, has_fulltext="FALSE", download_url="")
+        assert result.entries == [] and result.restricted is False
+
+    def test_a_record_with_only_supplementals_is_not_restricted(self):
+        objects = {"fac_journ/1/metadata.xml": 3, "fac_journ/1/0-Data.xlsx": 4}
+        result = plan(objects, has_fulltext="FALSE", download_url="",
+                      supplemental_filenames="Data.xlsx")
+        assert keys(result.entries) == ["Data.xlsx"] and result.restricted is False
+
+    def test_the_cover_page_option_does_not_lift_the_restriction(self):
         result = plan(PAPER, download_url="", cover_page_pdfs=True)
-        assert result.entries == [] and len(result.held_back) == 1
+        assert len(result.entries) == 1 and result.restricted is True
+
+    def test_a_file_left_out_for_its_size_leaves_the_record_restricted(self):
+        result = plan(PAPER, download_url="", size_limit=5)
+        assert result.entries == [] and result.restricted is True
 
     def test_the_column_can_be_another_one(self):
         settings = FileSettings(s3=S3, download_column="public_link")
@@ -159,13 +162,7 @@ class TestARecordWithNoDownloadLink:
         row = {"front_end_url": f"{SITE}/fac_journ/1", "has_fulltext": "TRUE",
                "native_filename": "", "supplemental_filenames": "", "public_link": "",
                "download_url": LINK}
-        result = plan_record_files(row, settings, FileOptions(index=index))
-        assert result.entries == [] and keys(result.held_back) == ["Paper.pdf"]
-
-    def test_a_held_back_file_keeps_its_name_when_another_record_has_the_same(self):
-        first, second = plan(PAPER, download_url=""), plan(PAPER, download_url="")
-        make_keys_unique([first, second])
-        assert keys(first.held_back) == ["Paper.pdf"]
+        assert plan_record_files(row, settings, FileOptions(index=index)).restricted is True
 
 
 class TestTheCoverPagePdf:

@@ -209,6 +209,25 @@ def _attach_files(
             result.issues.extend(
                 Issue(origin[id(record)], record_id, message) for message in plan.issues
             )
+            if plan.restricted:
+                access = record.get("access") or {}
+                record["access"] = {
+                    "record": access.get("record", "public"), "files": "restricted",
+                    **{name: value for name, value in access.items()
+                       if name not in ("record", "files")},
+                }
+                result.value_changes.append(
+                    ValueChange(
+                        collection=collection,
+                        record_id=record_id,
+                        source=settings.download_column,
+                        target="/access/files",
+                        raw="",
+                        result="restricted",
+                        action="transformed",
+                        reason=_RESTRICTED,
+                    )
+                )
             placed = [("entries", ref) for ref in plan.entries]
             placed += [("held_back", ref) for ref in plan.held_back]
             result.value_changes.extend(
@@ -242,16 +261,16 @@ def _attach_files(
 
 
 _HELD_BACK = "kept back from KC Works and saved on disk at upload"
+_RESTRICTED = (
+    "the record has a file but no download link on the source site, which does not "
+    "offer it to the public — the file is attached and the record's files are restricted"
+)
 _FILE_REASONS = {
     ("entries", "original"): "the file the depositor uploaded, from the record's archive folder",
     ("entries", "cover page"): (
         "the archive's cover-page PDF (stamped.pdf), in place of the original file"
     ),
     ("entries", "supplemental"): "a supplemental file the inventory lists as public",
-    ("held_back", "not downloadable"): (
-        "the record has no download link on the source site, so its file is not "
-        f"offered to the public there — {_HELD_BACK}"
-    ),
     ("held_back", "hidden supplemental"): (
         f"a supplemental file the inventory marks as hidden — {_HELD_BACK}"
     ),

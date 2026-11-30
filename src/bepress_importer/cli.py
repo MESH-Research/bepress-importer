@@ -148,10 +148,19 @@ def _echo_files(result, size_limit: int | None) -> None:
     attached = sum(len(block.get("entries", {})) for block in blocks)
     with_files = sum(1 for block in blocks if block.get("entries"))
     held_back = sum(len(block.get("held_back", [])) for block in blocks)
+    restricted = sum(
+        1 for records in result.collections.values() for record in records
+        if (record.get("access") or {}).get("files") == "restricted"
+    )
     click.echo(
         f"files: {attached} attached to {with_files} record(s), {held_back} held back "
-        "(not public on the source site; saved on disk at upload, not sent)"
+        "(hidden files, saved on disk at upload)"
     )
+    if restricted:
+        click.echo(
+            f"files restricted on {restricted} record(s) with no download link on "
+            "the source site"
+        )
     skipped = result.skipped_files
     if not skipped:
         return

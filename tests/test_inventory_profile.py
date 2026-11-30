@@ -722,6 +722,7 @@ class TestFilesComeFromTheArchive:
                 ArchiveObject(prefix + "fac_journ/1293/Paper.pdf", 1234),
                 ArchiveObject(prefix + "fac_journ/1293/stamped.pdf", 1300),
                 ArchiveObject(prefix + "fac_journ/1293/metadata.xml", 50),
+                ArchiveObject(prefix + "fac_journ/90/Withheld.pdf", 77),
             ],
             prefix,
         )
@@ -732,16 +733,18 @@ class TestFilesComeFromTheArchive:
             has_fulltext="TRUE", native_filename="Paper.pdf",
             download_url="https://digitalcommons.bucknell.edu/cgi/viewcontent.cgi?article=2356",
         )
-        hidden = dict(row, context_key="78", download_url="")
+        hidden = dict(
+            row, context_key="78", download_url="", native_filename="Withheld.pdf",
+            front_end_url="https://digitalcommons.bucknell.edu/fac_journ/90",
+        )
         table = Table(name="Content Inventory", columns=FILE_COLUMNS, rows=(row, hidden))
         result = convert_workbook(
             Workbook(tables=(table,)), profile, as_of=AS_OF, files=FileOptions(index=index)
         )
-        withheld = records_by_id(result)["78"]["files"]
-        assert withheld["enabled"] is False
-        assert [item["source"] for item in withheld["held_back"]] == [
-            ARCHIVE + "fac_journ/1293/Paper.pdf"
-        ]
+        restricted = records_by_id(result)["78"]
+        assert list(restricted["files"]["entries"]) == ["Withheld.pdf"]
+        assert restricted["access"]["files"] == "restricted"
+        assert "access" not in records_by_id(result)["77"]
         assert records_by_id(result)["77"]["files"] == {
             "enabled": True,
             "entries": {
