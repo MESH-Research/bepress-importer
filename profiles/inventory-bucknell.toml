@@ -1048,6 +1048,422 @@ select = { column = "publication", values = ["fac_books"] }
   target = "/access"
   transform = "embargo"
 
+# ------------------------------------------------ faculty conference papers
+# `fac_conf`: papers and presentations faculty gave at conferences. The
+# source publication names the conference (or its proceedings), which goes
+# to the record's meeting details; one that is only a link is the
+# conference's address.
+[[sheet]]
+match = "*"
+collection = "fac_conf"
+require_columns = ["context_key", "state", "document_type"]
+select = { column = "publication", values = ["fac_conf"] }
+
+  [sheet.filter]
+  column = "state"
+  keep = ["published"]
+
+  # each item keeps the type the export gives it
+  [sheet.resource_type]
+  column = "document_type"
+  default = "presentation-conferencePaper"
+
+  [sheet.resource_type.map]
+  conference_paper = "presentation-conferencePaper"
+  presentation = "presentation-other"
+  poster = "presentation-conferencePoster"
+  conferencePoster = "presentation-conferencePoster"
+  keynote = "presentation-other"
+  proceedingsPaper = "textDocument-conferenceProceeding"
+  article = "textDocument-journalArticle"
+  journalArticle = "textDocument-journalArticle"
+  abstracts = "textDocument-abstract"
+
+  [[sheet.field]]
+  source = "title"
+  target = "/metadata/title"
+  transform = "plain_text"
+  required = true
+
+  [[sheet.field]]
+  source = "publication_date"
+  target = "/metadata/publication_date"
+  transform = "edtf_date"
+  args = { season_column = "season", fallback_columns = ["start_date", "date_posted"] }
+  required = true
+
+  [[sheet.field]]
+  source = "abstract"
+  target = "/metadata/description"
+  transform = "strip_html"
+
+  [[sheet.field]]
+  source = "keywords"
+  target = "/custom_fields/kcr:user_defined_tags"
+  transform = "split"
+  args = { sep = [",", ";"] }
+
+  [[sheet.field]]
+  source = "disciplines"
+  target = "/custom_fields/kcr:discipline"
+  transform = "split"
+  args = { sep = ";", join = ", " }
+
+  [[sheet.field]]
+  source = "department"
+  target = "/custom_fields/kcr:institution_department"
+
+  [[sheet.field]]
+  source = "source_publication"
+  target = "/custom_fields/meeting:meeting/title"
+  transform = "plain_text"
+  args = { unless_link = true }
+
+  [[sheet.field]]
+  source = "source_publication"
+  target = "/custom_fields/meeting:meeting/url"
+  transform = "bare_link"
+
+  # the export's own publisher where it names one, else inferred from a DOI
+  # or a link, else "Unspecified"
+  [[sheet.field]]
+  source = "publisher"
+  target = "/metadata/publisher"
+  transform = "publisher"
+  args = { doi_columns = ["doi"], link_columns = ["pub_link", "multimedia_url"], fallback = "Unspecified" }
+
+  [[sheet.field]]
+  source = "doi"
+  target = "/metadata/identifiers"
+  append = true
+  transform = "identifier"
+  args = { scheme = "doi", normalize = "doi" }
+
+  # odt convention: work-level URLs are identifiers. multimedia_url is the
+  # link Digital Commons played or embedded the work from.
+  [[sheet.field]]
+  source = "pub_link"
+  target = "/metadata/identifiers"
+  append = true
+  transform = "identifier"
+  args = { scheme = "url", doi_references = true, find_url = true, unproxy = ["ezproxy.bucknell.edu"] }
+
+  [[sheet.field]]
+  source = "multimedia_url"
+  target = "/metadata/identifiers"
+  append = true
+  transform = "identifier"
+  args = { scheme = "url", doi_references = true, find_url = true, unproxy = ["ezproxy.bucknell.edu"] }
+
+  # notes: one that is nothing but a link is recorded as a link
+  [[sheet.field]]
+  source = "comments"
+  target = "/metadata/identifiers"
+  append = true
+  transform = "bare_link"
+  args = { scheme = "url" }
+
+  [[sheet.field]]
+  source = "comments"
+  target = "/metadata/additional_descriptions"
+  transform = "additional_description"
+  append = true
+  otherwise = true
+
+  [[sheet.field]]
+  source = "custom_citation"
+  target = "/metadata/identifiers"
+  append = true
+  transform = "bare_link"
+  args = { scheme = "url" }
+
+  [[sheet.field]]
+  source = "custom_citation"
+  target = "/metadata/additional_descriptions"
+  transform = "additional_description"
+  append = true
+  otherwise = true
+
+  [[sheet.field]]
+  source = "acknowledgements"
+  target = "/metadata/additional_descriptions"
+  transform = "additional_description"
+  append = true
+
+  [[sheet.field]]
+  source = "language"
+  target = "/metadata/languages"
+  transform = "language_list"
+
+  [[sheet.field]]
+  source = "distribution_license"
+  target = "/metadata/rights"
+  transform = "license_url"
+
+  [[sheet.field]]
+  source = "embargo_date"
+  target = "/access"
+  transform = "embargo"
+
+# ------------------------------------------------ other faculty publications
+# `fac_pubs`: a mixed collection (book reviews, articles, exhibitions,
+# contributions to books, films, patents...). What the source publication
+# names depends on the kind of item, so it is sent to a different field for
+# each: a periodical, a book, an event, the place an exhibition hung. A
+# source that is only a link is recorded as a link. For any other kind of
+# item it is kept as a note, "Source: ...".
+[[sheet]]
+match = "*"
+collection = "fac_pubs"
+require_columns = ["context_key", "state", "document_type"]
+select = { column = "publication", values = ["fac_pubs"] }
+
+  [sheet.filter]
+  column = "state"
+  keep = ["published"]
+
+  # the same types as the generic group below
+  [sheet.resource_type]
+  column = "document_type"
+  default = "textDocument-other"
+
+  [sheet.resource_type.map]
+  article = "textDocument-journalArticle"
+  journalarticle = "textDocument-journalArticle"
+  book_contribution = "textDocument-bookSection"
+  popular_press = "textDocument-magazineArticle"
+  book = "textDocument-book"
+  bookreview = "textDocument-review"
+  honors_thesis = "textDocument-thesis"
+  honors_thesis_b = "textDocument-thesis"
+  masters_thesis = "textDocument-thesis"
+  masters_thesis_b = "textDocument-thesis"
+  essay = "textDocument-essay"
+  whitepaper = "textDocument-whitePaper"
+  report = "textDocument-report"
+  technicalreports = "textDocument-report"
+  editorial = "textDocument-editorial"
+  unpublished_paper = "textDocument-workingPaper"
+  presentation = "presentation-other"
+  poster = "presentation-conferencePoster"
+  conference_paper = "presentation-conferencePaper"
+  keynote = "presentation-other"
+  keynote_presentation = "presentation-other"
+  keynotepresentation = "presentation-other"
+  interview = "audiovisual-interviewRecording"
+  film = "audiovisual-videoRecording"
+  accessfilm = "audiovisual-videoRecording"
+  openaccessfilm = "audiovisual-videoRecording"
+  bucknellaccessonlyfilm = "audiovisual-videoRecording"
+  video = "audiovisual-videoRecording"
+  audiomaterials = "audiovisual-audioRecording"
+  performance = "audiovisual-performance"
+  digital_project = "other-interactiveResource"
+  dataset = "dataset"
+  datasets = "dataset"
+  Software = "software-other"
+  Hardware = "other-physicalObject"
+  exhibition = "other-event"
+  conference = "other-event"
+  workshop = "other-event"
+  panel = "other-event"
+  panel_discussion = "other-event"
+  paneldiscussion = "other-event"
+  demonstration = "other-event"
+  breakout = "other-event"
+  tour = "other-event"
+  other = "textDocument-other"
+  abstracts = "textDocument-abstract"
+  installation = "image-visualArt"
+  informationalworks = "textDocument-documentation"
+  webbasedmaterials = "other-interactiveResource"
+  # journal front matter, event programs and other minor print genres
+  fullissue = "textDocument-other"
+  full_issue = "textDocument-other"
+  acknowledgements = "textDocument-other"
+  contributors = "textDocument-other"
+  introductions = "textDocument-other"
+  newsletters = "textDocument-other"
+  printmaterials = "textDocument-other"
+  program = "textDocument-other"
+  "Program (Publication)" = "textDocument-other"
+  response = "textDocument-other"
+  letter = "textDocument-other"
+  # a whole journal issue deposited as one item
+  journal = "textDocument-other"
+  # KC Works type names used directly in the cleaned export
+  journalArticle = "textDocument-journalArticle"
+  poeticWork = "textDocument-poeticWork"
+  review = "textDocument-review"
+  bookSection = "textDocument-bookSection"
+  onlinePublication = "textDocument-onlinePublication"
+  interactiveResource = "other-interactiveResource"
+  videoRecording = "audiovisual-videoRecording"
+  musicalRecording = "audiovisual-musicalRecording"
+  patent = "other-patent"
+  proceedingsPaper = "textDocument-conferenceProceeding"
+  conferencePoster = "presentation-conferencePoster"
+  "textDocument/other" = "textDocument-other"
+
+  [[sheet.field]]
+  source = "title"
+  target = "/metadata/title"
+  transform = "plain_text"
+  required = true
+
+  [[sheet.field]]
+  source = "publication_date"
+  target = "/metadata/publication_date"
+  transform = "edtf_date"
+  args = { season_column = "season", fallback_columns = ["start_date", "date_posted"] }
+  required = true
+
+  [[sheet.field]]
+  source = "abstract"
+  target = "/metadata/description"
+  transform = "strip_html"
+
+  [[sheet.field]]
+  source = "keywords"
+  target = "/custom_fields/kcr:user_defined_tags"
+  transform = "split"
+  args = { sep = [",", ";"] }
+
+  [[sheet.field]]
+  source = "disciplines"
+  target = "/custom_fields/kcr:discipline"
+  transform = "split"
+  args = { sep = ";", join = ", " }
+
+  [[sheet.field]]
+  source = "department"
+  target = "/custom_fields/kcr:institution_department"
+
+  # ---- the source publication, by kind of item
+  [[sheet.field]]
+  source = "source_publication"
+  target = "/custom_fields/journal:journal/title"
+  transform = "plain_text"
+  args = { unless_link = true }
+  when = { column = "document_type", values = ["article", "journalArticle", "bookreview", "review", "popular_press", "editorial", "onlinePublication", "poeticWork", "response", "letter", "essay", "textDocument/other"] }
+
+  [[sheet.field]]
+  source = "source_publication"
+  target = "/custom_fields/imprint:imprint/title"
+  transform = "plain_text"
+  args = { unless_link = true }
+  when = { column = "document_type", values = ["book_contribution", "bookSection"] }
+
+  [[sheet.field]]
+  source = "source_publication"
+  target = "/custom_fields/meeting:meeting/title"
+  transform = "plain_text"
+  args = { unless_link = true }
+  when = { column = "document_type", values = ["conference_paper", "proceedingsPaper", "performance", "poster", "conferencePoster"] }
+
+  [[sheet.field]]
+  source = "source_publication"
+  target = "/custom_fields/meeting:meeting/place"
+  transform = "plain_text"
+  args = { unless_link = true }
+  when = { column = "document_type", values = ["exhibition", "presentation"] }
+
+  [[sheet.field]]
+  source = "source_publication"
+  target = "/metadata/identifiers"
+  append = true
+  transform = "bare_link"
+  args = { scheme = "url" }
+
+  [[sheet.field]]
+  source = "source_publication"
+  target = "/metadata/additional_descriptions"
+  transform = "additional_description"
+  args = { label = "Source" }
+  append = true
+  otherwise = true
+
+  # the export's own publisher where it names one, else inferred from a DOI
+  # or a link, else "Unspecified"
+  [[sheet.field]]
+  source = "publisher"
+  target = "/metadata/publisher"
+  transform = "publisher"
+  args = { doi_columns = ["doi"], link_columns = ["pub_link", "multimedia_url"], fallback = "Unspecified" }
+
+  [[sheet.field]]
+  source = "doi"
+  target = "/metadata/identifiers"
+  append = true
+  transform = "identifier"
+  args = { scheme = "doi", normalize = "doi" }
+
+  # odt convention: work-level URLs are identifiers. multimedia_url is the
+  # link Digital Commons played or embedded the work from.
+  [[sheet.field]]
+  source = "pub_link"
+  target = "/metadata/identifiers"
+  append = true
+  transform = "identifier"
+  args = { scheme = "url", doi_references = true, find_url = true, unproxy = ["ezproxy.bucknell.edu"] }
+
+  [[sheet.field]]
+  source = "multimedia_url"
+  target = "/metadata/identifiers"
+  append = true
+  transform = "identifier"
+  args = { scheme = "url", doi_references = true, find_url = true, unproxy = ["ezproxy.bucknell.edu"] }
+
+  # notes: one that is nothing but a link is recorded as a link
+  [[sheet.field]]
+  source = "comments"
+  target = "/metadata/identifiers"
+  append = true
+  transform = "bare_link"
+  args = { scheme = "url" }
+
+  [[sheet.field]]
+  source = "comments"
+  target = "/metadata/additional_descriptions"
+  transform = "additional_description"
+  append = true
+  otherwise = true
+
+  [[sheet.field]]
+  source = "custom_citation"
+  target = "/metadata/identifiers"
+  append = true
+  transform = "bare_link"
+  args = { scheme = "url" }
+
+  [[sheet.field]]
+  source = "custom_citation"
+  target = "/metadata/additional_descriptions"
+  transform = "additional_description"
+  append = true
+  otherwise = true
+
+  [[sheet.field]]
+  source = "acknowledgements"
+  target = "/metadata/additional_descriptions"
+  transform = "additional_description"
+  append = true
+
+  [[sheet.field]]
+  source = "language"
+  target = "/metadata/languages"
+  transform = "language_list"
+
+  [[sheet.field]]
+  source = "distribution_license"
+  target = "/metadata/rights"
+  transform = "license_url"
+
+  [[sheet.field]]
+  source = "embargo_date"
+  target = "/access"
+  transform = "embargo"
+
 # ------------------------------------------------------- everything else
 # Rows from collections without client-specific instructions: the generic
 # inventory baseline (events, symposia, working papers, OER, archives...).

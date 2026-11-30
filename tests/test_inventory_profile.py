@@ -57,6 +57,8 @@ class TestProfileShape:
             "honors_theses": ("honors_theses",),
             "books": ("books",),
             "fac_books": ("fac_books",),
+            "fac_conf": ("fac_conf",),
+            "fac_pubs": ("fac_pubs",),
             "bucknell-press": ("bucknell-press",),
             "bucknell_digital_scholarship": ("bucknell_digital_scholarship",),
             "dssrf": ("dssrf",),
@@ -964,3 +966,216 @@ class TestFacultyContributionsToBooks:
             "source_publication", "ed_name", "pub_name", "city_name", "series_num",
             "isbn_num", "ed_number", "volnum", "fpage", "lpage",
         }
+
+
+SOURCED_COLUMNS = (*CHAPTER_COLUMNS, "multimedia_url")
+
+
+def sourced(profile, publication, **overrides):
+    """Convert one row of a collection whose items name a source publication."""
+    row = {column: "" for column in SOURCED_COLUMNS}
+    row.update(
+        state="published", publication=publication, context_key="7",
+        author1_fname="Ada", author1_lname="Lovelace", title="A work",
+        publication_date="2020-01-01",
+    )
+    row.update(overrides)
+    table = Table(name="Content Inventory", columns=SOURCED_COLUMNS, rows=(row,))
+    result = convert_workbook(Workbook(tables=(table,)), profile, as_of=AS_OF)
+    (record,) = result.collections[publication]
+    return record, result
+
+
+def link_identifiers(record):
+    return [i["identifier"] for i in record["metadata"]["identifiers"] if i["scheme"] == "url"]
+
+
+def notes(record):
+    return [d["description"] for d in record["metadata"].get("additional_descriptions", [])]
+
+
+class TestFacultyConferencePapers:
+    """`fac_conf`: papers and presentations given at conferences. The source
+    publication names the conference."""
+
+    @pytest.mark.parametrize(
+        "document_type, resource_type",
+        [
+            ("conference_paper", "presentation-conferencePaper"),
+            ("presentation", "presentation-other"),
+            ("proceedingsPaper", "textDocument-conferenceProceeding"),
+            ("article", "textDocument-journalArticle"),
+            ("", "presentation-conferencePaper"),
+        ],
+    )
+    def test_each_item_keeps_its_type(self, profile, document_type, resource_type):
+        record, result = sourced(profile, "fac_conf", document_type=document_type)
+        assert record["metadata"]["resource_type"] == {"id": resource_type}
+        assert result.issues == []
+
+    def test_the_conference_it_was_given_at(self, profile):
+        record, _ = sourced(
+            profile, "fac_conf", document_type="conference_paper",
+            source_publication="2005 ASEE Annual Conference and Exposition",
+        )
+        assert record["custom_fields"]["meeting:meeting"] == {
+            "title": "2005 ASEE Annual Conference and Exposition"
+        }
+
+    def test_a_link_to_the_conference_is_its_address_not_its_name(self, profile):
+        record, _ = sourced(
+            profile, "fac_conf", document_type="conference_paper",
+            source_publication="https://csl2025.github.io/",
+        )
+        assert record["custom_fields"]["meeting:meeting"] == {"url": "https://csl2025.github.io/"}
+
+    def test_nothing_is_filed_as_a_journal_or_a_book(self, profile):
+        record, _ = sourced(
+            profile, "fac_conf", document_type="article", source_publication="DISC 2023",
+        )
+        assert set(record["custom_fields"]) == {"meeting:meeting"}
+
+    def test_links_to_the_paper_and_its_media(self, profile):
+        record, _ = sourced(
+            profile, "fac_conf", document_type="conference_paper",
+            pub_link="https://arxiv.org/abs/2501.15325",
+            multimedia_url="https://www.youtube.com/watch?v=hieQLOQCuzk",
+        )
+        assert link_identifiers(record) == [
+            "https://arxiv.org/abs/2501.15325", "https://www.youtube.com/watch?v=hieQLOQCuzk",
+        ]
+
+    def test_notes_are_kept(self, profile):
+        record, _ = sourced(
+            profile, "fac_conf", document_type="conference_paper",
+            comments="ASEE holds the copyright.", custom_citation="Lovelace, A. (2020).",
+            acknowledgements="Best poster award.",
+        )
+        assert notes(record) == [
+            "ASEE holds the copyright.", "Lovelace, A. (2020).", "Best poster award.",
+        ]
+
+    def test_subject_details_and_publisher(self, profile):
+        record, _ = sourced(
+            profile, "fac_conf", document_type="conference_paper", department="Biology",
+            keywords="a, b", abstract="<p>About.</p>",
+        )
+        assert record["custom_fields"]["kcr:institution_department"] == "Biology"
+        assert record["custom_fields"]["kcr:user_defined_tags"] == ["a", "b"]
+        assert record["metadata"]["description"] == "About."
+        assert record["metadata"]["publisher"] == "Unspecified"
+
+
+class TestOtherFacultyPublications:
+    """`fac_pubs`: a mixed collection (reviews, articles, exhibitions, films,
+    patents...). What the source publication is depends on the kind of item."""
+
+    @pytest.mark.parametrize(
+        "document_type",
+        ["article", "bookreview", "popular_press", "editorial", "onlinePublication",
+         "poeticWork", "response", "letter", "textDocument/other", "journalArticle", "review"],
+    )
+    def test_writing_in_a_periodical_names_the_periodical(self, profile, document_type):
+        record, _ = sourced(
+            profile, "fac_pubs", document_type=document_type, source_publication="Antipode",
+        )
+        assert record["custom_fields"] == {"journal:journal": {"title": "Antipode"}}
+        assert notes(record) == []
+
+    @pytest.mark.parametrize("document_type", ["book_contribution", "bookSection"])
+    def test_a_contribution_to_a_book_names_the_book(self, profile, document_type):
+        record, _ = sourced(
+            profile, "fac_pubs", document_type=document_type,
+            source_publication="The Encyclopedia of Religion and Film",
+        )
+        assert record["custom_fields"] == {
+            "imprint:imprint": {"title": "The Encyclopedia of Religion and Film"}
+        }
+
+    @pytest.mark.parametrize("document_type", ["conference_paper", "performance"])
+    def test_something_given_at_an_event_names_the_event(self, profile, document_type):
+        record, _ = sourced(
+            profile, "fac_pubs", document_type=document_type,
+            source_publication="2013 NeuroMusic Conference",
+        )
+        assert record["custom_fields"] == {
+            "meeting:meeting": {"title": "2013 NeuroMusic Conference"}
+        }
+
+    @pytest.mark.parametrize("document_type", ["exhibition", "presentation"])
+    def test_an_exhibition_or_talk_names_where_it_was_held(self, profile, document_type):
+        record, _ = sourced(
+            profile, "fac_pubs", document_type=document_type,
+            source_publication="Amos Eno Gallery, Brooklyn, NY",
+        )
+        assert record["custom_fields"] == {
+            "meeting:meeting": {"place": "Amos Eno Gallery, Brooklyn, NY"}
+        }
+
+    @pytest.mark.parametrize(
+        "document_type", ["film", "musicalRecording", "patent", "report", "book",
+                          "interactiveResource", "unpublished_paper", "videoRecording"]
+    )
+    def test_the_source_of_any_other_kind_of_item_is_kept_as_a_note(self, profile, document_type):
+        record, result = sourced(
+            profile, "fac_pubs", document_type=document_type,
+            source_publication="Albany Records",
+        )
+        assert "custom_fields" not in record
+        (note,) = notes(record)
+        assert "Albany Records" in note
+        assert result.issues == []
+
+    @pytest.mark.parametrize("document_type", ["article", "exhibition", "film", "bookSection"])
+    def test_a_source_that_is_a_link_is_recorded_as_a_link(self, profile, document_type):
+        record, _ = sourced(
+            profile, "fac_pubs", document_type=document_type,
+            source_publication="https://www.amoseno.org/tulu-bayar-2021",
+        )
+        assert "custom_fields" not in record
+        assert notes(record) == []
+        assert link_identifiers(record) == ["https://www.amoseno.org/tulu-bayar-2021"]
+
+    @pytest.mark.parametrize(
+        "document_type, resource_type",
+        [
+            ("exhibition", "other-event"),
+            ("bookreview", "textDocument-review"),
+            ("popular_press", "textDocument-magazineArticle"),
+            ("patent", "other-patent"),
+            ("film", "audiovisual-videoRecording"),
+            ("unpublished_paper", "textDocument-workingPaper"),
+            ("interactiveResource", "other-interactiveResource"),
+            ("", "textDocument-other"),
+        ],
+    )
+    def test_each_item_keeps_its_type(self, profile, document_type, resource_type):
+        record, result = sourced(profile, "fac_pubs", document_type=document_type)
+        assert record["metadata"]["resource_type"] == {"id": resource_type}
+        assert result.issues == []
+
+    def test_the_link_to_the_work_itself(self, profile):
+        record, _ = sourced(
+            profile, "fac_pubs", document_type="film",
+            multimedia_url="https://youtu.be/2Rmd61WlwCU",
+        )
+        assert link_identifiers(record) == ["https://youtu.be/2Rmd61WlwCU"]
+
+    def test_a_note_that_is_only_a_link_is_a_link_and_not_a_note(self, profile):
+        record, _ = sourced(
+            profile, "fac_pubs", document_type="exhibition",
+            comments="http://museum.blogs.bucknell.edu/2014/08/19/20s-something/",
+            custom_citation="2014 Young Painters Competition, Miami University.",
+        )
+        assert notes(record) == ["2014 Young Painters Competition, Miami University."]
+        assert link_identifiers(record) == [
+            "http://museum.blogs.bucknell.edu/2014/08/19/20s-something/"
+        ]
+
+    def test_the_same_link_given_three_times_is_one_link(self, profile):
+        link = "https://www.artsy.net/show/amos-eno-gallery"
+        record, _ = sourced(
+            profile, "fac_pubs", document_type="exhibition",
+            source_publication=link, comments=link, custom_citation=link,
+        )
+        assert link_identifiers(record) == [link]
