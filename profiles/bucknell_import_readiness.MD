@@ -192,6 +192,27 @@ requests and is byte-identical. The before/after tables below were taken
 before this change and do not count it; it touches every record with an
 affiliation.
 
+### 7. Publisher "Unspecified"
+
+No record is left without a publisher. Where the export names none and
+nothing in the row identifies one, `metadata.publisher` is the word
+"Unspecified" (the `fallback` of the `publisher` transform, set in the
+profile for `fac_journ`, `books` and the catch-all group). A publisher that
+is given or inferred is unaffected. Each filled-in publisher is a line in the
+conversion log.
+
+| Collection | Records given "Unspecified" |
+|---|---:|
+| `fac_journ` | 733 |
+| Faculty `inventory` | 600 |
+| Student `inventory` | 141 |
+| `books` | 1 |
+| **Total** | **1,475** |
+
+The 733 in `fac_journ` are the 642 with neither DOI nor publisher and 91
+that keep an outside DOI whose publisher could not be identified. The
+before/after tables below were taken before this change.
+
 ## How the output differs
 
 ### `fac_journ.json` (2,118 records, 1,538 changed)
@@ -245,13 +266,8 @@ DOIs, 6 shared DOIs, 4 non-rights statements.
 
 ### Will still be rejected by KC Works
 
-1. **1,384 records have neither a DOI nor a publisher**: `fac_journ` 642,
-   Faculty `inventory` 600, Student `inventory` 141, `books` 1. Nothing in
-   their rows identifies a publisher (425 of the 642 have no link at all, and
-   most of the rest link to JSTOR, Project MUSE or PubMed). The `publisher`
-   transform accepts a `fallback` argument that names a publisher for exactly
-   these rows; it is not set, because what to call the publisher of a journal
-   article whose publisher is unknown is an editorial decision.
+1. ~~1,384 records have neither a DOI nor a publisher.~~ Settled: see
+   "Publisher \"Unspecified\"" below.
 2. **9 student records have no creators**: front matter of the Comparative
    Humanities Review with an empty author list (5522171, 5522790, 5522793,
    5523005, 5523010, 5523020, 5523024, 5523044, 5523046).
@@ -261,9 +277,6 @@ DOIs, 6 shared DOIs, 4 non-rights statements.
 
 ### Not verified against the server
 
-- That a record with an external `pids.doi` and no publisher is accepted
-  (91 `fac_journ` records). The server message implies it, since no DOI is
-  registered for them.
 - The `pids` block follows the shape given for this work; the Import API
   reference does not document it.
 - That every ROR id used is in the affiliations vocabulary of the KC Works

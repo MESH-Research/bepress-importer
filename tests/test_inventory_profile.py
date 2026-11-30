@@ -413,10 +413,6 @@ class TestPublisherIsFilledIn:
         record = records_by_id(convert_rows(profile, import_row(context_key="1", **cells)))["1"]
         assert record["metadata"]["publisher"] == publisher
 
-    def test_an_article_with_no_trace_of_its_publisher_has_none(self, profile):
-        record = records_by_id(convert_rows(profile, import_row(context_key="1")))["1"]
-        assert "publisher" not in record["metadata"]
-
     def test_a_publisher_named_in_the_export_is_kept(self, profile):
         row = import_row(
             context_key="1", publication="griot-books", document_type="book",
@@ -601,6 +597,58 @@ class TestBucknellIsThePublisherOfItsOwnWork:
         row = import_row(context_key="1", publication="bucknell-press", document_type="book")
         record = records_by_id(convert_rows(profile, row))["1"]
         assert record["metadata"]["publisher"] == "Bucknell University Press"
+
+
+class TestNoRecordIsLeftWithoutAPublisher:
+    """KC Works cannot register a DOI for a record with no publisher, so a
+    record whose publisher is neither given nor inferable says "Unspecified"."""
+
+    @pytest.mark.parametrize(
+        "publication, document_type",
+        [
+            ("fac_journ", "article"), ("books", "book"),
+            ("some-other-collection", "article"), ("stu_papers", "paper"),
+        ],
+    )
+    def test_a_row_naming_no_publisher_is_unspecified(self, profile, publication, document_type):
+        row = import_row(context_key="1", publication=publication, document_type=document_type)
+        record = records_by_id(convert_rows(profile, row))["1"]
+        assert record["metadata"]["publisher"] == "Unspecified"
+
+    def test_a_row_with_an_outside_doi_and_no_publisher_is_unspecified_too(self, profile):
+        row = import_row(context_key="1", doi="10.99999/unknown-registrant.1")
+        record = records_by_id(convert_rows(profile, row))["1"]
+        assert record["metadata"]["publisher"] == "Unspecified"
+
+    @pytest.mark.parametrize("publication", ["fac_journ", "books", "some-other-collection"])
+    def test_a_publisher_the_export_names_is_kept(self, profile, publication):
+        row = import_row(context_key="1", publication=publication, publisher="Verso")
+        record = records_by_id(convert_rows(profile, row))["1"]
+        assert record["metadata"]["publisher"] == "Verso"
+
+    def test_a_publisher_inferred_from_the_row_is_preferred(self, profile):
+        row = import_row(context_key="1", doi="10.1177/1468087411424376")
+        record = records_by_id(convert_rows(profile, row))["1"]
+        assert record["metadata"]["publisher"] == "SAGE Publications"
+
+    def test_the_conversion_log_says_the_publisher_was_filled_in(self, profile):
+        row = import_row(context_key="1", publication="books", document_type="book")
+        changes = [
+            change for change in convert_rows(profile, row).value_changes
+            if change.target == "/metadata/publisher"
+        ]
+        assert [(change.raw, change.result) for change in changes] == [("", "Unspecified")]
+
+    def test_every_group_gives_its_records_a_publisher(self, profile):
+        rows = [
+            import_row(context_key=str(n), publication=sheet.select.values[0] if sheet.select else "x")
+            for n, sheet in enumerate(profile.sheets)
+        ]
+        records = convert_rows(profile, *rows).collections
+        assert all(
+            record["metadata"].get("publisher")
+            for collection in records.values() for record in collection
+        )
 
 
 class TestDoiStrandedInAVolumeCell:
