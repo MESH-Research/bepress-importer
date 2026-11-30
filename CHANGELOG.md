@@ -1,3 +1,19 @@
+## 1.9.0 (2026-11-30)
+
+### Feat
+
+- **profile**: map faculty conference papers and other faculty publications by their source publication
+- **profiles**: limit a field mapping to some rows with when and otherwise
+- **profile**: map faculty contributions to books with the book they appeared in
+- **transforms**: read editors, ISBN, page range, series and volume for works inside a book
+- **convert**: write one file per Bepress collection for rows sharing the generic mapping
+- **files**: restrict the files of a record that has no download link, instead of holding them back
+- **files**: hold back the file of a record that has no download link
+
+### Fix
+
+- **check**: leave out the replay payloads a debug upload saves beside a collection
+
 ## 1.8.0 (2026-11-30)
 
 ### Feat
