@@ -1,3 +1,9 @@
+## 1.10.0 (2026-11-30)
+
+### Feat
+
+- **hard-delete**: add --dry-run to list the records without deleting them
+
 ## 1.9.0 (2026-11-30)
 
 ### Feat
