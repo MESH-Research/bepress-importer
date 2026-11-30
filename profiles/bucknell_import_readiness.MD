@@ -298,6 +298,63 @@ that no longer need their folder in front.
 this document says Faculty or Student `inventory.json` below, read the files
 listed here.
 
+### 10. Faculty contributions to books (`fac_books`)
+
+`fac_books` (317 records) now has a mapping group of its own. Under the
+generic mapping a chapter said nothing of the book it appeared in: the
+Content Inventory keeps that in `source_publication`, `ed_name`, `pub_name`,
+`city_name`, `isbn_num`, `ed_number` and `series_num`, none of which the
+generic group reads, so the publisher came out "Unspecified" and the pages
+were filed as a journal's.
+
+| Inventory column | KC Works field | Records |
+|---|---|---|
+| `source_publication` | `imprint:imprint.title` (the book) | 291 |
+| `fpage`, `lpage` | `imprint:imprint.pages`, as "69-76" | 249 |
+| `city_name` | `imprint:imprint.place` | 252 |
+| `isbn_num` | `imprint:imprint.isbn` | 220 |
+| `ed_name` | `metadata.contributors`, role `editor` | 247 (517 editors) |
+| `pub_name` | `metadata.publisher` | 303 as given, 4 inferred from the link; 10 remain "Unspecified" |
+| `series_num` (+ `volnum`) | `kcr:book_series` | 61, 25 with a number |
+| `volnum`, no series | `kcr:volumes.volume` | 53 |
+| `ed_number` | `kcr:edition` | 28 |
+| `comments`, `custom_citation`, `acknowledgements` | `metadata.additional_descriptions` | 121 |
+
+Decisions taken, to confirm:
+
+- **`volnum` with a series is the number in the series.** "Papers from the
+  Cooper Seminar" 17, "Norm und Struktur" 21. With no series it is the volume
+  of a work in several volumes ("Encyclopedia of the Bible and Its
+  Reception" 24). A few rows fit neither reading well: the three volumes of
+  the Synoptic Edition of Pesiqta Rabbati sit in "Studies in Judaism Series"
+  and carry their own volume number.
+- **Editor names are read out of free text.** 229 different cells, in every
+  style ("A and B", "A, B, and C", "Family, Initials", "A, editor ; B,
+  editor"). Role words and "et al." are dropped. Four worth a look:
+  "Goldstein, Hazy, and Silberstang" (family names alone),
+  "Marie-Emmanuelle and Dominique Quéro" (the first has no family name),
+  "Sara Morais dos Santos Bruss" (family name taken as "Bruss"), and
+  "Kulturwissenschaftliches Institut Essen" (kept as a body).
+- **The ISBN is the book's, in the imprint.** KC Works refuses an ISBN whose
+  check digit fails, so three are left out and reported: 16562410
+  (`9780367231801`), 38355761 (`970310495734`), 28417683 (`1263812017`).
+  Where a cell lists several, the first 13-digit one is used.
+- **Every record keeps the type the export gives it.** 284 book sections,
+  22 whole books, 10 "article" and 1 "conference_paper". The 11 are still
+  described by the book fields; about five read as chapters in edited books,
+  three as proceedings papers and two or three as journal articles
+  (38107514, in the Journal of Educational Research in Mathematics, has its
+  issue number in `series_num`).
+- **Also reported:** `series_num` is a bare number in 38107514, 3112738 and
+  16564544; `volnum` holds "Online Publication Date: Jul 2020" in 21115382.
+- **Not imported:** `department2` (18 rows), as in every other group.
+
+The other collections on the generic mapping have the same gap in one
+column: `source_publication` holds a value in 237 of their rows (`fac_pubs`
+142, `fac_conf` 95) and is not read. Also unread there: `custom_citation`
+(83), `rights` (78), `comments` (51), and the exhibition columns of
+`art-faculty-exhibitions` (`venue`, `medium`, `technique`...).
+
 ## How the output differs
 
 ### `fac_journ.json` (2,118 records, 1,538 changed)

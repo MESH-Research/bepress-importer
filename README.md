@@ -396,7 +396,39 @@ resolver link into a DOI, `find_url` recovers the link from a messy cell,
 into some other cell), `publisher`, `rights_statement`,
 `misplaced_description`, `plain_text`, `split` (one separator or several),
 `strip_html`, `additional_description`, `url`, `embargo`, `language_list`,
-`license_url`.
+`license_url`, and for works that appeared inside a book: `name_list` (a
+free-text list of names, "A. Smith, B. Jones and C. Lee, editors", read into
+separate contributors with the role in `args.role`), `isbn` (the valid ISBN
+in a messy cell; KC Works refuses one whose check digit fails, so a cell
+without a valid ISBN is left out and reported), `page_range` (first page
+joined with the last page in `args.last_column`), `book_series` (a series
+title for `kcr:book_series`, numbered from `args.volume_column`) and
+`work_volume` (the volume of a work in several volumes, unless the row names
+a series in `args.series_column`).
+
+A field can target a single key of a custom field, so a chapter's book is
+described with ordinary field mappings:
+
+```toml
+[[sheet.field]]
+source = "source_publication"
+target = "/custom_fields/imprint:imprint/title"
+
+[[sheet.field]]
+source = "fpage"
+target = "/custom_fields/imprint:imprint/pages"
+transform = "page_range"
+args = { last_column = "lpage" }
+
+[[sheet.field]]
+source = "ed_name"
+target = "/metadata/contributors"
+transform = "name_list"
+args = { role = "editor" }
+```
+
+`inventory-bucknell.toml` does this for `fac_books`, the faculty
+contributions to books.
 Composite builders: `authorN_*` columns → `creators` (corporate detection
 included; `json_column` names a JSON author list to read corporate authors
 from), advisor columns → `contributors`, journal/imprint column groups →
