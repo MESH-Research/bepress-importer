@@ -151,7 +151,8 @@ def convert_workbook(
         if not blocks:
             result.unmatched_sheets.append(table.name)
             continue
-        for block, block_table in _route_rows(table, blocks, profile.defaults, result.issues):
+        routed = _route_rows(table, blocks, profile.defaults, result.issues)
+        for block, block_table in _by_collection(routed):
             slug = _collection_slug(block_table, block)
             block_table, filter_doc = _apply_row_filter(block_table, block, profile.defaults)
             records = _convert_sheet(
@@ -163,8 +164,11 @@ def convert_workbook(
                 (id(record), source_row)
                 for record, source_row in zip(records, block_table.rows, strict=True)
             )
-            result.collections.setdefault(slug, []).extend(records)
-            result.collections[slug].sort(key=lambda r: _sort_key(_record_id(r)))
+            if records or block.collection_column is None:
+                # A column-named collection with nothing left after the row
+                # filter is not written: there is no such collection to import.
+                result.collections.setdefault(slug, []).extend(records)
+                result.collections[slug].sort(key=lambda r: _sort_key(_record_id(r)))
             doc = conversion_log.describe_sheet(
                 block_table, block, profile.defaults, slug,
                 files=profile.files if files is not None else None,
@@ -480,7 +484,37 @@ def _record_id(record: dict) -> str:
     return ""
 
 
+def _named_collection(row: dict[str, str], sheet_profile: SheetProfile) -> str:
+    """The collection a row's own column names, as a safe file name ("" if none)."""
+    value = row.get(sheet_profile.collection_column or "", "")
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", value.strip()).strip("._")
+
+
+def _by_collection(
+    routed: list[tuple[SheetProfile, Table]],
+) -> list[tuple[SheetProfile, Table]]:
+    """Divide the rows of a block that names collections from a column, one
+    table per collection, in name order. Other blocks pass through whole."""
+    divided = []
+    for block, table in routed:
+        if block.collection_column is None:
+            divided.append((block, table))
+            continue
+        groups: dict[str, list[dict]] = {}
+        for row in table.rows:
+            groups.setdefault(_named_collection(row, block), []).append(row)
+        divided += [
+            (block, Table(name=table.name, columns=table.columns, rows=tuple(groups[name])))
+            for name in sorted(groups)
+        ]
+    return divided
+
+
 def _collection_slug(table: Table, sheet_profile: SheetProfile) -> str:
+    if sheet_profile.collection_column:
+        for row in table.rows:
+            if named := _named_collection(row, sheet_profile):
+                return named
     if sheet_profile.collection:
         return sheet_profile.collection
     if "issue" in table.columns:

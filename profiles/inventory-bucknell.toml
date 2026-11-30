@@ -894,9 +894,14 @@ select = { column = "publication", values = ["bucknell-occupied"] }
 # ------------------------------------------------------- everything else
 # Rows from collections without client-specific instructions: the generic
 # inventory baseline (events, symposia, working papers, OER, archives...).
+# They share this mapping but are written as one file per Bepress collection
+# (fac_books.json, fac_conf.json, ...), named by the row's `publication`, so
+# that each can be sent to its own KC Works collection. A row with no
+# publication goes to inventory.json.
 [[sheet]]
 match = "*"
 collection = "inventory"
+collection_column = "publication"
 require_columns = ["context_key", "state", "document_type"]
 
   [sheet.filter]

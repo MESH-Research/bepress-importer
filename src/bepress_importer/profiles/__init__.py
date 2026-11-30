@@ -158,6 +158,9 @@ class SheetProfile:
     contributors: ContributorColumns | None = None
     constants: dict[str, str] = field(default_factory=dict)
     collection: str | None = None
+    # A column whose value names each row's collection, so one block writes
+    # a file per value; `collection` is then the name for rows with none.
+    collection_column: str | None = None
     filter: RowFilter | None = None
     require_columns: tuple[str, ...] = ()
     select: RowSelect | None = None
@@ -318,6 +321,12 @@ def _parse_sheet(
     match = raw.get("match")
     if not match:
         raise ProfileError(f"{where}: 'match' is required")
+    named_by = raw.get("collection_column")
+    if named_by is not None and (not isinstance(named_by, str) or not named_by.strip()):
+        raise ProfileError(
+            f"{where}: collection_column must be the name of the column whose value "
+            f"names each row's collection (got {named_by!r})"
+        )
 
     fields = []
     target_appends: dict[str, bool] = {}
@@ -424,6 +433,7 @@ def _parse_sheet(
         contributors=contributors,
         constants=constants,
         collection=raw.get("collection"),
+        collection_column=raw.get("collection_column"),
         filter=row_filter,
         require_columns=tuple(raw.get("require_columns", [])),
         select=select,

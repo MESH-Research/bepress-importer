@@ -276,7 +276,9 @@ def routed_result(profile):
 
 class TestEndToEndRouting:
     def test_rows_are_routed_to_their_collections(self, routed_result):
-        assert set(routed_result.collections) == {"fac_journ", "masters_theses", "inventory"}
+        assert set(routed_result.collections) == {
+            "fac_journ", "masters_theses", "susquehanna-river-symposium"
+        }
 
     def test_thesis_rows_get_the_thesis_treatment(self, routed_result):
         thesis = routed_result.collections["masters_theses"][0]
@@ -286,7 +288,7 @@ class TestEndToEndRouting:
         assert thesis["metadata"]["contributors"][0]["person_or_org"]["name"] == "Hopper, Grace"
 
     def test_event_rows_fall_to_the_catch_all_with_their_start_date(self, routed_result):
-        event = routed_result.collections["inventory"][0]
+        event = routed_result.collections["susquehanna-river-symposium"][0]
         assert event["metadata"]["title"] == "Opening keynote"
         assert event["metadata"]["publication_date"] == "2012-11-17"
 
@@ -753,4 +755,25 @@ class TestFilesComeFromTheArchive:
                     "source": ARCHIVE + "fac_journ/1293/Paper.pdf",
                 }
             },
+        }
+
+
+class TestEveryBepressCollectionGetsItsOwnFile:
+    """Rows with no mapping group of their own share the generic mapping,
+    and are written as one file per Bepress collection."""
+
+    def test_the_catch_all_names_collections_from_the_publication_column(self, profile):
+        assert profile.sheets[-1].collection_column == "publication"
+
+    def test_each_publication_is_a_collection(self, profile):
+        result = convert_rows(
+            profile,
+            import_row(context_key="1", publication="fac_books", document_type="book"),
+            import_row(context_key="2", publication="fac_conf", document_type="presentation"),
+            import_row(context_key="3", publication="fac_books", document_type="book"),
+            import_row(context_key="4", publication="fac_journ"),
+            import_row(context_key="5", publication="books", document_type="book"),
+        )
+        assert {name: len(records) for name, records in result.collections.items()} == {
+            "fac_journ": 1, "books": 1, "fac_books": 2, "fac_conf": 1
         }
