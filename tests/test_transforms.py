@@ -795,3 +795,46 @@ class TestWorkVolume:
     )
     def test_a_cell_that_is_not_a_volume_is_omitted(self, junk):
         assert apply("work_volume", junk, {}, self.ARGS) is None
+
+
+class TestBareLink:
+    @pytest.mark.parametrize("raw", ["https://example.org/a?b=1", "http://example.org/x"])
+    def test_a_cell_that_is_a_link_gives_the_link(self, raw):
+        assert apply("bare_link", raw) == raw
+
+    def test_a_scheme_wraps_it_as_an_identifier(self):
+        assert apply("bare_link", "https://example.org/a", args={"scheme": "url"}) == {
+            "identifier": "https://example.org/a", "scheme": "url"
+        }
+
+    @pytest.mark.parametrize(
+        "raw", ["Antipode", "Antipode, https://example.org/a", "see https://example.org/a",
+                "example.org", "ftp://example.org/a", ""]
+    )
+    def test_any_other_cell_is_passed_over(self, raw):
+        assert apply("bare_link", raw) is None
+        assert apply("bare_link", raw, args={"scheme": "url"}) is None
+
+
+class TestPlainTextUnlessLink:
+    def test_a_cell_that_is_only_a_link_is_not_a_title(self):
+        assert apply("plain_text", "https://example.org/a", args={"unless_link": True}) is None
+
+    def test_a_title_that_mentions_a_link_is_kept(self):
+        raw = "Critical Questions Series 3, https://tnyurl.com/yb58eyk4"
+        assert apply("plain_text", raw, args={"unless_link": True}) == raw
+
+    def test_a_link_is_kept_as_text_when_not_asked_otherwise(self):
+        assert apply("plain_text", "https://example.org/a") == "https://example.org/a"
+
+
+class TestAdditionalDescriptionLabel:
+    def test_a_label_says_what_the_note_is(self):
+        assert apply("additional_description", "<b>Albany Records</b>", args={"label": "Source"}) == [
+            {"description": "Source: Albany Records", "type": {"id": "other"}}
+        ]
+
+    def test_no_label_leaves_the_note_as_it_is(self):
+        assert apply("additional_description", "Albany Records") == [
+            {"description": "Albany Records", "type": {"id": "other"}}
+        ]

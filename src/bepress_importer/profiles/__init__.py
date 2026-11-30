@@ -26,6 +26,11 @@ class FieldMapping:
     args: dict = field(default_factory=dict)
     required: bool = False
     append: bool = False  # allows several sources to accumulate into one list target
+    # the mapping applies only to rows whose column holds one of these values
+    when: RowSelect | None = None
+    # the mapping applies only when no mapping of the same source above it
+    # took the row's value
+    otherwise: bool = False
 
 
 @dataclass(frozen=True)
@@ -314,6 +319,34 @@ def _parse_defaults(raw: dict, path: Path) -> Defaults:
     )
 
 
+def _parse_when(where: str, source: str, f_raw: dict) -> RowSelect | None:
+    if "when" not in f_raw:
+        return None
+    w_raw = f_raw["when"]
+    values = w_raw.get("values") if isinstance(w_raw, dict) else None
+    if (
+        not isinstance(w_raw, dict)
+        or not isinstance(w_raw.get("column"), str)
+        or not w_raw["column"]
+        or not isinstance(values, list)
+        or not values
+    ):
+        raise ProfileError(
+            f"{where}: 'when' on the field for {source!r} needs a 'column' and a "
+            "non-empty 'values' list"
+        )
+    return RowSelect(column=w_raw["column"], values=tuple(str(v) for v in values))
+
+
+def _parse_otherwise(where: str, source: str, f_raw: dict) -> bool:
+    otherwise = f_raw.get("otherwise", False)
+    if not isinstance(otherwise, bool):
+        raise ProfileError(
+            f"{where}: 'otherwise' on the field for {source!r} must be true or false"
+        )
+    return otherwise
+
+
 def _parse_sheet(
     path: Path, index: int, raw: dict, known_transforms: set[str] | None
 ) -> SheetProfile:
@@ -354,6 +387,8 @@ def _parse_sheet(
                 args=dict(f_raw.get("args", {})),
                 required=f_raw.get("required", False),
                 append=append,
+                when=_parse_when(where, source, f_raw),
+                otherwise=_parse_otherwise(where, source, f_raw),
             )
         )
 

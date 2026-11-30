@@ -650,6 +650,10 @@ def _describe_change(
         if value is None:
             return "license URL not recognized — value omitted"
         return "Creative Commons URL mapped to the matching KC Works rights id"
+    if transform == "plain_text" and value is None:
+        return "a link, not a title — left to the mapping that records links"
+    if transform == "bare_link":
+        return "the cell holds a link and nothing else — recorded as a link"
     if transform == "name_list":
         return f"names read out of the cell and recorded with the role {args.get('role')!r}"
     if transform == "isbn":
@@ -697,7 +701,14 @@ def _convert_sheet(
 
         _apply_resource_type(record, row, sheet, table.name, record_id, issues)
 
+        taken: set[str] = set()  # source columns a mapping has taken a value from
         for mapping in sheet.fields:
+            if mapping.when is not None and (
+                row.get(mapping.when.column, "").strip() not in mapping.when.values
+            ):
+                continue
+            if mapping.otherwise and mapping.source in taken:
+                continue
             raw = row.get(mapping.source, "").strip()
             args = dict(mapping.args)
             if mapping.transform == "embargo":
@@ -734,6 +745,7 @@ def _convert_sheet(
                 value = raw or None
             if value is not None:
                 set_pointer(record, mapping.target, value)
+                taken.add(mapping.source)
             if mapping.required and not get_pointer(record, mapping.target):
                 issues.append(
                     Issue(table.name, record_id, f"required field {mapping.source!r} is missing")

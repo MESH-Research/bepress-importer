@@ -27,6 +27,8 @@ def mapped_columns(
             files.supplemental_column, files.download_column,
         }
     for f in sheet.fields:
+        if f.when is not None:
+            mapped.add(f.when.column)
         for arg, value in f.args.items():
             if arg.endswith("_column") and isinstance(value, str):
                 mapped.add(value)
@@ -80,6 +82,8 @@ _TRANSFORM_NOTES = {
     "doi_mention": "a DOI typed into this cell is recorded as the work's DOI; "
                    "any other value is left to the column's ordinary mapping",
     "plain_text": "markup removed, whitespace collapsed",
+    "bare_link": "a cell holding a link and nothing else, recorded as a link; "
+                 "any other value is left to the column's other mappings",
     "name_list": "a free-text list of names read into separate contributors",
     "isbn": "the valid ISBN in the cell; a cell without one is omitted",
     "page_range": "first and last page joined into a page range",
@@ -108,6 +112,10 @@ def describe_sheet(
             entry["how"] = "copied unchanged"
         if f.required:
             entry["required"] = True
+        if f.when is not None:
+            entry["when"] = {"column": f.when.column, "values": list(f.when.values)}
+        if f.otherwise:
+            entry["otherwise"] = True
         mappings.append(entry)
 
     doc: dict = {
@@ -396,6 +404,15 @@ def render_text(payload: dict) -> str:
             if m.get("args"):
                 how += f" (settings: {json.dumps(m['args'], sort_keys=True)})"
             lines.append(f"    how: {how}")
+            if m.get("when"):
+                lines.append(
+                    f"    only for rows whose {m['when']['column']} is "
+                    + ", ".join(m["when"]["values"])
+                )
+            if m.get("otherwise"):
+                lines.append(
+                    f"    only when no mapping of {m['source']} above took the value"
+                )
         for name, description in doc.get("builders", {}).items():
             lines.append(f"Built {name}:")
             if isinstance(description, dict):

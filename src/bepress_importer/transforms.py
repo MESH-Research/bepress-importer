@@ -237,10 +237,13 @@ def language_list(value: str, row: dict[str, str], args: dict) -> object | None:
 
 @transform("additional_description")
 def additional_description(value: str, row: dict[str, str], args: dict) -> object | None:
-    """HTML-ish note → InvenioRDM additional_descriptions entry list."""
+    """HTML-ish note → InvenioRDM additional_descriptions entry list.
+    args.label, when given, is written before the note ("Source: ...")."""
     text = strip_html(value, row, {})
     if not text:
         return None
+    if args.get("label"):
+        text = f"{args['label']}: {text}"
     return [{"description": text, "type": {"id": args.get("type", "other")}}]
 
 
@@ -386,7 +389,10 @@ _INLINE_TAG_RE = re.compile(
 def plain_text(value: str, row: dict[str, str], args: dict) -> object | None:
     """A one-line plain-text value (a title): markup removed without breaking
     words apart ("H<sub>2</sub>O" → "H2O"), entities unescaped, runs of
-    whitespace collapsed."""
+    whitespace collapsed. With args.unless_link, a cell that holds a web link
+    and nothing else is not a title and is omitted."""
+    if args.get("unless_link") and _URL_RE.match(value.strip()):
+        return None
     text = _INLINE_TAG_RE.sub("", value)
     text = html.unescape(_ANY_TAG_RE.sub(" ", text))
     return " ".join(text.split()) or None
@@ -511,3 +517,13 @@ def work_volume(value: str, row: dict[str, str], args: dict) -> object | None:
     if names_a_series(row.get(args.get("series_column", ""), "")):
         return None
     return _volume(value) or None
+
+
+@transform("bare_link", opportunistic=True)
+def bare_link(value: str, row: dict[str, str], args: dict) -> object | None:
+    """A cell that holds a web link and nothing else → the link (wrapped as an
+    identifier when args.scheme is given); any other cell is passed over."""
+    link = value.strip()
+    if not _URL_RE.match(link):
+        return None
+    return {"identifier": link, "scheme": args["scheme"]} if "scheme" in args else link
