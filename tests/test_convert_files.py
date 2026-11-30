@@ -168,6 +168,38 @@ class TestNamesWithinACollection:
         assert len(names) == 4 and len({name.casefold() for name in names}) == 4
 
 
+
+class TestRecordsWithNoDownloadLink:
+    COLUMNS = (*COLUMNS, "download_url")
+
+    def convert(self, tmp_path, rows):
+        table = Table(name="Inventory", columns=self.COLUMNS, rows=tuple(rows))
+        return convert_workbook(
+            Workbook(tables=(table,)), profile(tmp_path), as_of="2026-01-01",
+            files=options({**ARCHIVE, "fac_journ/2/Essay.pdf": 20}),
+        )
+
+    def test_the_file_is_held_back_on_the_record(self, tmp_path):
+        rows = [row("1", "fac_journ/1", download_url=""),
+                row("2", "fac_journ/2", download_url=f"{SITE}/cgi/viewcontent.cgi?article=2")]
+        records = by_id(self.convert(tmp_path, rows))
+        assert records["1"]["files"]["enabled"] is False
+        assert [item["key"] for item in records["1"]["files"]["held_back"]] == ["Paper.pdf"]
+        assert records["2"]["files"]["enabled"] is True
+
+    def test_the_log_gives_the_reason(self, tmp_path):
+        result = self.convert(tmp_path, [row("1", "fac_journ/1", download_url="")])
+        changes = [c for c in result.value_changes if c.target.startswith("/files/held_back/")]
+        assert [c.record_id for c in changes] == ["1"]
+        assert changes[0].reason
+
+    def test_the_download_column_is_not_reported_as_unmapped(self, tmp_path):
+        from bepress_importer.conversion_log import mapped_columns
+
+        made = profile(tmp_path)
+        assert "download_url" in mapped_columns(made.sheets[0], made.defaults, made.files)
+
+
 class TestWhatIsReported:
     def test_a_full_text_that_cannot_be_found_is_an_issue_on_its_record(self, tmp_path):
         result = convert(tmp_path, [row("1", "fac_journ/999")], options(ARCHIVE))

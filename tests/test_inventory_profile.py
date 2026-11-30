@@ -698,7 +698,7 @@ class TestAffiliationRorIds:
 ARCHIVE = "s3://bucknell-digital-commons-archive/archive/digitalcommons.bucknell.edu/"
 FILE_COLUMNS = (
     *IMPORT_COLUMNS, "front_end_url", "has_fulltext", "native_filename",
-    "supplemental_filenames",
+    "supplemental_filenames", "download_url",
 )
 
 
@@ -710,6 +710,7 @@ class TestFilesComeFromTheArchive:
                 files.supplemental_column) == (
             "front_end_url", "has_fulltext", "native_filename", "supplemental_filenames"
         )
+        assert files.download_column == "download_url"
 
     def test_a_record_gets_the_file_in_its_archive_folder(self, profile):
         from bepress_importer.archive import ArchiveIndex, ArchiveObject
@@ -729,11 +730,18 @@ class TestFilesComeFromTheArchive:
         row.update(
             front_end_url="https://digitalcommons.bucknell.edu/fac_journ/1293",
             has_fulltext="TRUE", native_filename="Paper.pdf",
+            download_url="https://digitalcommons.bucknell.edu/cgi/viewcontent.cgi?article=2356",
         )
-        table = Table(name="Content Inventory", columns=FILE_COLUMNS, rows=(row,))
+        hidden = dict(row, context_key="78", download_url="")
+        table = Table(name="Content Inventory", columns=FILE_COLUMNS, rows=(row, hidden))
         result = convert_workbook(
             Workbook(tables=(table,)), profile, as_of=AS_OF, files=FileOptions(index=index)
         )
+        withheld = records_by_id(result)["78"]["files"]
+        assert withheld["enabled"] is False
+        assert [item["source"] for item in withheld["held_back"]] == [
+            ARCHIVE + "fac_journ/1293/Paper.pdf"
+        ]
         assert records_by_id(result)["77"]["files"] == {
             "enabled": True,
             "entries": {

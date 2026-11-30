@@ -86,7 +86,8 @@ def plan_record_files(
     """The files of the record a row describes.
 
     Every file the depositor uploaded is an entry, with the public
-    supplementals; hidden supplementals are held back. With
+    supplementals; hidden supplementals are held back, and so are the main
+    files of a record the source site offers no download for. With
     options.cover_page_pdfs the folder's stamped.pdf stands in for the main
     file(s). shared_folder says another row has the same folder, so only the
     main file this row names is its own.
@@ -113,6 +114,13 @@ def plan_record_files(
     folder = classify(objects)
     source = f"{settings.s3}{plan.folder}/"
 
+    # No download link: the source site does not offer the record's file to
+    # the public, so it is kept back from KC Works. An export without the
+    # column says nothing either way, and files are attached.
+    withheld = (
+        settings.download_column in row and not row[settings.download_column].strip()
+    )
+    fate = "held back" if withheld else "attached"
     main = dict(sorted(folder.main.items()))
     if shared_folder and main:
         named = sanitise(row.get(settings.original_column, "").strip())
@@ -121,16 +129,16 @@ def plan_record_files(
         else:
             plan.issues.append(
                 "another record has the same archive folder and none of its files "
-                f"is the one this row names ({sorted(main)} all attached)"
+                f"is the one this row names ({sorted(main)} all {fate})"
             )
     if len(main) > 1:
         plan.issues.append(
-            f"the archive folder has {len(main)} main files, all attached: {sorted(main)}"
+            f"the archive folder has {len(main)} main files, all {fate}: {sorted(main)}"
         )
     if main and not has_fulltext:
         plan.issues.append(
             f"the row says it has no full text but the archive folder holds {sorted(main)} "
-            "(attached)"
+            f"({fate})"
         )
     chosen: list[FileRef] = []
     if main:
@@ -168,7 +176,10 @@ def plan_record_files(
         )
 
     held: list[FileRef] = []
-    taken = {ref.key for ref in chosen}
+    if withheld:
+        held = [replace(ref, kind="not downloadable") for ref in chosen]
+        chosen = []
+    taken = {ref.key for ref in chosen + held}
     numbered = sorted(folder.supplementals, key=lambda name: int(name.split("-", 1)[0]))
     for name in numbered:
         key = _key(name.split("-", 1)[1])

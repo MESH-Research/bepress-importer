@@ -143,6 +143,9 @@ class FileSettings:
     fulltext_column: str = "has_fulltext"
     original_column: str = "native_filename"
     supplemental_column: str = "supplemental_filenames"
+    # The column holding the record's public download link. A record with a
+    # file but no such link is not downloadable on the source site.
+    download_column: str = "download_url"
 
 
 @dataclass(frozen=True)
@@ -258,7 +261,10 @@ def _parse_files(raw: dict | None, path: Path) -> FileSettings | None:
         )
     columns = {
         name: raw[name]
-        for name in ("url_column", "fulltext_column", "original_column", "supplemental_column")
+        for name in (
+            "url_column", "fulltext_column", "original_column", "supplemental_column",
+            "download_column",
+        )
         if name in raw
     }
     return FileSettings(s3=location.rstrip("/") + "/", **columns)

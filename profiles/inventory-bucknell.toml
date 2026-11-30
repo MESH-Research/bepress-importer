@@ -118,12 +118,17 @@ ror_lookup = true
 # A record whose has_fulltext is not TRUE should have no main file; if its
 # folder holds one all the same, the file is attached and the record is
 # listed in the conversion issues.
+# A record with no download_url is one Digital Commons does not let the
+# public download ("This document is currently not available here"): its
+# own file(s) are held back from KC Works like the hidden supplementals,
+# whatever has_fulltext says. Its public supplemental files are still attached.
 [files]
 s3 = "s3://bucknell-digital-commons-archive/archive/digitalcommons.bucknell.edu/"
 url_column = "front_end_url"
 fulltext_column = "has_fulltext"
 original_column = "native_filename"
 supplemental_column = "supplemental_filenames"
+download_column = "download_url"
 
 [defaults.author_columns]
 prefix = "author"

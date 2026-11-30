@@ -248,6 +248,10 @@ _FILE_REASONS = {
         "the archive's cover-page PDF (stamped.pdf), in place of the original file"
     ),
     ("entries", "supplemental"): "a supplemental file the inventory lists as public",
+    ("held_back", "not downloadable"): (
+        "the record has no download link on the source site, so its file is not "
+        f"offered to the public there — {_HELD_BACK}"
+    ),
     ("held_back", "hidden supplemental"): (
         f"a supplemental file the inventory marks as hidden — {_HELD_BACK}"
     ),

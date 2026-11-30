@@ -150,7 +150,7 @@ def _echo_files(result, size_limit: int | None) -> None:
     held_back = sum(len(block.get("held_back", [])) for block in blocks)
     click.echo(
         f"files: {attached} attached to {with_files} record(s), {held_back} held back "
-        "(hidden files, saved on disk at upload)"
+        "(not public on the source site; saved on disk at upload, not sent)"
     )
     skipped = result.skipped_files
     if not skipped:

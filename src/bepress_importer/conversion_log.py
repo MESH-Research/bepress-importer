@@ -24,7 +24,7 @@ def mapped_columns(
     if files is not None:
         mapped |= {
             files.url_column, files.fulltext_column, files.original_column,
-            files.supplemental_column,
+            files.supplemental_column, files.download_column,
         }
     for f in sheet.fields:
         for arg, value in f.args.items():
@@ -205,6 +205,7 @@ def describe_sheet(
             "fulltext_column": files.fulltext_column,
             "original_column": files.original_column,
             "supplemental_column": files.supplemental_column,
+            "download_column": files.download_column,
         }
 
     mapped = mapped_columns(sheet, defaults, files)
@@ -366,6 +367,11 @@ def render_text(payload: dict) -> str:
                     f"  supplemental files (\"<n>-<name>\") are attached unless "
                     f"{fl['supplemental_column']} lists them in [square brackets]: those "
                     "are hidden files, kept back from KC Works and saved on disk at upload"
+                ),
+                (
+                    f"  a record with no {fl.get('download_column', 'download link')} "
+                    "is not downloadable on the source site: its own file(s) are kept "
+                    "back from KC Works in the same way"
                 ),
                 (
                     "  a file name that several records of the collection share gets "

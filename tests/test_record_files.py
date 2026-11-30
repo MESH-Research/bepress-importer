@@ -94,6 +94,80 @@ class TestTheMainFile:
         assert files_block(result) == {"enabled": False}
 
 
+
+LINK = "https://digitalcommons.example.edu/cgi/viewcontent.cgi?article=1&context=fac_journ"
+
+
+class TestARecordWithNoDownloadLink:
+    """The source site offers no download for such a record: its file is
+    kept back from KC Works, like a hidden supplemental."""
+
+    def test_its_file_is_held_back_and_not_sent(self):
+        result = plan(PAPER, download_url="")
+        assert result.entries == []
+        assert [(ref.key, ref.size, ref.source) for ref in result.held_back] == [
+            ("Paper.pdf", 10, "s3://bkt/archive/site/fac_journ/1/Paper.pdf")
+        ]
+
+    def test_a_link_of_only_spaces_is_no_link(self):
+        assert plan(PAPER, download_url="   ").entries == []
+
+    def test_a_record_with_a_download_link_keeps_its_file(self):
+        result = plan(PAPER, download_url=LINK)
+        assert keys(result.entries) == ["Paper.pdf"] and result.held_back == []
+
+    def test_an_export_without_the_column_attaches_files_as_before(self):
+        result = plan(PAPER)
+        assert keys(result.entries) == ["Paper.pdf"] and result.held_back == []
+
+    def test_every_main_file_of_the_record_is_held_back(self):
+        objects = {"fac_journ/1/Interview.WAV": 10, "fac_journ/1/Transcription.pdf": 9}
+        result = plan(objects, download_url="")
+        assert result.entries == []
+        assert sorted(keys(result.held_back)) == ["Interview.WAV", "Transcription.pdf"]
+
+    def test_the_record_stays_metadata_only_on_kc_works(self):
+        block = files_block(plan(PAPER, download_url=""))
+        assert block["enabled"] is False and "entries" not in block
+        assert [item["key"] for item in block["held_back"]] == ["Paper.pdf"]
+
+    def test_its_public_supplementals_are_still_attached(self):
+        objects = {**PAPER, "fac_journ/1/0-Data.xlsx": 4}
+        result = plan(objects, download_url="", supplemental_filenames="Data.xlsx")
+        assert keys(result.entries) == ["Data.xlsx"]
+        assert keys(result.held_back) == ["Paper.pdf"]
+
+    def test_a_hidden_supplemental_of_the_same_name_is_kept_beside_it(self):
+        objects = {**PAPER, "fac_journ/1/0-Paper.pdf": 4}
+        result = plan(objects, download_url="", supplemental_filenames="[Paper.pdf]")
+        held = keys(result.held_back)
+        assert len(held) == 2 and len(set(held)) == 2
+
+    def test_a_file_in_a_folder_marked_as_having_no_full_text_is_held_back_too(self):
+        result = plan(PAPER, has_fulltext="FALSE", download_url="")
+        assert result.entries == [] and keys(result.held_back) == ["Paper.pdf"]
+
+    def test_the_cover_page_option_does_not_make_it_public(self):
+        result = plan(PAPER, download_url="", cover_page_pdfs=True)
+        assert result.entries == [] and len(result.held_back) == 1
+
+    def test_the_column_can_be_another_one(self):
+        settings = FileSettings(s3=S3, download_column="public_link")
+        index = ArchiveIndex(
+            (ArchiveObject(PREFIX + path, size) for path, size in PAPER.items()), PREFIX
+        )
+        row = {"front_end_url": f"{SITE}/fac_journ/1", "has_fulltext": "TRUE",
+               "native_filename": "", "supplemental_filenames": "", "public_link": "",
+               "download_url": LINK}
+        result = plan_record_files(row, settings, FileOptions(index=index))
+        assert result.entries == [] and keys(result.held_back) == ["Paper.pdf"]
+
+    def test_a_held_back_file_keeps_its_name_when_another_record_has_the_same(self):
+        first, second = plan(PAPER, download_url=""), plan(PAPER, download_url="")
+        make_keys_unique([first, second])
+        assert keys(first.held_back) == ["Paper.pdf"]
+
+
 class TestTheCoverPagePdf:
     def test_it_replaces_the_authors_file_under_the_authors_name(self):
         result = plan(PAPER, cover_page_pdfs=True)
