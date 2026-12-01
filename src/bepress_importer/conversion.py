@@ -43,6 +43,9 @@ class ConversionRun:
     # Records whose files are restricted (for whatever reason).
     restricted: int = 0
     unmatched_sheets: list[str] = field(default_factory=list)
+    # Rows of the export that no section of the profile takes: they are in no
+    # record file. Each is an Issue (sheet, record_id, message).
+    dropped: list = field(default_factory=list)
     log_path: Path | None = None
     report_path: Path | None = None
 
@@ -331,6 +334,12 @@ def run_conversion(
         if (record.get("access") or {}).get("files") == "restricted"
     )
     run.unmatched_sheets = list(result.unmatched_sheets)
+    run.dropped = list(result.dropped_rows)
+    if run.dropped:
+        echo(
+            f"NOT CONVERTED: {len(run.dropped)} row(s) no section of the profile takes; "
+            "they are in no record file"
+        )
     run.log_path = logs / "conversion-log.txt"
     run.report_path = logs / "report.json"
     return run

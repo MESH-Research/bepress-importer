@@ -24,6 +24,31 @@ def records_in(path):
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
+class TestRowsNoSectionTakes:
+    def profile(self, tmp_path):
+        text = (FIXTURES / "mini_profile.toml").read_text(encoding="utf-8").replace(
+            'collection = "mini_collection"',
+            'collection = "mini_collection"\nselect = { column = "note", values = ["padded"] }',
+            1,
+        )
+        path = tmp_path / "choosy.toml"
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_they_are_named_in_the_result(self, tmp_path):
+        run = run_conversion(
+            FIXTURES / "mini.csv", self.profile(tmp_path), tmp_path / "out",
+            as_of="2026-07-28", echo=lambda line: None,
+        )
+        assert run.records == 1
+        assert [(row.record_id, row.sheet) for row in run.dropped] == [("2404131", "mini")]
+        assert run.dropped[0].message
+
+    def test_a_conversion_that_takes_every_row_names_none(self, tmp_path):
+        run, _ = convert(tmp_path / "out")
+        assert run.dropped == []
+
+
 class TestRunConversion:
     def test_writes_the_same_records_as_the_convert_command(self, tmp_path):
         convert(tmp_path / "out")

@@ -80,6 +80,9 @@ class ConversionResult:
     value_changes: list[ValueChange] = field(default_factory=list)
     sheet_docs: list[dict] = field(default_factory=list)
     skipped_files: list[SkippedFile] = field(default_factory=list)
+    # Rows no section of the profile takes: they are in no collection. Each
+    # is also among `issues`.
+    dropped_rows: list[Issue] = field(default_factory=list)
 
 
 def set_pointer(obj: dict, pointer: str, value: object) -> None:
@@ -152,7 +155,9 @@ def convert_workbook(
         if not blocks:
             result.unmatched_sheets.append(table.name)
             continue
-        routed = _route_rows(table, blocks, profile.defaults, result.issues)
+        routed = _route_rows(
+            table, blocks, profile.defaults, result.issues, result.dropped_rows
+        )
         for block, block_table in _by_collection(routed):
             slug = _collection_slug(block_table, block)
             block_table, filter_doc = _apply_row_filter(block_table, block, profile.defaults)
@@ -420,7 +425,8 @@ def _register_doi_pids(
 
 
 def _route_rows(
-    table: Table, blocks: tuple[SheetProfile, ...], defaults: Defaults, issues: list[Issue]
+    table: Table, blocks: tuple[SheetProfile, ...], defaults: Defaults, issues: list[Issue],
+    dropped: list[Issue] | None = None,
 ) -> list[tuple[SheetProfile, Table]]:
     """Send each row to the first block whose `select` matches it.
 
@@ -442,14 +448,15 @@ def _route_rows(
             selectors = ", ".join(
                 sorted({b.select.column for b in blocks if b.select})
             )
-            issues.append(
-                Issue(
-                    table.name,
-                    record_id,
-                    f"row not covered by any profile section (no select on "
-                    f"{selectors} matches it)",
-                )
+            issue = Issue(
+                table.name,
+                record_id,
+                f"row not covered by any profile section (no select on "
+                f"{selectors} matches it)",
             )
+            issues.append(issue)
+            if dropped is not None:
+                dropped.append(issue)
     return [
         (blocks[i], Table(name=table.name, columns=table.columns, rows=tuple(rows)))
         for i, rows in routed.items()
