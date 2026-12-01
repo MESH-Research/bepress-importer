@@ -184,6 +184,20 @@ class TestSomeExist:
         assert outcomes[1].notes
 
 
+class TestTheLinkIsChecked:
+    def test_a_link_the_server_accepts_but_does_not_show_is_not_called_linked(self, server):
+        server.accept_without_linking = True
+        outcomes = ensure(server, [PARENT, THESES])
+        assert server.collections["bu-theses"]["parent"] is None
+        assert summary(outcomes)[1] == ("bu-theses", "created", "requested")
+        assert outcomes[1].notes
+
+    def test_a_link_that_shows_on_the_server_raises_no_note(self, server):
+        outcomes = ensure(server, [PARENT, THESES])
+        assert summary(outcomes)[1] == ("bu-theses", "created", "linked")
+        assert outcomes[1].notes == []
+
+
 class TestFailures:
     def test_a_parent_that_cannot_be_created_fails_everything_below_it(self, server):
         server.fail_create = {"bu-bisonworks"}

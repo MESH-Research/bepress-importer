@@ -261,8 +261,19 @@ def _ensure_one(api: _Api, spec: CollectionSpec, outcome: CollectionOutcome,
         log(f"UPDATED {spec.parent}: it may now have sub-collections")
     request = api.join(collection, parent)
     if request.get("status") == "accepted":
-        outcome.link = LINKED
-        log(f"LINKED  {spec.slug} under {spec.parent}")
+        # The server's word is checked: the collection must now show its parent.
+        shown = ((api.get(str(collection["id"])) or {}).get("parent") or {}).get("id")
+        if shown is not None and str(shown) == str(parent["id"]):
+            outcome.link = LINKED
+            log(f"LINKED  {spec.slug} under {spec.parent} (confirmed on the server)")
+        else:
+            outcome.link = REQUESTED
+            outcome.notes.append(
+                f"the server accepted the request to put it under {spec.parent!r} "
+                f"(request id {request.get('id')}), but the collection does not show "
+                "that parent; check the collection on the server"
+            )
+            log(f"NOTE    {spec.slug}: {outcome.notes[-1]}")
     else:
         outcome.link = REQUESTED
         outcome.notes.append(

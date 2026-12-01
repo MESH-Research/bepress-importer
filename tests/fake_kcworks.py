@@ -28,6 +28,7 @@ class FakeKCWorks(BaseAdapter):
         self.writes = []  # (method, path) of every request that is not a GET
         # knobs
         self.auto_accept = True  # link a child at once, as when one user owns both
+        self.accept_without_linking = False  # say "accepted" but leave the child where it was
         self.fail_create = set()  # slugs the server will not create
         self.hidden = set()  # slugs the key may not see (HTTP 403)
         self.reject = {}  # import-recid -> the errors the server reports for it
@@ -183,7 +184,7 @@ class FakeKCWorks(BaseAdapter):
         child = self._find(json.loads(request.body).get("community_id"))
         if child is None:
             return 400, {"status": 400, "message": "A validation error occurred."}
-        if self.auto_accept:
+        if self.auto_accept and not self.accept_without_linking:
             child["parent"] = parent["slug"]
         return 201, {
             "id": f"request-{child['slug']}", "type": "subcommunity",
