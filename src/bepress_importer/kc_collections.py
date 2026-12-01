@@ -190,9 +190,10 @@ def ensure_collections(
         outcome = CollectionOutcome(slug=spec.slug, name=spec.name, state=FAILED)
         outcomes[spec.slug] = outcome
         parent = outcomes.get(spec.parent) if spec.parent else None
-        if spec.parent and (parent is None or parent.state == FAILED):
+        if spec.parent and (parent is None or not parent.ok):
             outcome.message = (
-                f"its parent collection {spec.parent!r} could not be found or created"
+                f"its parent collection {spec.parent!r} could not be found, created "
+                "or put in its place"
             )
             log(f"FAILED  {spec.slug}: {outcome.message}")
             continue

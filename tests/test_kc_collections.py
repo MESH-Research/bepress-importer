@@ -184,6 +184,35 @@ class TestSomeExist:
         assert outcomes[1].notes
 
 
+HONORS = CollectionSpec(name="Honors Theses", slug="bu-honors", parent="bu-theses")
+
+
+class TestBelowAFailedLink:
+    def test_nothing_is_made_below_a_child_that_is_under_another_parent(self, server):
+        server.add_collection("elsewhere", children_allow=True)
+        server.add_collection("bu-bisonworks").add_collection("bu-theses", parent="elsewhere")
+        outcomes = ensure(server, [PARENT, THESES, HONORS])
+        assert "bu-honors" not in server.collections
+        assert server.collections["bu-theses"]["children_allow"] is False
+        assert server.writes == []
+        assert not outcomes[2].ok
+        assert "bu-theses" in outcomes[2].message
+
+    def test_nothing_is_made_below_a_child_whose_link_is_refused(self, server):
+        server.refuse_join = {"bu-theses"}
+        outcomes = ensure(server, [PARENT, THESES, HONORS])
+        assert not outcomes[1].ok
+        assert "bu-honors" not in server.collections
+        assert server.collections["bu-theses"]["children_allow"] is False
+        assert not outcomes[2].ok
+
+    def test_a_link_waiting_for_acceptance_does_not_stop_what_is_below(self, server):
+        server.auto_accept = False
+        outcomes = ensure(server, [PARENT, THESES, HONORS])
+        assert "bu-honors" in server.collections
+        assert outcomes[2].ok
+
+
 class TestTheLinkIsChecked:
     def test_a_link_the_server_accepts_but_does_not_show_is_not_called_linked(self, server):
         server.accept_without_linking = True

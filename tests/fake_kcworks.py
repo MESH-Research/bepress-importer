@@ -30,6 +30,8 @@ class FakeKCWorks(BaseAdapter):
         self.auto_accept = True  # link a child at once, as when one user owns both
         self.accept_without_linking = False  # say "accepted" but leave the child where it was
         self.fail_create = set()  # slugs the server will not create
+        self.refuse_join = set()  # slugs the server will not put under a parent
+        self.silent_about = set()  # recids imported but left out of the answer
         self.hidden = set()  # slugs the key may not see (HTTP 403)
         self.reject = {}  # import-recid -> the errors the server reports for it
         self.no_response_for = set()  # a request carrying one of these recids gets no reply
@@ -184,6 +186,8 @@ class FakeKCWorks(BaseAdapter):
         child = self._find(json.loads(request.body).get("community_id"))
         if child is None:
             return 400, {"status": 400, "message": "A validation error occurred."}
+        if child["slug"] in self.refuse_join:
+            return 403, {"status": 403, "message": "Permission denied."}
         if self.auto_accept and not self.accept_without_linking:
             child["parent"] = parent["slug"]
         return 201, {
@@ -233,6 +237,8 @@ class FakeKCWorks(BaseAdapter):
             self.imported.setdefault(slug, []).append(record)
             for key in (record.get("files") or {}).get("entries") or {}:
                 self.files.setdefault(slug, {})[key] = files.get(key)
+            if recid in self.silent_about:
+                continue
             data.append({
                 "item_index": index, "record_id": f"kc-{recid}", "source_id": recid,
                 "record_url": f"{HOST}/records/kc-{recid}", "errors": [],
