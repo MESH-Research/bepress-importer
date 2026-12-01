@@ -7,12 +7,16 @@ from pathlib import Path
 
 import click
 
-from bepress_importer import ror as ror_api
-from bepress_importer.convert import convert_workbook
-from bepress_importer.profiles import ProfileError, detect_profile, load_profile
+from bepress_importer.conversion import load_profile_or_fail as _load_profile_or_fail
+from bepress_importer.conversion import run_conversion
 from bepress_importer.readers import Workbook, read_workbook
-from bepress_importer.serialize import backup_existing, write_json
-from bepress_importer.transforms import known_transforms
+from bepress_importer.upload_run import (
+    IMPORTED,
+    echo_skipped_at_conversion,
+    finish_upload,
+    load_records,
+    upload_file,
+)
 
 
 @click.group()
@@ -71,111 +75,6 @@ def _scaffold_profile(workbook: Workbook) -> str:
     return "\n".join(lines)
 
 
-def _load_profile_or_fail(profile_path: str):
-    try:
-        return load_profile(profile_path, known_transforms=known_transforms())
-    except ProfileError as exc:
-        raise click.ClickException(str(exc)) from exc
-
-
-def _ror_resolver(profile, cache_path: str, lookup: bool) -> ror_api.RorResolver | None:
-    """The affiliation resolver the profile asks for: its fixed ROR ids, plus
-    the lookup cache and (unless lookups are switched off) the ROR API."""
-    settings = profile.defaults.affiliations
-    if settings is None:
-        return None
-    if not settings.ror_lookup:
-        return ror_api.RorResolver(known=settings.ror_ids)
-    cache = None
-    if lookup or Path(cache_path).exists():
-        cache = ror_api.RorCache(cache_path)
-    asked = 0
-
-    def fetch(text: str) -> dict:
-        nonlocal asked
-        asked += 1
-        if asked % 50 == 0:
-            click.echo(f"ROR: {asked} affiliations looked up…", err=True)
-        return ror_api.fetch_affiliation(text)
-
-    return ror_api.RorResolver(
-        known=settings.ror_ids, cache=cache, fetch=fetch if lookup else None
-    )
-
-
-def _file_options(profile, listing_path: str | None, *, no_files: bool,
-                  cover_page_pdfs: bool, size_limit: str | None):
-    """How this run attaches files, or None when it attaches none."""
-    from bepress_importer import s3
-    from bepress_importer.archive import ArchiveIndex, parse_listing
-    from bepress_importer.record_files import FileOptions, parse_size
-
-    limit = None
-    if size_limit is not None:
-        try:
-            limit = parse_size(size_limit)
-        except ValueError as exc:
-            raise click.BadParameter(str(exc), param_hint="--size-limit") from exc
-    if profile.files is None or no_files:
-        return None
-    if listing_path is not None:
-        try:
-            objects = parse_listing(Path(listing_path).read_text(encoding="utf-8"))
-        except ValueError as exc:
-            raise click.ClickException(f"{listing_path}: {exc}") from exc
-    else:
-        try:
-            objects = s3.list_objects(profile.files.s3)
-        except s3.S3Unavailable as exc:
-            raise click.ClickException(
-                f"the file archive {profile.files.s3} could not be listed ({exc}). "
-                "Make AWS credentials for it available, or pass --files-listing FILE "
-                "with a saved `aws s3 ls --recursive` listing of it, or pass "
-                "--no-files to convert without files."
-            ) from exc
-    _, prefix = s3.parse_s3_url(profile.files.s3)
-    return FileOptions(
-        index=ArchiveIndex(objects, prefix), cover_page_pdfs=cover_page_pdfs,
-        size_limit=limit,
-    )
-
-
-def _echo_files(result, size_limit: int | None) -> None:
-    """Say how many files were attached, and call out any left out for size."""
-    from bepress_importer.record_files import format_size
-
-    blocks = [record["files"] for records in result.collections.values() for record in records]
-    attached = sum(len(block.get("entries", {})) for block in blocks)
-    with_files = sum(1 for block in blocks if block.get("entries"))
-    held_back = sum(len(block.get("held_back", [])) for block in blocks)
-    restricted = sum(
-        1 for records in result.collections.values() for record in records
-        if (record.get("access") or {}).get("files") == "restricted"
-    )
-    click.echo(
-        f"files: {attached} attached to {with_files} record(s), {held_back} held back "
-        "(hidden files, saved on disk at upload)"
-    )
-    if restricted:
-        click.echo(
-            f"files restricted on {restricted} record(s) with no download link on "
-            "the source site"
-        )
-    skipped = result.skipped_files
-    if not skipped:
-        return
-    total = format_size(sum(item.size for item in skipped))
-    limit = f", larger than the size limit of {format_size(size_limit)}" if size_limit else ""
-    click.echo("")
-    click.echo(f"FILES SKIPPED: {len(skipped)} file(s), {total}{limit}")
-    for item in skipped:
-        click.echo(
-            f"  [{item.collection} {item.record_id}] {item.key} ({format_size(item.size)})"
-        )
-    click.echo("  These files are not in the import files and will not be uploaded.")
-    click.echo("")
-
-
 @cli.command()
 @click.argument("input_file", type=click.Path(exists=True, dir_okay=False))
 @click.option("--profile", "profile_path", required=True,
@@ -216,7 +115,8 @@ def convert(
     """Convert an export to per-collection KC Works JSON.
 
     Writes one JSON file per matched sheet (each targets one KC Works
-    collection) plus a report.json of conversion issues.
+    collection). The conversion log and report.json, the list of conversion
+    issues, go into the output directory's logs/ sub-directory.
 
     When the profile turns on ROR lookups, creators' affiliations are matched
     against the ROR API (a result is used only when it has every word of the
@@ -227,90 +127,10 @@ def convert(
     downloaded until upload. The archive is listed from S3 (AWS credentials
     needed) unless --files-listing gives a saved listing.
     """
-    workbook = read_workbook(input_file)
-    if sheets:
-        available = {t.name for t in workbook.tables}
-        missing = [s for s in sheets if s not in available]
-        if missing:
-            raise click.ClickException(f"Sheets not found in input: {', '.join(missing)}")
-        workbook = Workbook(tables=tuple(t for t in workbook.tables if t.name in sheets))
-    profile = _load_profile_or_fail(profile_path)
-    if profile.signature_columns:
-        signature = set(profile.signature_columns)
-        if not any(signature <= set(t.columns) for t in workbook.tables):
-            raise click.ClickException(
-                f"profile {profile.name!r} expects an export carrying the columns "
-                f"{', '.join(profile.signature_columns)}, but no sheet in "
-                f"{input_file} has them — this is not that export format"
-            )
-    as_of = as_of or datetime.date.today().isoformat()  # noqa: DTZ011
-
-    file_options = _file_options(
-        profile, files_listing, no_files=no_files, cover_page_pdfs=cover_page_pdfs,
-        size_limit=size_limit,
-    )
-    resolver = _ror_resolver(profile, ror_cache, lookup=not no_ror_lookup)
-    result = convert_workbook(
-        workbook, profile, as_of=as_of, ror=resolver, files=file_options
-    )
-    if not result.collections:
-        message = (
-            f"no sheet in the input matched profile {profile.name!r} "
-            f"(sheets: {', '.join(result.unmatched_sheets)})"
-        )
-        sibling = detect_profile(
-            workbook, Path(profile_path).parent, known_transforms=known_transforms()
-        )
-        if sibling is not None and Path(profile_path).resolve() != sibling.resolve():
-            message += (
-                f"; the input's columns match the format of {sibling} — "
-                f"try --profile {sibling}"
-            )
-        raise click.ClickException(message)
-
-    out = Path(output_dir)
-    out.mkdir(parents=True, exist_ok=True)
-    for slug, records in result.collections.items():
-        write_json(out / f"{slug}.json", records)
-        click.echo(f"{slug}: {len(records)} records → {out / f'{slug}.json'}")
-    write_json(
-        out / "report.json",
-        {
-            "issues": [vars(issue) for issue in result.issues],
-            "as_of": as_of,
-            "unmatched_sheets": result.unmatched_sheets,
-        },
-        sort_keys=False,
-    )
-    from bepress_importer.conversion_log import build_payload, render_text
-
-    payload = build_payload(
-        input_name=Path(input_file).name,
-        profile_name=profile.name,
-        as_of=as_of,
-        sheet_docs=result.sheet_docs,
-        value_changes=result.value_changes,
-        issues=result.issues,
-        skipped_files=result.skipped_files,
-        size_limit=file_options.size_limit if file_options else None,
-    )
-    write_json(out / "conversion-log.json", payload)
-    (out / "conversion-log.txt").write_text(render_text(payload), encoding="utf-8")
-
-    if resolver is not None and resolver.failures:
-        click.echo(
-            f"ROR: {len(set(resolver.failures))} affiliation(s) could not be looked up "
-            "(the ROR API did not answer) — left as text; they will be asked about "
-            "again on the next run"
-        )
-    if result.unmatched_sheets:
-        click.echo(f"unmatched sheets: {', '.join(result.unmatched_sheets)}")
-    if file_options is not None:
-        _echo_files(result, file_options.size_limit)
-    click.echo(f"{len(result.issues)} conversion issue(s) → {out / 'report.json'}")
-    click.echo(
-        f"conversion log ({len(result.value_changes)} value changes) → "
-        f"{out / 'conversion-log.txt'} (+ .json)"
+    run_conversion(
+        input_file, profile_path, output_dir, sheets=sheets, as_of=as_of,
+        ror_cache=ror_cache, ror_lookup=not no_ror_lookup, files_listing=files_listing,
+        no_files=no_files, cover_page_pdfs=cover_page_pdfs, size_limit=size_limit,
     )
 
 
@@ -584,8 +404,8 @@ _UPLOAD_OPTIONS = [
     click.option("--api-key-file", type=click.Path(exists=True, dir_okay=False), default=None,
                  help="Read the bearer token from this file instead."),
     click.option("--receipts", "receipts_path", type=click.Path(dir_okay=False), default=None,
-                 help="Where to write per-record receipts "
-                      "(default: <metadata>.receipts.json)."),
+                 help="Where to write per-record receipts (default: "
+                      "receipts/<metadata>.receipts.json beside the metadata file)."),
     click.option("--dry-run", is_flag=True,
                  help="Validate and describe the request; POST nothing."),
     click.option("--debug", "debug_mode", is_flag=True,
@@ -611,22 +431,6 @@ def _debug_reporter(debug_mode: bool):
     from bepress_importer.debug import DebugReporter
 
     return DebugReporter(lambda line: click.echo(line, err=True)) if debug_mode else None
-
-
-def _load_upload_records(metadata_file: str, reporter) -> list[dict]:
-    import json as json_module
-
-    if reporter:
-        reporter.say("Debug mode on: full transcript follows (API docs: "
-                     "https://mesh-research.github.io/kcworks-import-client/import_api.html)")
-        reporter.say(f"Reading metadata records from {metadata_file}")
-    records = json_module.loads(Path(metadata_file).read_text(encoding="utf-8"))
-    if not isinstance(records, list):
-        raise click.ClickException(
-            f"{metadata_file} must contain a JSON array of records "
-            "(the Import API requires an array even for one record)"
-        )
-    return records
 
 
 def _resolve_upload_target(api_url, collection_id: str, records: list[dict],
@@ -658,13 +462,33 @@ def _resolve_upload_target(api_url, collection_id: str, records: list[dict],
     return api_url, target
 
 
+def _checked_api_key(api_key: str, source: str) -> str:
+    """The key, refused (without showing it) when it cannot be one.
+
+    A bearer token is one run of printable characters. White space or a
+    control character inside it means more than the key was read (a second
+    line in the file, a pasted comment), and an HTTP library that refuses
+    such a header quotes it in its error.
+    """
+    if any(ch.isspace() or not ch.isprintable() for ch in api_key):
+        raise click.ClickException(
+            f"The API key read from {source} has white space or control characters "
+            "in it, which no key has. It must hold the key and nothing else. "
+            "Nothing was contacted or written."
+        )
+    return api_key
+
+
 def _read_api_key(api_key_env, api_key_file, reporter, default_env=None) -> str:
     import os
 
     from bepress_importer.upload import API_KEY_ENV
 
     if api_key_file:
-        api_key = Path(api_key_file).read_text(encoding="utf-8").strip()
+        api_key = _checked_api_key(
+            Path(api_key_file).read_text(encoding="utf-8").strip(),
+            f"the file {api_key_file}",
+        )
         if reporter:
             reporter.say(f"Bearer token read from file {api_key_file} "
                          f"({len(api_key)} chars; value never shown)")
@@ -676,61 +500,16 @@ def _read_api_key(api_key_env, api_key_file, reporter, default_env=None) -> str:
             f"No API key: set the {env_name} environment variable "
             "or pass --api-key-file"
         )
+    _checked_api_key(api_key, f"the environment variable {env_name}")
     if reporter:
         reporter.say(f"Bearer token read from ${env_name} "
                      f"({len(api_key)} chars; value never shown)")
     return api_key
 
 
-def _echo_skipped_at_conversion(records: list[dict]) -> None:
-    """Remind the operator of the files conversion left out for their size."""
-    from bepress_importer.record_files import format_size
-    from bepress_importer.upload_files import skipped_files
-
-    skipped = skipped_files(records)
-    if not skipped:
-        return
-    total = format_size(sum(int(item.get("size", 0)) for item in skipped))
-    click.echo("")
-    click.echo(f"FILES SKIPPED AT CONVERSION: {len(skipped)} file(s), {total}")
-    for item in skipped:
-        click.echo(
-            f"  [{item['import_recid']}] {item.get('key')} "
-            f"({format_size(int(item.get('size', 0)))}) — {item['title']} — "
-            f"{item.get('reason', '')}"
-        )
-    click.echo("  These files are not in the import file and will not be uploaded.")
-    click.echo("")
-
-
-def _finish_upload(result, metadata_file: str, receipts_path, reporter,
-                   batched: bool = False) -> None:
-    """Write receipts, print the summary, and exit non-zero on failure.
-
-    A batched run has no single HTTP status; its message is the summary.
-    """
-    headline = result.message if batched else f"HTTP {result.status_code}: {result.message}"
-    failure = result.message if batched else f"HTTP {result.status_code}"
-    receipts_path = Path(
-        receipts_path or Path(metadata_file).with_suffix(".receipts.json")
-    )
-    backup = backup_existing(receipts_path)
-    write_json(receipts_path, result.receipts)
-    if reporter:
-        if backup:
-            reporter.say(f"Kept the receipts of the previous run as {backup}")
-        if result.success:
-            reporter.say("Import reported success (HTTP 201); every record should now "
-                         "have a record_url in the receipts file")
-        else:
-            reporter.say(f"Import FAILED ({failure}); the response body "
-                         "above and the per-record errors in the receipts file are what "
-                         "the KCWorks maintainer will need")
-        reporter.say(f"Writing per-record receipts to {receipts_path}")
-    click.echo(headline)
-    if backup:
-        click.echo(f"previous receipts kept → {backup}")
-    click.echo(f"receipts → {receipts_path}")
+def _finish_upload(result, metadata_file: str, receipts_path, reporter) -> None:
+    """Write receipts, print the summary, and exit non-zero on failure."""
+    finish_upload(result, metadata_file, receipts_path, reporter)
     if not result.success:
         raise SystemExit(1)
 
@@ -752,7 +531,7 @@ def upload(metadata_file, collection_id, api_url, api_key_env, api_key_file, rec
     from bepress_importer.upload_files import for_sending
 
     reporter = _debug_reporter(debug_mode)
-    records = _load_upload_records(metadata_file, reporter)
+    records = load_records(metadata_file, reporter)
     with_files = sum(
         1 for record in records
         if isinstance(record.get("files"), dict)
@@ -764,7 +543,7 @@ def upload(metadata_file, collection_id, api_url, api_key_env, api_key_file, rec
             "metadata only. Use `upload-client`, which fetches each record's files "
             "and sends them with it."
         )
-    _echo_skipped_at_conversion(records)
+    echo_skipped_at_conversion(records)
     records = for_sending(records)
     api_url, target = _resolve_upload_target(api_url, collection_id, records, reporter)
     form = build_form(
@@ -837,87 +616,44 @@ def upload_client_command(metadata_file, collection_id, api_url, api_key_env, ap
     credentials needed) into --file-cache and sent with the record. Hidden
     files are not sent: they are saved under --held-back.
     """
-    from kcworks_import_client import ImportRequestError
-
-    from bepress_importer import s3
-    from bepress_importer.record_files import format_size, parse_size
-    from bepress_importer.upload_client import (
-        split_batches,
-        upload_batches_via_client,
-        upload_collection_via_client,
-    )
-    from bepress_importer.upload_files import FileCache, HeldBackStore, record_bytes
+    from bepress_importer.record_files import parse_size
 
     try:
-        byte_limit = parse_size(batch_bytes)
+        parse_size(batch_bytes)
     except ValueError as exc:
         raise click.BadParameter(str(exc), param_hint="--batch-bytes") from exc
     reporter = _debug_reporter(debug_mode)
-    records = _load_upload_records(metadata_file, reporter)
-    api_url, target = _resolve_upload_target(api_url, collection_id, records, reporter)
-    blocks = [r["files"] for r in records if isinstance(r.get("files"), dict)]
-    sending = sum(len(b.get("entries") or {}) for b in blocks if b.get("enabled"))
-    holding = sum(len(b.get("held_back") or []) for b in blocks)
-    has_files = bool(sending or holding)
-    _echo_skipped_at_conversion(records)
-
-    if dry_run:
-        batches = ""
-        if batch_size is not None or has_files:
-            count = len(split_batches(records, batch_size, byte_limit if has_files else None))
-            limits = [f"{batch_size} record(s)"] if batch_size is not None else []
-            limits += [format_size(byte_limit)] if has_files else []
-            batches = f" in {count} batch(es) of up to {' and '.join(limits)}"
-        if has_files:
-            total = format_size(sum(record_bytes(record) for record in records))
-            batches += (f"; {sending} file(s), {total}, would be fetched and sent, "
-                        f"{holding} held back (saved on disk, not sent)")
-        if reporter:
-            reporter.say("Dry run: no token needed and nothing will be POSTed. The client "
-                         "library builds the request at send time; it would be given "
-                         f"all_or_none={str(all_or_none).lower()} and notify_record_owners="
-                         f"{str(notify_record_owners).lower()}{batches}")
-        click.echo(f"dry run: would POST {len(records)} record(s) to {target} "
-                   f"via kcworks-import-client{batches}")
-        return
-
-    api_key = _read_api_key(api_key_env, api_key_file, reporter)
-    if batch_size is not None or has_files:
-        result = upload_batches_via_client(
-            records,
-            collection_id,
-            api_key=api_key,
-            batch_size=batch_size,
-            api_url=api_url,
-            notify_record_owners=notify_record_owners,
-            all_or_none=all_or_none,
-            debug=reporter,
-            metadata_file=metadata_file,
-            on_batch=lambda report: click.echo(report.describe()),
-            batch_bytes=byte_limit if has_files else None,
-            cache=FileCache(Path(file_cache), s3.download) if has_files else None,
-            held_back=HeldBackStore(Path(held_back_dir)) if holding else None,
-            collection=Path(metadata_file).stem,
-        )
-        if holding:
-            click.echo(f"held-back files → {held_back_dir} "
-                       f"(matched to records in {Path(held_back_dir) / 'index.csv'})")
-        _finish_upload(result, metadata_file, receipts_path, reporter, batched=True)
-        return
-    try:
-        result = upload_collection_via_client(
-            records,
-            collection_id,
-            api_key=api_key,
-            api_url=api_url,
-            notify_record_owners=notify_record_owners,
-            all_or_none=all_or_none,
-            debug=reporter,
-            metadata_file=metadata_file,
-        )
-    except ImportRequestError as exc:
-        raise click.ClickException(str(exc)) from exc
-    _finish_upload(result, metadata_file, receipts_path, reporter)
+    records = load_records(metadata_file, reporter)
+    api_url, _ = _resolve_upload_target(api_url, collection_id, records, reporter)
+    api_key = None if dry_run else _read_api_key(api_key_env, api_key_file, reporter)
+    result = upload_file(
+        metadata_file,
+        collection_id,
+        api_url=api_url,
+        api_key=api_key,
+        all_or_none=all_or_none,
+        notify_record_owners=notify_record_owners,
+        batch_size=batch_size,
+        batch_bytes=batch_bytes,
+        file_cache=file_cache,
+        held_back_dir=held_back_dir,
+        receipts=receipts_path,
+        dry_run=dry_run,
+        reporter=reporter,
+        records=records,
+    )
+    if result.no_response:
+        raise click.ClickException(result.message)
+    if not result.success:
+        missed = [o for o in result.outcomes if o.state != IMPORTED]
+        if missed:
+            click.echo(f"NOT IMPORTED: {len(missed)} of {result.records} record(s)")
+        for outcome in missed[:50]:
+            click.echo(f"  {outcome.state.upper()} [{outcome.import_recid or '?'}] "
+                       f"{outcome.title} — {outcome.reason}")
+        if len(missed) > 50:
+            click.echo(f"  … and {len(missed) - 50} more; each is in the receipts file")
+        raise SystemExit(1)
 
 
 @cli.command("hard-delete")
@@ -992,4 +728,122 @@ def hard_delete_command(collection_slug, confirmed, production_confirmed, cascad
     except HardDeleteError as exc:
         raise click.ClickException(str(exc)) from exc
     if not result.success:
+        raise SystemExit(1)
+
+
+@cli.command("import")
+@click.argument("manifest_file", type=click.Path(exists=True, dir_okay=False))
+@click.option("--dry-run", is_flag=True,
+              help="Create, change and upload nothing: look the collections up, run "
+                   "the conversions, and say what would be sent. Needs no key.")
+@click.option("--api-url", default=None,
+              help="The KC Works instance (overrides [server] url in the manifest).")
+@click.option("--api-key-env", default=None,
+              help="Environment variable holding the bearer token (overrides the "
+                   "manifest; default: KCWORKS_IMPORT_API_KEY).")
+@click.option("--api-key-file", type=click.Path(dir_okay=False), default=None,
+              help="Read the bearer token from this file (overrides the manifest).")
+@click.option("--only", "only", multiple=True, metavar="SLUG",
+              help="Convert and upload only this collection (repeatable; the slug as "
+                   "it is on the server). Every collection is still checked.")
+@click.option("--yes-i-want-to-run-this-on-production", "production_confirmed",
+              is_flag=True,
+              help="Required for a real run when the instance is works.hcommons.org.")
+def import_command(manifest_file, dry_run, api_url, api_key_env, api_key_file, only,
+                   production_confirmed) -> None:
+    """Run a whole import from a manifest.
+
+    Makes the collections and sub-collections that are missing on the
+    server, converts each collection's workbook, and uploads every converted
+    record file into its collection. Writes a run log, a list of everything
+    that did not get in, and a summary under the manifest's output
+    directory, and exits non-zero if anything failed.
+    """
+    import os
+    from dataclasses import replace
+
+    from bepress_importer.hard_delete import is_production
+    from bepress_importer.manifest import (
+        ManifestError,
+        expand,
+        load_manifest,
+        missing_paths,
+    )
+    from bepress_importer.pipeline import run_manifest
+    from bepress_importer.upload import API_KEY_ENV
+
+    # Every problem is found before any is reported: the manifest's own, the
+    # files it names, the server and --only.
+    problems: list[str] = []
+    try:
+        manifest = load_manifest(manifest_file)
+    except ManifestError as exc:
+        problems += exc.problems
+        manifest = exc.partial
+        if manifest is None:  # it could not be read at all
+            raise click.ClickException(
+                f"{manifest_file} cannot be used:\n"
+                + "\n".join(f"  - {problem}" for problem in problems)
+                + "\nNothing was contacted or written."
+            ) from exc
+
+    # Where the key comes from: the command line before the manifest, a file
+    # before an environment variable.
+    if api_key_file or api_key_env:
+        manifest = replace(manifest, api_key_file=None, api_key_env=None)
+    key_file = api_key_file or (
+        str(expand(manifest.api_key_file)) if manifest.api_key_file else None
+    )
+    key_env = api_key_env or manifest.api_key_env or API_KEY_ENV
+
+    problems += missing_paths(manifest)
+    if api_key_file and not Path(api_key_file).is_file():
+        problems.append(f"the API key file is not a file: {api_key_file}")
+    api_url = api_url or manifest.api_url
+    if not api_url:
+        problems.append(
+            "no server is named: set url in the manifest's [server] table or pass "
+            "--api-url (a manifest import never falls back to a default server)"
+        )
+    known = [spec.slug for spec in manifest.collections if spec.slug]
+    for slug in only:
+        if slug not in known:
+            problems.append(
+                f"--only {slug}: not a collection of the manifest "
+                f"(they are {', '.join(known)})"
+            )
+    if problems:
+        raise click.ClickException(
+            f"{manifest_file} cannot be run:\n"
+            + "\n".join(f"  - {problem}" for problem in problems)
+            + "\nNothing was contacted or written."
+        )
+    if is_production(api_url) and not dry_run and not production_confirmed:
+        raise click.ClickException(
+            f"{api_url} is the PRODUCTION instance. To import into it, also pass "
+            "--yes-i-want-to-run-this-on-production; --dry-run needs no confirmation. "
+            "Nothing was contacted or written."
+        )
+
+    if dry_run:
+        # A dry run uses a key if one is at hand, and goes without otherwise.
+        if key_file:
+            api_key = Path(key_file).read_text(encoding="utf-8").strip() or None
+            source = f"the file {key_file}"
+        else:
+            api_key = os.environ.get(key_env, "").strip() or None
+            source = f"the environment variable {key_env}"
+        if api_key:
+            _checked_api_key(api_key, source)
+    else:
+        api_key = _read_api_key(key_env, key_file, None)
+        if not api_key:
+            raise click.ClickException(
+                f"the API key file {key_file} is empty. Nothing was contacted or written."
+            )
+
+    report = run_manifest(
+        manifest, api_url=api_url, api_key=api_key, dry_run=dry_run, only=tuple(only),
+    )
+    if not report.success:
         raise SystemExit(1)

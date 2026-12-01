@@ -22,6 +22,10 @@ export.xls ──convert──▶ converted/*.json ──check/fix/edit──▶
                               └────apply──────────┘ wrangling.log (human-readable summary)
 ```
 
+For a whole institution (several workbooks, each for its own collection),
+`import` runs conversion and upload from a manifest and makes the
+collections: see "Importing from a manifest".
+
 The converter output is **immutable**; every correction is an event in
 `wrangling.json` and the wrangled output is **derived** by replaying that log.
 Nothing is ever silently erased: undo appends *revert* events, and the full
@@ -47,7 +51,7 @@ uv run bepress-importer convert "Data/Inventory.xlsx" \
     --profile profiles/inventory-bucknell.toml -o converted --as-of 2026-07-28
 
 # 2c. Inspect one record straight from the export — e.g. an id from the
-#     issues at the top of report.json / conversion-log.txt. Prints the
+#     issues at the top of logs/report.json / logs/conversion-log.txt. Prints the
 #     record's KC Works JSON with required-but-empty fields marked "MISSING"
 #     (highlighted red in a terminal); --plain emits one line of unstyled
 #     JSON for piping. Works even for rows the conversion excludes
@@ -83,11 +87,23 @@ uv run bepress-importer upload wrangled/fac_journ.json --collection-id <id> --dr
 uv run bepress-importer upload wrangled/fac_journ.json --collection-id <id>
 ```
 
-`upload` writes `<file>.receipts.json` mapping each record's `import-recid` to
-the created KC Works record URL (or its per-field errors on failure).
+`upload` writes `receipts/<file>.receipts.json`, beside the metadata file,
+mapping each record's `import-recid` to the created KC Works record URL (or
+its per-field errors on failure). `--receipts FILE` names another place.
 A receipts file left by an earlier run is never overwritten: it is first
 renamed with the time it was written, e.g.
 `fac_journ.receipts.20261126-143210.json`, and the new run then writes its own.
+
+The root of a conversion directory holds record files only, so that every
+JSON file in it is one to upload:
+
+```
+converted/
+├── fac_journ.json        record files, and nothing else
+├── logs/                 conversion-log.json, conversion-log.txt, report.json
+├── payloads/             replay payloads saved by --debug
+└── receipts/             fac_journ.receipts.json, and earlier runs' receipts
+```
 
 `upload-client` is a drop-in alternative that sends the same file through
 MESH's [`kcworks-import-client`](https://github.com/MESH-Research/kcworks-import-client)
@@ -126,7 +142,201 @@ archive"), so `--all-or-none` then holds within each batch.
   for its records), and the exit code is non-zero unless every batch was
   imported in full.
 - With `--debug`, each batch saves its own replay payload
-  (`<file>.batch-N.payload.json`).
+  (`payloads/<file>.batch-N.payload.json`, beside the metadata file).
+
+## Importing from a manifest
+
+One command carries out an institution's whole import from a manifest file:
+it makes the collections and sub-collections that are missing on the server,
+converts each collection's workbook, and uploads every converted record file
+into its collection.
+
+```sh
+uv run bepress-importer import manifests/bucknell.toml --dry-run
+uv run bepress-importer import manifests/bucknell.toml --api-key-file ~/staging.key
+uv run bepress-importer import manifests/bucknell.toml --only bucknell-bu-press
+```
+
+### The manifest
+
+A manifest is TOML (`manifests/bucknell.toml` is a complete, commented one):
+
+```toml
+[manifest]
+name = "bucknell"
+schema_version = 1
+slug_prefix = "bucknell"              # bu-press → bucknell-bu-press
+output = "converted/bucknell"         # one directory per collection, plus logs/
+
+[server]
+url = "https://works.hcommons-staging.org"
+api_key_file = "~/kcworks-staging.key"    # or api_key_env = "NAME"
+
+[convert]                             # the options of `convert`, for every collection
+profile = "profiles/inventory-bucknell.toml"
+files_listing = "Data/recursive.txt"
+as_of = "2026-11-26"
+
+[upload]                              # the options of `upload-client`
+all_or_none = false
+batch = 100
+
+[[collection]]
+name = "BisonWorks"
+slug = "bisonworks"
+
+  [[collection.subcollection]]
+  name = "BU Press"
+  slug = "bu-press"
+  file = "Data/Bucknell Final/BU Press.xlsx"
+
+    [collection.subcollection.access]
+    visibility = "restricted"
+    files = "restricted"
+
+    [collection.subcollection.upload]     # overrides [upload] for this collection
+    batch = 20
+```
+
+- **Paths** are relative to the directory the command is run from; `~` is
+  the home directory.
+- **Server.** `url` must be given, in the manifest or as `--api-url`: a
+  manifest import never falls back to a default server. A real run against
+  `works.hcommons.org` also needs `--yes-i-want-to-run-this-on-production`.
+- **The key** is never in the manifest. It is read from `api_key_file`, or
+  from the environment variable `api_key_env` names (default
+  `KCWORKS_IMPORT_API_KEY`); `--api-key-file` and `--api-key-env` override
+  both. It needs the scopes `communities:read`, `communities:write` and
+  `records:import`, and its user must own the collections it imports into.
+  The file must hold the key and nothing else: a key with white space in it
+  (a second line, a comment) is refused before anything is contacted. The
+  key is taken out of anything the run writes or prints.
+- **Slugs.** `slug_prefix` goes in front of every slug, with a hyphen, to
+  keep one institution's slugs clear of another's. A slug that is the prefix
+  itself, or already starts with `<prefix>-`, is left as written, so an
+  existing collection can be named as it is. Slugs are lower-case letters,
+  digits, hyphens and underscores, at most 100 characters.
+- **Collections.** `[[collection]]` is a top-level collection and
+  `[[collection.subcollection]]` one below it; sub-collections can be nested
+  further (`[[collection.subcollection.subcollection]]`). `file` is the
+  workbook to convert and upload into the collection; a collection without
+  one is only created.
+- **`[convert]`**: `profile`, `as_of`, `files_listing`, `no_files`,
+  `cover_page_pdfs`, `size_limit`, `sheets`, `ror_cache`, `ror_lookup`
+  (`false` is `--no-ror-lookup`). The defaults are `convert`'s: without
+  `size_limit`, no file is left out for its size.
+- **`[upload]`**: `all_or_none`, `notify_record_owners`, `batch`,
+  `batch_bytes`, `file_cache`, `held_back`, `debug`. The defaults are
+  `upload-client`'s, except `batch`, which is 100: the server takes at most
+  10 MiB of metadata in one request, and a whole collection can exceed it.
+- A collection's own `convert` and `upload` tables override the top-level
+  ones key by key.
+- **`access`** of a collection: `visibility` and `members_visibility`
+  (`public` or `restricted`), `member_policy` and `record_submission_policy`
+  (`open` or `closed`), `review_policy` (`open`, `closed` or `members`).
+  Without the table a collection is created public, with closed membership,
+  submission and review.
+- **`files = "restricted"`** in `access` is about the collection's records,
+  not the collection: every record converted for it has its files restricted
+  and its metadata left public. KC Works does not restrict the records of a
+  restricted collection, so a collection that must not offer its files needs
+  this as well as `visibility = "restricted"`. There is no setting to
+  restrict the records themselves, because the Import API refuses a
+  restricted record (no DOI can be registered for it).
+- A mistyped key, a slug used twice, or a file that is not there stops the
+  run before anything is contacted or written, with every problem named.
+
+### What a run does
+
+1. **Collections**, parents first. One that exists is used as it is: its
+   name and access are never changed (a difference from the manifest is
+   noted in the log). One that does not is created. A sub-collection with no
+   parent is put under the manifest's parent, which is first made to allow
+   sub-collections; the run then reads the sub-collection back to confirm
+   the link. If the server does not link it at once, the log says the
+   request is waiting in the parent's Requests inbox. A sub-collection that
+   is already under a different parent is an error: it is left where it is,
+   and nothing is created, linked or uploaded below it.
+2. **Conversion** of every workbook into `<output>/<slug>/`, exactly as
+   `convert` does it. All conversions run before any upload.
+3. **Upload** of each record file the conversion wrote, into its collection,
+   exactly as `upload-client` does it (files fetched through the cache,
+   hidden files held back). A JSON file left in the directory by an earlier
+   run is named in the log and not uploaded.
+
+One failure never stops the rest. A collection that cannot be found or
+created fails, and so does everything below it; a conversion or an upload
+that fails is logged, with a traceback if it crashed, and the run goes on to
+the next. The exit status is non-zero unless every collection is there,
+every conversion ran, every row of every workbook was converted and every
+record was imported.
+
+A run that is stopped (Ctrl-C, a kill) still writes its failures list and
+summary for what it had done, marked as interrupted, with a row saying
+which file it stopped at. Receipts are written when a file's last batch is
+done, so the file being uploaded at that moment has none: check its records
+on the server before sending it again.
+
+`--only SLUG` (repeatable; the slug with its prefix) converts and uploads
+only those collections, for re-running one that failed. Every collection is
+still checked on the server.
+
+### What a run leaves behind
+
+```
+converted/bucknell/
+├── logs/
+│   ├── import-20261201-101500.log             every step, time-stamped
+│   ├── import-20261201-101500.failures.csv    everything that did not get in
+│   └── import-20261201-101500.summary.json    the same, for programs
+└── bucknell-bu-press/
+    ├── bucknell-press.json                    record files, and nothing else
+    ├── logs/        conversion-log.json, conversion-log.txt, report.json,
+    │                <file>.debug.log (with debug = true)
+    ├── payloads/    replay payloads (with debug = true)
+    └── receipts/    <file>.receipts.json
+```
+
+- **The run log** is also printed. It ends with a table: for each
+  collection, whether it existed or was created, and how many records were
+  converted, imported, failed and not sent.
+- **`failures.csv`** has a row for every record that is not on the server:
+  `collection`, `file`, `import_recid`, `title`, `state` and `reason`. The
+  state is `failed` (the server answered and did not import it; the reason
+  is the record's own errors, or the batch's answer when another record
+  brought the batch down under `all_or_none`) or `not-sent` (its batch got
+  no response, or its files could not be fetched). A row of a workbook
+  that no section of the profile takes is `not-converted`: it is in no
+  record file, and `file` names the workbook. Steps that failed as a whole
+  are rows too: `collection-failed`, `conversion-failed`, `upload-failed`,
+  and `interrupted` for the file a stopped run was on. The file is written
+  even when it has only its header.
+- A record the server's answer does not mention is listed as `failed` even
+  when its batch was accepted: nothing confirms it got in.
+- The server's answer is matched to records by `import-recid`. Records that
+  share one are named in the log and the summary (`duplicate_recids`); two
+  sent in the same request cannot be told apart, and are listed as `failed`
+  with that reason rather than counted as imported.
+- **`summary.json`** has, for each collection, how many rows were converted
+  and not converted, the sheets that matched nothing in the profile, the
+  files attached, held back and skipped for size, and where the conversion
+  report is.
+
+### Dry run
+
+`--dry-run` creates, changes and uploads nothing, and needs no key:
+
+- the manifest is checked, and every file it names must exist;
+- the collections are looked up, and the log says which exist, which would
+  be created and which would be linked. With a key they are looked up as
+  its user; without one, anonymously, so a restricted collection that
+  exists looks missing (the log says the lookup was made without a key);
+- conversion runs in full and writes its output, which is the only way to
+  see what would be sent;
+- for each record file the log says how many records, batches and files
+  would be sent and how many held back. Nothing is downloaded.
+
+Its three log files have `-dry-run` in their names.
 
 ## Clearing a test import (hard delete)
 
@@ -176,11 +386,12 @@ too, since it is the record itself that is removed. Records are sent
 
 ## The conversion log
 
-`convert` writes a client-inspectable provenance log next to its output, in
-two forms: `conversion-log.json` (precise) and `conversion-log.txt` (human
-readable). Conversion issues (missing required fields, unmapped document
-types, unrouted rows) appear **at the top** of the log — and first in
-`report.json` — so problems are visible before the mapping documentation.
+`convert` writes a client-inspectable provenance log into the `logs/`
+sub-directory of its output, in two forms: `conversion-log.json` (precise)
+and `conversion-log.txt` (human readable). Conversion issues (missing
+required fields, unmapped document types, unrouted rows) appear **at the
+top** of the log — and first in `logs/report.json` — so problems are visible
+before the mapping documentation.
 The log then records, per sheet, every mapping rule applied — which column
 went to which KC Works field, how, and why — including the columns
 deliberately **not** imported; and then, per record, every value that left
@@ -608,8 +819,10 @@ uv run ruff check
   that still goes in one request; try one on staging before a production run.
 - With files, the `--debug` replay command of `upload-client` reproduces the
   metadata only: it does not attach the files.
-- The only access restriction conversion sets is on records with no
-  download link (above). A record the client wants restricted for another
-  reason, or one under embargo, would have its files public on import.
+- The only access restriction `convert` sets is on records with no download
+  link (above). A manifest import can also restrict the files of every
+  record of a collection (`files = "restricted"`). A single record the
+  client wants restricted for another reason, or one under embargo, would
+  have its files public on import.
 - `access.files: "restricted"` is not in the Import API reference; confirm on
   staging that the server accepts it and hides the files.

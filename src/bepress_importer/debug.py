@@ -12,6 +12,8 @@ import json
 from collections.abc import Callable
 from pathlib import Path
 
+from bepress_importer.layout import payload_path
+
 
 def redact_headers(headers: dict) -> dict:
     """Return a copy with the Authorization credential replaced."""
@@ -75,11 +77,12 @@ class DebugReporter:
 
         curl sends a file verbatim, and the source file is formatted differently
         from what we transmit (so it is a different size), so the replay reads a
-        byte-identical copy written next to it as `<name>.payload.json`, or at
-        `payload_file` when one is given.
+        byte-identical copy written beside it as `payloads/<name>.payload.json`,
+        or at `payload_file` when one is given.
         """
         payload = form.get("metadata", "").encode("utf-8")
-        payload_file = Path(payload_file or Path(metadata_file).with_suffix(".payload.json"))
+        payload_file = Path(payload_file or payload_path(metadata_file))
+        payload_file.parent.mkdir(parents=True, exist_ok=True)
         payload_file.write_bytes(payload)
         self.say(f"Wrote the metadata exactly as transmitted ({len(payload)} bytes) to "
                  f"{payload_file}; {metadata_file} is formatted differently, so replaying "

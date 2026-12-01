@@ -26,7 +26,7 @@ class TestConvert:
         records = json.loads((out / "fac_journ.json").read_text())
         expected = json.loads((FIXTURES / "golden" / "fac_journ.expected.json").read_text())
         assert records == expected
-        report = json.loads((out / "report.json").read_text())
+        report = json.loads((out / "logs" / "report.json").read_text())
         assert report["as_of"] == "2026-07-28"
         assert report["issues"] == []
 
@@ -191,14 +191,14 @@ class TestIssuesSurfaceFirst:
 
     def test_report_json_puts_issues_before_everything_else(self, tmp_path):
         out = self.convert_with_issue(tmp_path)
-        raw = (out / "report.json").read_text()
+        raw = (out / "logs" / "report.json").read_text()
         assert raw.index('"issues"') < raw.index('"as_of"')
         report = json.loads(raw)
         assert report["issues"][0]["record_id"] == "900"
 
     def test_conversion_log_lists_issues_before_the_mapping_documentation(self, tmp_path):
         out = self.convert_with_issue(tmp_path)
-        text = (out / "conversion-log.txt").read_text()
+        text = (out / "logs" / "conversion-log.txt").read_text()
         assert "required field 'title' is missing" in text
         assert text.index("required field 'title' is missing") < text.index("=== Sheet")
 

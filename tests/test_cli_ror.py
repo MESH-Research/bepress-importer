@@ -98,7 +98,7 @@ class TestConvertLooksAffiliationsUp:
         monkeypatch.setattr(ror, "fetch_affiliation", forbidden)
         result, _ = convert(workspace, "--ror-cache", "ror.sqlite3", out="b")
         assert result.exit_code == 0, result.output
-        for name in ("articles.json", "conversion-log.json", "conversion-log.txt"):
+        for name in ("articles.json", "logs/conversion-log.json", "logs/conversion-log.txt"):
             assert (workspace / "a" / name).read_bytes() == (workspace / "b" / name).read_bytes()
 
     def test_the_cache_has_a_default_place(self, workspace, monkeypatch):

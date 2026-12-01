@@ -297,7 +297,7 @@ class TestUploadCommand:
             poster=poster, monkeypatch=monkeypatch,
         )
         assert result.exit_code == 0, result.output
-        payload = tmp_path / "coll.payload.json"
+        payload = tmp_path / "payloads" / "coll.payload.json"
         assert payload.read_bytes() == poster.calls[0]["data"]["metadata"].encode("utf-8")
         assert f"metadata=<{payload};" in result.stderr
 
@@ -307,7 +307,7 @@ class TestUploadCommand:
             tmp_path, env={"KCWORKS_IMPORT_API_KEY": "k"},
             poster=poster, monkeypatch=monkeypatch,
         )
-        assert not (tmp_path / "coll.payload.json").exists()
+        assert not (tmp_path / "payloads").exists()
 
     def test_non_array_metadata_errors(self, tmp_path):
         metadata = tmp_path / "bad.json"
@@ -386,4 +386,4 @@ def test_receipts_path_defaults_next_to_metadata(tmp_path, monkeypatch):
         env={"KCWORKS_IMPORT_API_KEY": "k"},
     )
     assert result.exit_code == 0, result.output
-    assert Path(tmp_path / "coll.receipts.json").exists()
+    assert Path(tmp_path / "receipts" / "coll.receipts.json").exists()

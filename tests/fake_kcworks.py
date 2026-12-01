@@ -1,0 +1,251 @@
+"""An in-memory KC Works for tests: collections, parent links and imports.
+
+Mounted on a requests session as a transport adapter, so the real request
+code runs and nothing touches the network. Tests assert on what is left on
+this "server" afterwards.
+"""
+
+import json
+from email import message_from_bytes
+from urllib.parse import urlparse
+
+import requests
+from requests.adapters import BaseAdapter
+
+KEY = "sekrit-import-key"
+HOST = "https://works.example.org"
+
+
+class FakeKCWorks(BaseAdapter):
+    def __init__(self):
+        super().__init__()
+        self.collections = {}  # slug -> {id, slug, title, access, children_allow, parent, ...}
+        self.imported = {}  # slug -> the records imported into it, in order
+        self.files = {}  # slug -> {file name: bytes}
+        self.forms = []  # the form fields of every import request, files left out
+        self.received = []  # the import-recids each import request carried
+        self.requests = []
+        self.writes = []  # (method, path) of every request that is not a GET
+        # knobs
+        self.auto_accept = True  # link a child at once, as when one user owns both
+        self.accept_without_linking = False  # say "accepted" but leave the child where it was
+        self.fail_create = set()  # slugs the server will not create
+        self.refuse_join = set()  # slugs the server will not put under a parent
+        self.silent_about = set()  # recids imported but left out of the answer
+        self.hidden = set()  # slugs the key may not see (HTTP 403)
+        self.reject = {}  # import-recid -> the errors the server reports for it
+        self.no_response_for = set()  # a request carrying one of these recids gets no reply
+        self.import_status = None  # force this status on every import request
+        self.error = None  # raise this on every request
+        self._requests_made = 0
+
+    # -- building the fixture -------------------------------------------------
+
+    def add_collection(self, slug, title=None, parent=None, access=None,
+                       children_allow=False):
+        self.collections[slug] = {
+            "id": f"uuid-{slug}", "slug": slug, "title": title or slug.title(),
+            "access": dict(access or {
+                "visibility": "public", "member_policy": "closed",
+                "record_submission_policy": "closed", "review_policy": "closed",
+                "members_visibility": "public",
+            }),
+            "children_allow": children_allow, "parent": parent, "revision": 1,
+        }
+        return self
+
+    def session(self, cls=requests.Session):
+        made = cls()
+        made.mount("https://", self)
+        made.mount("http://", self)
+        return made
+
+    def recids(self, slug):
+        """The import-recids of the records in one collection."""
+        return [
+            identifier["identifier"]
+            for record in self.imported.get(slug, [])
+            for identifier in record["metadata"]["identifiers"]
+            if identifier["scheme"] == "import-recid"
+        ]
+
+    # -- the HTTP surface -----------------------------------------------------
+
+    def send(self, request, **kwargs):
+        self.requests.append(request)
+        path = urlparse(request.url).path
+        if request.method != "GET":
+            self.writes.append((request.method, path))
+        if self.error is not None:
+            raise self.error
+        parts = path.strip("/").split("/")
+        status, payload = 404, {"status": 404, "message": "Not found."}
+        if parts[:2] == ["api", "communities"]:
+            if request.method == "POST" and len(parts) == 2:
+                status, payload = self._create(request)
+            elif request.method == "GET" and len(parts) == 3:
+                status, payload = self._get(parts[2])
+            elif request.method == "PUT" and len(parts) == 3:
+                status, payload = self._update(request, parts[2])
+            elif request.method == "POST" and parts[3:] == ["actions", "join-request"]:
+                status, payload = self._join(request, parts[2])
+        elif request.method == "POST" and parts[:2] == ["api", "import"] and len(parts) == 3:
+            status, payload = self._import(request, parts[2])
+        return self._respond(request, status, payload)
+
+    def close(self):
+        pass
+
+    def _respond(self, request, status, payload):
+        response = requests.Response()
+        response.status_code = status
+        response.headers["Content-Type"] = "application/json"
+        response._content = json.dumps(payload).encode("utf-8")
+        response.request = request
+        response.url = request.url
+        return response
+
+    def _authorised(self, request):
+        return request.headers.get("Authorization") == f"Bearer {KEY}"
+
+    def _find(self, slug_or_id):
+        for collection in self.collections.values():
+            if slug_or_id in (collection["slug"], collection["id"]):
+                return collection
+        return None
+
+    def _json(self, collection):
+        body = {
+            "id": collection["id"],
+            "slug": collection["slug"],
+            "revision_id": collection["revision"],
+            "metadata": {"title": collection["title"]},
+            "access": dict(collection["access"]),
+            "children": {"allow": collection["children_allow"]},
+        }
+        if collection["parent"]:
+            parent = self.collections[collection["parent"]]
+            body["parent"] = {
+                "id": parent["id"], "slug": parent["slug"],
+                "metadata": {"title": parent["title"]},
+            }
+        return body
+
+    def _get(self, slug_or_id):
+        collection = self._find(slug_or_id)
+        if collection is None:
+            return 404, {"status": 404, "message": "The persistent identifier does not exist."}
+        if collection["slug"] in self.hidden:
+            return 403, {"status": 403, "message": "Permission denied."}
+        return 200, self._json(collection)
+
+    def _create(self, request):
+        if not self._authorised(request):
+            return 403, {"status": 403, "message": "Permission denied."}
+        body = json.loads(request.body)
+        slug = body.get("slug")
+        if slug in self.fail_create:
+            return 500, {"status": 500, "message": "Internal server error."}
+        if not slug or not body.get("metadata", {}).get("title") or "access" not in body:
+            return 400, {"status": 400, "message": "A validation error occurred."}
+        if slug in self.collections:
+            return 400, {"status": 400, "message": "A community with this identifier "
+                                                   "already exists."}
+        self.add_collection(slug, title=body["metadata"]["title"], access=body["access"])
+        return 201, self._json(self.collections[slug])
+
+    def _update(self, request, slug_or_id):
+        if not self._authorised(request):
+            return 403, {"status": 403, "message": "Permission denied."}
+        collection = self._find(slug_or_id)
+        if collection is None:
+            return 404, {"status": 404, "message": "The persistent identifier does not exist."}
+        if request.headers.get("If-Match") not in (None, str(collection["revision"])):
+            return 412, {"status": 412, "message": "Precondition failed."}
+        body = json.loads(request.body)
+        if not all(name in body for name in ("slug", "metadata", "access")):
+            return 400, {"status": 400, "message": "A validation error occurred."}
+        collection["title"] = body["metadata"]["title"]
+        collection["access"] = dict(body["access"])
+        if "children" in body:
+            collection["children_allow"] = bool(body["children"].get("allow"))
+        collection["revision"] += 1
+        return 200, self._json(collection)
+
+    def _join(self, request, parent_id):
+        if not self._authorised(request):
+            return 403, {"status": 403, "message": "Permission denied."}
+        parent = next(
+            (c for c in self.collections.values() if c["id"] == parent_id), None
+        )  # the route takes the id only: a slug is not found
+        if parent is None:
+            return 404, {"status": 404, "message": "Not found."}
+        if not parent["children_allow"]:
+            return 400, {"status": 400,
+                         "message": "Parent community does not accept subcommunities."}
+        child = self._find(json.loads(request.body).get("community_id"))
+        if child is None:
+            return 400, {"status": 400, "message": "A validation error occurred."}
+        if child["slug"] in self.refuse_join:
+            return 403, {"status": 403, "message": "Permission denied."}
+        if self.auto_accept and not self.accept_without_linking:
+            child["parent"] = parent["slug"]
+        return 201, {
+            "id": f"request-{child['slug']}", "type": "subcommunity",
+            "status": "accepted" if self.auto_accept else "submitted",
+        }
+
+    def _import(self, request, slug):
+        body = request.body if isinstance(request.body, bytes | str) else request.body.read()
+        body = body if isinstance(body, bytes) else body.encode("utf-8")
+        header = f"Content-Type: {request.headers['Content-Type']}\r\n\r\n".encode()
+        records, files, form = [], {}, {}
+        for part in message_from_bytes(header + body).get_payload():
+            name = part.get_param("name", header="content-disposition")
+            if name == "metadata":
+                records = json.loads(part.get_payload(decode=True))
+            elif name == "files":
+                filename = part.get_param("filename", header="content-disposition")
+                files[filename] = part.get_payload(decode=True)
+            else:
+                form[name] = part.get_payload(decode=True).decode("utf-8")
+        self.forms.append(form)
+        recids = [
+            next((i["identifier"] for i in record.get("metadata", {}).get("identifiers", [])
+                  if i.get("scheme") == "import-recid"), "")
+            for record in records
+        ]
+        self.received.append(recids)
+        if self.no_response_for & set(recids):
+            raise requests.ConnectionError("connection reset by peer")
+        if not self._authorised(request):
+            return 403, {"status": 403, "message": "Permission denied."}
+        if self.import_status is not None:
+            return self.import_status, {"status": self.import_status, "message": "Refused."}
+        if self._find(slug) is None:
+            return 404, {"status": 404, "message": f"Community {slug} not found."}
+        bad = [recid for recid in recids if recid in self.reject]
+        none_go_in = bool(bad) and form.get("all_or_none") == "true"
+        data, errors = [], []
+        for index, (recid, record) in enumerate(zip(recids, records, strict=True)):
+            if recid in self.reject or none_go_in:
+                errors.append({
+                    "item_index": index, "record_id": None, "source_id": recid,
+                    "record_url": None, "errors": self.reject.get(recid, []),
+                })
+                continue
+            self.imported.setdefault(slug, []).append(record)
+            for key in (record.get("files") or {}).get("entries") or {}:
+                self.files.setdefault(slug, {})[key] = files.get(key)
+            if recid in self.silent_about:
+                continue
+            data.append({
+                "item_index": index, "record_id": f"kc-{recid}", "source_id": recid,
+                "record_url": f"{HOST}/records/kc-{recid}", "errors": [],
+            })
+        status = 201 if not errors else 400 if not data else 207
+        return status, {
+            "status": "success" if status == 201 else "error",
+            "message": "Imported." if status == 201 else "Some records could not be imported.",
+            "data": data, "errors": errors,
+        }

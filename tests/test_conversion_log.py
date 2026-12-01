@@ -75,7 +75,7 @@ class TestConversionLogFiles:
 
     def test_json_log_documents_mappings_and_changes(self, tmp_path):
         out = self.run_convert(tmp_path)
-        log = json.loads((out / "conversion-log.json").read_text())
+        log = json.loads((out / "logs" / "conversion-log.json").read_text())
         assert log["profile"] == "golden"
         assert log["as_of"] == AS_OF
         sheet = log["sheets"][0]
@@ -88,7 +88,7 @@ class TestConversionLogFiles:
 
     def test_text_log_is_written_and_covers_mappings_and_changes(self, tmp_path):
         out = self.run_convert(tmp_path)
-        text = (out / "conversion-log.txt").read_text()
+        text = (out / "logs" / "conversion-log.txt").read_text()
         # every mapped source column is explained
         for source in ("title", "publication_date", "abstract", "doi", "keywords"):
             assert source in text
@@ -112,9 +112,9 @@ class TestConversionLogFiles:
              "-o", str(out), "--as-of", AS_OF],
         )
         assert result.exit_code == 0, result.output
-        log = json.loads((out / "conversion-log.json").read_text())
+        log = json.loads((out / "logs" / "conversion-log.json").read_text())
         assert "mystery_column" in log["sheets"][0]["unmapped_columns"]
-        assert "mystery_column" in (out / "conversion-log.txt").read_text()
+        assert "mystery_column" in (out / "logs" / "conversion-log.txt").read_text()
 
     def test_row_filter_appears_in_text_log(self, tmp_path):
         csv = tmp_path / "inv.csv"
@@ -134,7 +134,7 @@ class TestConversionLogFiles:
                   "-o", str(out), "--as-of", AS_OF],
         )
         assert result.exit_code == 0, result.output
-        text = (out / "conversion-log.txt").read_text()
+        text = (out / "logs" / "conversion-log.txt").read_text()
         assert "state" in text
         assert "published" in text
         assert "1" in text  # excluded count
@@ -144,7 +144,7 @@ class TestConversionLogFiles:
         out1 = self.run_convert(tmp_path / "a")
         out2 = self.run_convert(tmp_path / "b")
         for name in ("conversion-log.json", "conversion-log.txt"):
-            assert (out1 / name).read_bytes() == (out2 / name).read_bytes()
+            assert (out1 / "logs" / name).read_bytes() == (out2 / "logs" / name).read_bytes()
 
 
 class TestIssuesInTheLog:

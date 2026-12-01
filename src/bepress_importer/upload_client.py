@@ -17,6 +17,7 @@ import requests
 from kcworks_import_client import ImportClient, ImportRequestError
 from requests_toolbelt import MultipartEncoder
 
+from bepress_importer.layout import payload_path
 from bepress_importer.s3 import S3Unavailable
 from bepress_importer.upload import DEFAULT_API_URL, UploadResult, build_receipts
 from bepress_importer.upload_files import (
@@ -91,6 +92,8 @@ class BatchReport:
     message: str
     # False when the batch was held back before any request was made.
     sent: bool = True
+    # The server's answer for this batch's records alone, by import-recid.
+    receipts: dict | None = None
 
     @property
     def success(self) -> bool:
@@ -188,9 +191,7 @@ def upload_batches_via_client(
                       f"up to record {sent} of {len(records)}")
         payload_file = None
         if metadata_file:
-            payload_file = str(
-                Path(metadata_file).with_suffix(f".batch-{number:0{width}d}.payload.json")
-            )
+            payload_file = str(payload_path(metadata_file, batch=number, width=width))
         try:
             try:
                 files = batch_files(batch, cache) if cache else None
@@ -227,7 +228,8 @@ def upload_batches_via_client(
             if held_back:
                 held_back.note_receipts(result.receipts)
             report = BatchReport(
-                number, len(batches), first, sent, result.status_code, result.message
+                number, len(batches), first, sent, result.status_code, result.message,
+                receipts=dict(result.receipts),
             )
         if held_back:
             held_back.write_index()
