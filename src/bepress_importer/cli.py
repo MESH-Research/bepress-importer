@@ -699,3 +699,111 @@ def hard_delete_command(collection_slug, confirmed, production_confirmed, cascad
         raise click.ClickException(str(exc)) from exc
     if not result.success:
         raise SystemExit(1)
+
+
+@cli.command("import")
+@click.argument("manifest_file", type=click.Path(exists=True, dir_okay=False))
+@click.option("--dry-run", is_flag=True,
+              help="Create, change and upload nothing: look the collections up, run "
+                   "the conversions, and say what would be sent. Needs no key.")
+@click.option("--api-url", default=None,
+              help="The KC Works instance (overrides [server] url in the manifest).")
+@click.option("--api-key-env", default=None,
+              help="Environment variable holding the bearer token (overrides the "
+                   "manifest; default: KCWORKS_IMPORT_API_KEY).")
+@click.option("--api-key-file", type=click.Path(dir_okay=False), default=None,
+              help="Read the bearer token from this file (overrides the manifest).")
+@click.option("--only", "only", multiple=True, metavar="SLUG",
+              help="Convert and upload only this collection (repeatable; the slug as "
+                   "it is on the server). Every collection is still checked.")
+@click.option("--yes-i-want-to-run-this-on-production", "production_confirmed",
+              is_flag=True,
+              help="Required for a real run when the instance is works.hcommons.org.")
+def import_command(manifest_file, dry_run, api_url, api_key_env, api_key_file, only,
+                   production_confirmed) -> None:
+    """Run a whole import from a manifest.
+
+    Makes the collections and sub-collections that are missing on the
+    server, converts each collection's workbook, and uploads every converted
+    record file into its collection. Writes a run log, a list of everything
+    that did not get in, and a summary under the manifest's output
+    directory, and exits non-zero if anything failed.
+    """
+    import os
+    from dataclasses import replace
+
+    from bepress_importer.hard_delete import is_production
+    from bepress_importer.manifest import (
+        ManifestError,
+        expand,
+        load_manifest,
+        missing_paths,
+    )
+    from bepress_importer.pipeline import run_manifest
+    from bepress_importer.upload import API_KEY_ENV
+
+    try:
+        manifest = load_manifest(manifest_file)
+    except ManifestError as exc:
+        raise click.ClickException(
+            f"{manifest_file} cannot be used:\n"
+            + "\n".join(f"  - {problem}" for problem in exc.problems)
+            + "\nNothing was contacted or written."
+        ) from exc
+
+    # Where the key comes from: the command line before the manifest, a file
+    # before an environment variable.
+    if api_key_file or api_key_env:
+        manifest = replace(manifest, api_key_file=None, api_key_env=None)
+    key_file = api_key_file or (
+        str(expand(manifest.api_key_file)) if manifest.api_key_file else None
+    )
+    key_env = api_key_env or manifest.api_key_env or API_KEY_ENV
+
+    problems = missing_paths(manifest)
+    if api_key_file and not Path(api_key_file).is_file():
+        problems.append(f"the API key file is not a file: {api_key_file}")
+    api_url = api_url or manifest.api_url
+    if not api_url:
+        problems.append(
+            "no server is named: set url in the manifest's [server] table or pass "
+            "--api-url (a manifest import never falls back to a default server)"
+        )
+    known = [spec.slug for spec in manifest.collections]
+    for slug in only:
+        if slug not in known:
+            problems.append(
+                f"--only {slug}: not a collection of the manifest "
+                f"(they are {', '.join(known)})"
+            )
+    if problems:
+        raise click.ClickException(
+            f"{manifest_file} cannot be run:\n"
+            + "\n".join(f"  - {problem}" for problem in problems)
+            + "\nNothing was contacted or written."
+        )
+    if is_production(api_url) and not dry_run and not production_confirmed:
+        raise click.ClickException(
+            f"{api_url} is the PRODUCTION instance. To import into it, also pass "
+            "--yes-i-want-to-run-this-on-production; --dry-run needs no confirmation. "
+            "Nothing was contacted or written."
+        )
+
+    if dry_run:
+        # A dry run uses a key if one is at hand, and goes without otherwise.
+        if key_file:
+            api_key = Path(key_file).read_text(encoding="utf-8").strip() or None
+        else:
+            api_key = os.environ.get(key_env, "").strip() or None
+    else:
+        api_key = _read_api_key(key_env, key_file, None)
+        if not api_key:
+            raise click.ClickException(
+                f"the API key file {key_file} is empty. Nothing was contacted or written."
+            )
+
+    report = run_manifest(
+        manifest, api_url=api_url, api_key=api_key, dry_run=dry_run, only=tuple(only),
+    )
+    if not report.success:
+        raise SystemExit(1)
