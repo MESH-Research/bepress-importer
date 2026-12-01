@@ -26,6 +26,7 @@ from bepress_importer.kc_collections import (
 from bepress_importer.layout import logs_dir
 from bepress_importer.manifest import CollectionSpec, Manifest, expand
 from bepress_importer.serialize import write_json
+from bepress_importer.upload_files import csv_cell
 from bepress_importer.upload_run import IMPORTED, FileUpload, upload_file
 
 COLLECTION_FAILED = "collection-failed"
@@ -384,7 +385,11 @@ def _write_reports(report: RunReport, manifest: Manifest, api_url: str,
     with open(report.failures_path, "w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=FAILURE_COLUMNS, lineterminator="\n")
         writer.writeheader()
-        writer.writerows(rows)
+        # Titles come from the client's export and reasons from the server: a
+        # value a spreadsheet would run as a formula is written as text.
+        writer.writerows(
+            {column: csv_cell(value) for column, value in row.items()} for row in rows
+        )
     summary = _summary(report, manifest, api_url)
     write_json(report.summary_path, summary, sort_keys=False)
 

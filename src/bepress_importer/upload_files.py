@@ -43,9 +43,10 @@ def _inside(root: Path, *parts: str) -> Path:
 _FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
 
 
-def _cell(value: str) -> str:
-    """A value for the index: one a spreadsheet would run as a formula is
-    written with an apostrophe in front, which spreadsheets show as text."""
+def csv_cell(value: str) -> str:
+    """A value for a CSV file people open in a spreadsheet: one it would run
+    as a formula is written with an apostrophe in front, which spreadsheets
+    show as text."""
     return f"'{value}" if value.startswith(_FORMULA_START) else value
 
 
@@ -208,7 +209,7 @@ class HeldBackStore:
             writer = csv.DictWriter(handle, fieldnames=INDEX_COLUMNS)
             writer.writeheader()
             writer.writerows(
-                {column: _cell(value) for column, value in rows[key].items()}
+                {column: csv_cell(value) for column, value in rows[key].items()}
                 for key in sorted(rows)
             )
         return path

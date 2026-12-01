@@ -288,6 +288,23 @@ class TestFailures:
         assert journal_rows[0]["file"] == "fac_journ.json"
         assert "Required field missing." in journal_rows[0]["reason"]
 
+    def test_a_title_a_spreadsheet_would_run_is_written_as_text(self, server, tmp_path):
+        formula = '=HYPERLINK("https://evil.example","Click")'
+        exported = tmp_path / "journal.csv"
+        exported.write_text(
+            (FIXTURES / "journal.csv").read_text(encoding="utf-8")
+            .replace("Giving It Away", '"' + formula.replace('"', '""') + '"'),
+            encoding="utf-8",
+        )
+        server.reject = {"2404130": ["+cmd|' /C calc'!A0"]}
+        journal = replace(JOURNAL, file=str(exported), upload=UploadSettings(all_or_none=False))
+        report = run(tmp_path, TOP, journal)
+        (row,) = failure_rows(report)
+        assert row["title"] == "'" + formula
+        assert row["reason"].startswith("'+")
+        for value in row.values():
+            assert not value.startswith(("=", "+", "-", "@"))
+
     def test_the_summary_counts_the_failure(self, server, tmp_path):
         server.reject = {"2404130": TITLE_MISSING}
         upload = UploadSettings(all_or_none=False)
