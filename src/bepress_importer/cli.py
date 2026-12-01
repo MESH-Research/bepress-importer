@@ -9,6 +9,8 @@ import click
 
 from bepress_importer import ror as ror_api
 from bepress_importer.convert import convert_workbook
+from bepress_importer.layout import logs_dir
+from bepress_importer.layout import receipts_path as default_receipts_path
 from bepress_importer.profiles import ProfileError, detect_profile, load_profile
 from bepress_importer.readers import Workbook, read_workbook
 from bepress_importer.serialize import backup_existing, write_json
@@ -216,7 +218,8 @@ def convert(
     """Convert an export to per-collection KC Works JSON.
 
     Writes one JSON file per matched sheet (each targets one KC Works
-    collection) plus a report.json of conversion issues.
+    collection). The conversion log and report.json, the list of conversion
+    issues, go into the output directory's logs/ sub-directory.
 
     When the profile turns on ROR lookups, creators' affiliations are matched
     against the ROR API (a result is used only when it has every word of the
@@ -273,8 +276,10 @@ def convert(
     for slug, records in result.collections.items():
         write_json(out / f"{slug}.json", records)
         click.echo(f"{slug}: {len(records)} records → {out / f'{slug}.json'}")
+    logs = logs_dir(out)
+    logs.mkdir(parents=True, exist_ok=True)
     write_json(
-        out / "report.json",
+        logs / "report.json",
         {
             "issues": [vars(issue) for issue in result.issues],
             "as_of": as_of,
@@ -294,8 +299,8 @@ def convert(
         skipped_files=result.skipped_files,
         size_limit=file_options.size_limit if file_options else None,
     )
-    write_json(out / "conversion-log.json", payload)
-    (out / "conversion-log.txt").write_text(render_text(payload), encoding="utf-8")
+    write_json(logs / "conversion-log.json", payload)
+    (logs / "conversion-log.txt").write_text(render_text(payload), encoding="utf-8")
 
     if resolver is not None and resolver.failures:
         click.echo(
@@ -307,10 +312,10 @@ def convert(
         click.echo(f"unmatched sheets: {', '.join(result.unmatched_sheets)}")
     if file_options is not None:
         _echo_files(result, file_options.size_limit)
-    click.echo(f"{len(result.issues)} conversion issue(s) → {out / 'report.json'}")
+    click.echo(f"{len(result.issues)} conversion issue(s) → {logs / 'report.json'}")
     click.echo(
         f"conversion log ({len(result.value_changes)} value changes) → "
-        f"{out / 'conversion-log.txt'} (+ .json)"
+        f"{logs / 'conversion-log.txt'} (+ .json)"
     )
 
 
@@ -584,8 +589,8 @@ _UPLOAD_OPTIONS = [
     click.option("--api-key-file", type=click.Path(exists=True, dir_okay=False), default=None,
                  help="Read the bearer token from this file instead."),
     click.option("--receipts", "receipts_path", type=click.Path(dir_okay=False), default=None,
-                 help="Where to write per-record receipts "
-                      "(default: <metadata>.receipts.json)."),
+                 help="Where to write per-record receipts (default: "
+                      "receipts/<metadata>.receipts.json beside the metadata file)."),
     click.option("--dry-run", is_flag=True,
                  help="Validate and describe the request; POST nothing."),
     click.option("--debug", "debug_mode", is_flag=True,
@@ -711,9 +716,8 @@ def _finish_upload(result, metadata_file: str, receipts_path, reporter,
     """
     headline = result.message if batched else f"HTTP {result.status_code}: {result.message}"
     failure = result.message if batched else f"HTTP {result.status_code}"
-    receipts_path = Path(
-        receipts_path or Path(metadata_file).with_suffix(".receipts.json")
-    )
+    receipts_path = Path(receipts_path or default_receipts_path(metadata_file))
+    receipts_path.parent.mkdir(parents=True, exist_ok=True)
     backup = backup_existing(receipts_path)
     write_json(receipts_path, result.receipts)
     if reporter:

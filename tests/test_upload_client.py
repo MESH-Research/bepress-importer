@@ -321,14 +321,14 @@ class TestUploadClientCommand:
             tmp_path, monkeypatch, "--debug", env={"KCWORKS_IMPORT_API_KEY": "k"}
         )
         assert result.exit_code == 0, result.output
-        payload = tmp_path / "coll.payload.json"
+        payload = tmp_path / "payloads" / "coll.payload.json"
         sent = form_fields(self.transport.requests[0])["metadata"]
         assert payload.read_bytes() == sent.encode("utf-8")
         assert f"metadata=<{payload};" in result.stderr
 
     def test_no_replay_payload_without_debug(self, tmp_path, monkeypatch):
         self.run(tmp_path, monkeypatch, env={"KCWORKS_IMPORT_API_KEY": "k"})
-        assert not (tmp_path / "coll.payload.json").exists()
+        assert not (tmp_path / "payloads").exists()
 
     def test_debug_dry_run_posts_nothing(self, tmp_path, monkeypatch):
         result = self.run(
@@ -717,7 +717,7 @@ class TestUploadClientBatchOption:
     def test_debug_saves_a_replay_payload_per_batch(self, tmp_path, monkeypatch):
         result = self.run(tmp_path, monkeypatch, "--batch", 2, "--debug")
         assert result.exit_code == 0, result.output
-        payloads = sorted(tmp_path.glob("*.payload.json"))
+        payloads = sorted((tmp_path / "payloads").glob("*.payload.json"))
         sent = [form_fields(request)["metadata"] for request in self.transport.requests]
         assert len(payloads) == 3
         assert sorted(path.read_bytes() for path in payloads) == sorted(
@@ -729,4 +729,4 @@ class TestUploadClientBatchOption:
 
     def test_no_replay_payloads_without_debug(self, tmp_path, monkeypatch):
         self.run(tmp_path, monkeypatch, "--batch", 2)
-        assert list(tmp_path.glob("*.payload.json")) == []
+        assert list(tmp_path.rglob("*.payload.json")) == []

@@ -105,7 +105,8 @@ class TestFilesFromAListing:
     def test_two_runs_write_the_same_bytes(self, workspace):
         convert(out="a")
         convert(out="b")
-        for name in ("articles.json", "conversion-log.txt", "conversion-log.json", "report.json"):
+        for name in ("articles.json", "logs/conversion-log.txt", "logs/conversion-log.json",
+                     "logs/report.json"):
             assert (workspace / "a" / name).read_bytes() == (workspace / "b" / name).read_bytes()
 
     def test_a_listing_that_is_not_a_listing_is_refused(self, workspace):
@@ -137,9 +138,9 @@ class TestSizeLimit:
 
     def test_the_conversion_log_opens_with_them(self, workspace):
         convert("--size-limit", "1MB")
-        text = (workspace / "out" / "conversion-log.txt").read_text()
+        text = (workspace / "out" / "logs" / "conversion-log.txt").read_text()
         assert text.index("Film.mov") < text.index("=== Sheet")
-        payload = json.loads((workspace / "out" / "conversion-log.json").read_text())
+        payload = json.loads((workspace / "out" / "logs" / "conversion-log.json").read_text())
         assert payload["size_limit"] == 1_000_000
         assert [item["key"] for item in payload["skipped_files"]] == ["Film.mov"]
 

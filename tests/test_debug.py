@@ -107,7 +107,7 @@ class TestDebugReporter:
             {"metadata": sent, "all_or_none": "true"},
             metadata_file=str(source),
         )
-        payload = tmp_path / "coll.payload.json"
+        payload = tmp_path / "payloads" / "coll.payload.json"
         assert payload.read_bytes() == sent.encode("utf-8")
         assert source.read_text() != sent  # the source file itself is left alone
 
@@ -121,6 +121,6 @@ class TestDebugReporter:
             metadata_file=str(source),
         )
         curl = next(line for line in lines if line.startswith("curl"))
-        assert f"metadata=<{tmp_path / 'coll.payload.json'};" in curl
+        assert f"metadata=<{tmp_path / 'payloads' / 'coll.payload.json'};" in curl
         assert f"metadata=<{source};" not in curl
         assert "-F 'all_or_none=true'" in curl

@@ -147,14 +147,15 @@ class TestReceiptsAreBackedUp:
 def test_default_receipts_file_is_backed_up_too(tmp_path, monkeypatch):
     metadata = tmp_path / "coll.json"
     metadata.write_text(json.dumps(RECORDS))
-    (tmp_path / "coll.receipts.json").write_text("from an earlier run")
+    receipts = tmp_path / "receipts"
+    receipts.mkdir()
+    (receipts / "coll.receipts.json").write_text("from an earlier run")
     monkeypatch.setattr(upload_module, "_http_post", CapturingPoster())
     result = CliRunner().invoke(
         cli, ["upload", str(metadata), "--collection-id", "c"],
         env={"KCWORKS_IMPORT_API_KEY": "k"},
     )
     assert result.exit_code == 0, result.output
-    assert json.loads((tmp_path / "coll.receipts.json").read_text())["10"]["record_id"]
-    others = [path for path in tmp_path.iterdir()
-              if path.name not in {"coll.json", "coll.receipts.json"}]
+    assert json.loads((receipts / "coll.receipts.json").read_text())["10"]["record_id"]
+    others = [path for path in receipts.iterdir() if path.name != "coll.receipts.json"]
     assert [path.read_text() for path in others] == ["from an earlier run"]
