@@ -462,13 +462,33 @@ def _resolve_upload_target(api_url, collection_id: str, records: list[dict],
     return api_url, target
 
 
+def _checked_api_key(api_key: str, source: str) -> str:
+    """The key, refused (without showing it) when it cannot be one.
+
+    A bearer token is one run of printable characters. White space or a
+    control character inside it means more than the key was read (a second
+    line in the file, a pasted comment), and an HTTP library that refuses
+    such a header quotes it in its error.
+    """
+    if any(ch.isspace() or not ch.isprintable() for ch in api_key):
+        raise click.ClickException(
+            f"The API key read from {source} has white space or control characters "
+            "in it, which no key has. It must hold the key and nothing else. "
+            "Nothing was contacted or written."
+        )
+    return api_key
+
+
 def _read_api_key(api_key_env, api_key_file, reporter, default_env=None) -> str:
     import os
 
     from bepress_importer.upload import API_KEY_ENV
 
     if api_key_file:
-        api_key = Path(api_key_file).read_text(encoding="utf-8").strip()
+        api_key = _checked_api_key(
+            Path(api_key_file).read_text(encoding="utf-8").strip(),
+            f"the file {api_key_file}",
+        )
         if reporter:
             reporter.say(f"Bearer token read from file {api_key_file} "
                          f"({len(api_key)} chars; value never shown)")
@@ -480,6 +500,7 @@ def _read_api_key(api_key_env, api_key_file, reporter, default_env=None) -> str:
             f"No API key: set the {env_name} environment variable "
             "or pass --api-key-file"
         )
+    _checked_api_key(api_key, f"the environment variable {env_name}")
     if reporter:
         reporter.say(f"Bearer token read from ${env_name} "
                      f"({len(api_key)} chars; value never shown)")
@@ -751,14 +772,20 @@ def import_command(manifest_file, dry_run, api_url, api_key_env, api_key_file, o
     from bepress_importer.pipeline import run_manifest
     from bepress_importer.upload import API_KEY_ENV
 
+    # Every problem is found before any is reported: the manifest's own, the
+    # files it names, the server and --only.
+    problems: list[str] = []
     try:
         manifest = load_manifest(manifest_file)
     except ManifestError as exc:
-        raise click.ClickException(
-            f"{manifest_file} cannot be used:\n"
-            + "\n".join(f"  - {problem}" for problem in exc.problems)
-            + "\nNothing was contacted or written."
-        ) from exc
+        problems += exc.problems
+        manifest = exc.partial
+        if manifest is None:  # it could not be read at all
+            raise click.ClickException(
+                f"{manifest_file} cannot be used:\n"
+                + "\n".join(f"  - {problem}" for problem in problems)
+                + "\nNothing was contacted or written."
+            ) from exc
 
     # Where the key comes from: the command line before the manifest, a file
     # before an environment variable.
@@ -769,7 +796,7 @@ def import_command(manifest_file, dry_run, api_url, api_key_env, api_key_file, o
     )
     key_env = api_key_env or manifest.api_key_env or API_KEY_ENV
 
-    problems = missing_paths(manifest)
+    problems += missing_paths(manifest)
     if api_key_file and not Path(api_key_file).is_file():
         problems.append(f"the API key file is not a file: {api_key_file}")
     api_url = api_url or manifest.api_url
@@ -778,7 +805,7 @@ def import_command(manifest_file, dry_run, api_url, api_key_env, api_key_file, o
             "no server is named: set url in the manifest's [server] table or pass "
             "--api-url (a manifest import never falls back to a default server)"
         )
-    known = [spec.slug for spec in manifest.collections]
+    known = [spec.slug for spec in manifest.collections if spec.slug]
     for slug in only:
         if slug not in known:
             problems.append(
@@ -802,8 +829,12 @@ def import_command(manifest_file, dry_run, api_url, api_key_env, api_key_file, o
         # A dry run uses a key if one is at hand, and goes without otherwise.
         if key_file:
             api_key = Path(key_file).read_text(encoding="utf-8").strip() or None
+            source = f"the file {key_file}"
         else:
             api_key = os.environ.get(key_env, "").strip() or None
+            source = f"the environment variable {key_env}"
+        if api_key:
+            _checked_api_key(api_key, source)
     else:
         api_key = _read_api_key(key_env, key_file, None)
         if not api_key:

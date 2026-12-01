@@ -32,6 +32,8 @@ from bepress_importer.upload_run import IMPORTED, FileUpload, upload_file
 COLLECTION_FAILED = "collection-failed"
 CONVERSION_FAILED = "conversion-failed"
 UPLOAD_FAILED = "upload-failed"
+NOT_CONVERTED = "not-converted"
+INTERRUPTED = "interrupted"
 FAILURE_COLUMNS = ("collection", "file", "import_recid", "title", "state", "reason")
 
 
@@ -69,25 +71,50 @@ class RunReport:
     log_path: Path
     failures_path: Path
     summary_path: Path
+    # The run was stopped before it finished.
+    interrupted: bool = False
+    # The collection and file being worked on, for saying where a run stopped.
+    at: tuple[str, str] = ("", "")
 
     @property
     def success(self) -> bool:
         """Every collection is there, every conversion ran, every record got in."""
-        return not self.failures and all(
-            upload.success for report in self.collections for upload in report.uploads
+        return (
+            not self.interrupted
+            and not self.failures
+            and all(upload.success for entry in self.collections for upload in entry.uploads)
+            and not any(entry.conversion.dropped for entry in self.collections
+                        if entry.conversion)
         )
 
 
 class _RunLog:
     """The run log: every line goes to the log file, time-stamped, and to the screen."""
 
-    def __init__(self, path: Path, echo: Callable[[str], None]) -> None:
+    def __init__(self, path: Path, echo: Callable[[str], None],
+                 secret: str | None = None) -> None:
         self.path = path
         self._echo = echo
+        self._secret = secret
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("", encoding="utf-8")
 
+    def scrub(self, value):
+        """`value` with the API key taken out, wherever it is in it."""
+        return _scrub(value, self._secret)
+
+    def problem(self, exc: BaseException) -> str:
+        """An exception as one line for the failures list."""
+        if isinstance(exc, click.ClickException):
+            return self.scrub(exc.format_message())
+        return self.scrub(f"{type(exc).__name__}: {exc}")
+
+    def traceback(self) -> None:
+        """The traceback of the exception being handled, into the log."""
+        self(traceback.format_exc())
+
     def __call__(self, text: str = "") -> None:
+        text = self.scrub(str(text))
         stamp = time.strftime("%H:%M:%S")
         with open(self.path, "a", encoding="utf-8") as handle:
             handle.writelines(
@@ -104,11 +131,23 @@ class _RunLog:
         self(f"=== {text} ===")
 
 
-def _problem(exc: Exception) -> str:
-    """An exception as one line for the failures list."""
-    if isinstance(exc, click.ClickException):
-        return exc.format_message()
-    return f"{type(exc).__name__}: {exc}"
+def _scrub(value, secret: str | None):
+    """`value` (text, or lists and dicts of it) with `secret` taken out."""
+    if not secret:
+        return value
+    if isinstance(value, str):
+        return value.replace(secret, "[the API key]")
+    if isinstance(value, list):
+        return [_scrub(item, secret) for item in value]
+    if isinstance(value, dict):
+        return {key: _scrub(item, secret) for key, item in value.items()}
+    return value
+
+
+def _unusable_key(api_key: str) -> bool:
+    """Whether the key has characters no bearer token has (white space, control
+    characters): a sign that more than the key was read."""
+    return any(ch.isspace() or not ch.isprintable() for ch in api_key)
 
 
 def run_manifest(
@@ -129,6 +168,11 @@ def run_manifest(
     """
     if not dry_run and not api_key:
         raise ValueError("an API key is needed for anything but a dry run")
+    if api_key and _unusable_key(api_key):
+        raise ValueError(
+            "the API key has white space or control characters in it, which no key "
+            "has: was more than the key read?"
+        )
     known = {spec.slug for spec in manifest.collections}
     unknown = [slug for slug in only if slug not in known]
     if unknown:
@@ -140,7 +184,7 @@ def run_manifest(
     output = expand(manifest.output)
     name = f"import-{stamp or time.strftime('%Y%m%d-%H%M%S')}{'-dry-run' if dry_run else ''}"
     logs = logs_dir(output)
-    log = _RunLog(logs / f"{name}.log", echo)
+    log = _RunLog(logs / f"{name}.log", echo, secret=api_key)
     report = RunReport(
         collections=[CollectionReport(spec=spec) for spec in manifest.collections],
         failures=[],
@@ -157,9 +201,29 @@ def run_manifest(
     if only:
         log(f"Only these collections are converted and uploaded: {', '.join(only)}")
 
-    _collections_stage(report, api_url, api_key, dry_run, log)
-    _conversion_stage(report, output, only, log)
-    _upload_stage(report, api_url, api_key, dry_run, log)
+    try:
+        _collections_stage(report, api_url, api_key, dry_run, log)
+        _conversion_stage(report, output, only, log)
+        _upload_stage(report, api_url, api_key, dry_run, log)
+    except BaseException as exc:
+        # Stopped (Ctrl-C, a kill, or a crash outside a stage): what was done
+        # so far is still reported, and then the stop is passed on.
+        report.interrupted = True
+        collection, file = report.at
+        where = f" while working on {file or collection}" if file or collection else ""
+        report.failures.append(StepFailure(
+            collection, file, INTERRUPTED,
+            f"the run was stopped here ({log.problem(exc)}); nothing after this "
+            "point was done",
+        ))
+        try:
+            log(f"STOPPED{where}: {log.problem(exc)}")
+            if not isinstance(exc, KeyboardInterrupt | SystemExit):
+                log.traceback()
+            _write_reports(report, manifest, api_url, log)
+        except Exception:  # noqa: BLE001, S110 - the stop itself is what must surface
+            pass
+        raise
     _write_reports(report, manifest, api_url, log)
     return report
 
@@ -173,14 +237,16 @@ def _collections_stage(report: RunReport, api_url: str, api_key: str | None,
             dry_run=dry_run, log=log.indented,
         )
     except Exception as exc:  # noqa: BLE001 - the run must end with its reports
-        log(f"CRASH while seeing to the collections: {_problem(exc)}")
-        log(traceback.format_exc())
+        log(f"CRASH while seeing to the collections: {log.problem(exc)}")
+        log.traceback()
         outcomes = [
             CollectionOutcome(entry.spec.slug, entry.spec.name, FAILED,
-                              message=f"the collections stage crashed: {_problem(exc)}")
+                              message=f"the collections stage crashed: {log.problem(exc)}")
             for entry in report.collections
         ]
     for entry, outcome in zip(report.collections, outcomes, strict=True):
+        outcome.message = log.scrub(outcome.message)
+        outcome.notes = log.scrub(outcome.notes)
         entry.outcome = outcome
         if not outcome.ok:
             report.failures.append(
@@ -203,6 +269,7 @@ def _conversion_stage(report: RunReport, output: Path, only: tuple[str, ...],
             log(f"SKIPPED {spec.slug}: its collection is not there to upload into")
             continue
         entry.output_dir = output / spec.slug
+        report.at = (spec.slug, Path(spec.file).name)
         log(f"Converting {spec.file} → {entry.output_dir} (collection {spec.slug})")
         settings = spec.convert
         try:
@@ -224,10 +291,10 @@ def _conversion_stage(report: RunReport, output: Path, only: tuple[str, ...],
                 echo=log.indented,
             )
         except Exception as exc:  # noqa: BLE001 - one failure must not stop the rest
-            reason = _problem(exc)
+            reason = log.problem(exc)
             log(f"FAILED  conversion for {spec.slug}: {reason}")
             if not isinstance(exc, click.ClickException):
-                log(traceback.format_exc())
+                log.traceback()
             report.failures.append(
                 StepFailure(spec.slug, Path(spec.file).name, CONVERSION_FAILED, reason)
             )
@@ -238,6 +305,13 @@ def _conversion_stage(report: RunReport, output: Path, only: tuple[str, ...],
             f"{run.attached} file(s) attached, {run.held_back} held back, "
             f"{run.skipped_files} skipped for size; {run.restricted} record(s) with "
             "restricted files")
+        for row in run.dropped:
+            log(f"    NOT CONVERTED [{row.record_id or '?'}] sheet {row.sheet!r} — "
+                f"{row.message}")
+        if run.unmatched_sheets:
+            log(f"NOTE    {spec.slug}: sheet(s) of {Path(spec.file).name} that match "
+                f"nothing in the profile, and so were not converted: "
+                f"{', '.join(run.unmatched_sheets)}")
 
 
 def _upload_stage(report: RunReport, api_url: str, api_key: str | None, dry_run: bool,
@@ -257,19 +331,23 @@ def _upload_stage(report: RunReport, api_url: str, api_key: str | None, dry_run:
             if not run.counts.get(path.name):
                 log(f"SKIPPED {path}: it has no records")
                 continue
+            report.at = (spec.slug, path.name)
             log(f"Uploading {path} → collection {spec.slug}")
             try:
                 entry.uploads.append(_upload_one(path, spec, api_url, api_key, dry_run, log))
             except Exception as exc:  # noqa: BLE001 - one failure must not stop the rest
-                reason = _problem(exc)
+                reason = log.problem(exc)
                 log(f"FAILED  upload of {path} into {spec.slug}: {reason}")
                 if not isinstance(exc, click.ClickException):
-                    log(traceback.format_exc())
+                    log.traceback()
                 report.failures.append(
                     StepFailure(spec.slug, path.name, UPLOAD_FAILED, reason)
                 )
                 continue
             upload = entry.uploads[-1]
+            if upload.duplicate_recids:
+                log(f"NOTE    {path.name}: import-recids carried by more than one "
+                    f"record: {', '.join(upload.duplicate_recids)}")
             if dry_run:
                 continue
             log(f"Uploaded {path.name} into {spec.slug}: {upload.imported} imported, "
@@ -320,13 +398,28 @@ def _failure_rows(report: RunReport) -> list[dict[str, str]]:
         for failure in report.failures
     ]
     for entry in report.collections:
-        for upload in entry.uploads:
+        if entry.conversion:
             rows += [
+                {"collection": entry.spec.slug, "file": Path(entry.spec.file).name,
+                 "import_recid": row.record_id, "title": "", "state": NOT_CONVERTED,
+                 "reason": f"sheet {row.sheet!r}: {row.message}"}
+                for row in entry.conversion.dropped
+            ]
+        for upload in entry.uploads:
+            missed = [
                 {"collection": entry.spec.slug, "file": upload.metadata_file.name,
                  "import_recid": outcome.import_recid, "title": outcome.title,
                  "state": outcome.state, "reason": outcome.reason}
                 for outcome in upload.outcomes if outcome.state != IMPORTED
             ]
+            if not missed and not upload.success and not upload.dry_run:
+                # Unsuccessful with no record to show for it: still a row.
+                missed = [
+                    {"collection": entry.spec.slug, "file": upload.metadata_file.name,
+                     "import_recid": "", "title": "", "state": UPLOAD_FAILED,
+                     "reason": upload.message or "the upload was not a success"}
+                ]
+            rows += missed
     return rows
 
 
@@ -344,6 +437,7 @@ def _summary(report: RunReport, manifest: Manifest, api_url: str) -> dict:
                 "batches": upload.batches,
                 "files_to_send": upload.files,
                 "held_back": upload.held_back,
+                "duplicate_recids": list(upload.duplicate_recids),
                 "receipts": str(upload.receipts_path) if upload.receipts_path else None,
                 "message": upload.message,
             }
@@ -362,7 +456,13 @@ def _summary(report: RunReport, manifest: Manifest, api_url: str) -> dict:
             "skipped": entry.skipped,
             "output": str(entry.output_dir) if entry.output_dir else None,
             "converted": run.records if run else 0,
+            "not_converted": len(run.dropped) if run else 0,
+            "unmatched_sheets": list(run.unmatched_sheets) if run else [],
             "issues": run.issues if run else 0,
+            "conversion_report": str(run.report_path) if run and run.report_path else None,
+            "files_attached": run.attached if run else 0,
+            "files_held_back": run.held_back if run else 0,
+            "files_skipped_for_size": run.skipped_files if run else 0,
             "imported": sum(f["imported"] for f in files),
             "failed": sum(f["failed"] for f in files),
             "not_sent": sum(f["not_sent"] for f in files),
@@ -374,6 +474,7 @@ def _summary(report: RunReport, manifest: Manifest, api_url: str) -> dict:
         "server": api_url,
         "dry_run": report.dry_run,
         "success": report.success,
+        "interrupted": report.interrupted,
         "failures": len(_failure_rows(report)),
         "collections": collections,
     }
@@ -381,7 +482,7 @@ def _summary(report: RunReport, manifest: Manifest, api_url: str) -> dict:
 
 def _write_reports(report: RunReport, manifest: Manifest, api_url: str,
                    log: _RunLog) -> None:
-    rows = _failure_rows(report)
+    rows = log.scrub(_failure_rows(report))
     with open(report.failures_path, "w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=FAILURE_COLUMNS, lineterminator="\n")
         writer.writeheader()
@@ -390,14 +491,15 @@ def _write_reports(report: RunReport, manifest: Manifest, api_url: str,
         writer.writerows(
             {column: csv_cell(value) for column, value in row.items()} for row in rows
         )
-    summary = _summary(report, manifest, api_url)
+    summary = log.scrub(_summary(report, manifest, api_url))
     write_json(report.summary_path, summary, sort_keys=False)
 
     log.heading("Summary")
-    header = ("collection", "state", "link", "converted", "imported", "failed", "not sent")
+    header = ("collection", "state", "link", "converted", "not converted", "imported",
+              "failed", "not sent")
     table = [header] + [
-        (c["slug"], c["state"], c["link"] or "-", str(c["converted"]), str(c["imported"]),
-         str(c["failed"]), str(c["not_sent"]))
+        (c["slug"], c["state"], c["link"] or "-", str(c["converted"]),
+         str(c["not_converted"]), str(c["imported"]), str(c["failed"]), str(c["not_sent"]))
         for c in summary["collections"]
     ]
     widths = [max(len(row[column]) for row in table) for column in range(len(header))]
@@ -410,8 +512,12 @@ def _write_reports(report: RunReport, manifest: Manifest, api_url: str,
     for note, slugs in noted.items():
         log(f"NOTE    {', '.join(slugs)}: {note}")
     log("")
+    if report.interrupted:
+        log("THE RUN WAS STOPPED BEFORE IT FINISHED: what it did until then is above.")
     if rows:
         log(f"{len(rows)} failure(s): every one is listed in {report.failures_path}")
+    elif not report.success:
+        log("The run was not a success: see the log above.")
     elif report.dry_run:
         log("Dry run finished with nothing in the way of a real run.")
     else:

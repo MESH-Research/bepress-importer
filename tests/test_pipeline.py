@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from bepress_importer import kc_collections, s3, upload_client
+from bepress_importer import kc_collections, pipeline, s3, upload_client
 from bepress_importer.manifest import (
     CollectionAccess,
     CollectionSpec,
@@ -22,6 +22,7 @@ from bepress_importer.manifest import (
 )
 from bepress_importer.pipeline import run_manifest
 from bepress_importer.upload_client import MultipartSession
+from bepress_importer.upload_run import FileUpload, RecordOutcome
 from fake_kcworks import HOST, KEY, FakeKCWorks
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -425,6 +426,174 @@ class TestFailures:
         assert titles(server, "inst-journal") == ["Giving It Away", "Second Paper"]
         assert by_slug(summary(report))["inst-journal"]["link"] == "requested"
         assert by_slug(summary(report))["inst-journal"]["notes"]
+
+
+def choosy_mini(tmp_path):
+    """The mini collection with a profile that takes only one of its two rows."""
+    text = (FIXTURES / "mini_profile.toml").read_text(encoding="utf-8").replace(
+        'collection = "mini_collection"',
+        'collection = "mini_collection"\nselect = { column = "note", values = ["padded"] }',
+        1,
+    )
+    path = tmp_path / "choosy.toml"
+    path.write_text(text, encoding="utf-8")
+    return replace(MINI, convert=replace(MINI.convert, profile=str(path)))
+
+
+class TestRowsThatAreNotConverted:
+    def test_a_row_no_section_takes_is_in_the_failures_list(self, server, tmp_path):
+        report = run(tmp_path, TOP, choosy_mini(tmp_path))
+        assert titles(server, "inst-mini") == ["First Item"]
+        (row,) = failure_rows(report)
+        assert (row["collection"], row["file"], row["import_recid"], row["state"]) == (
+            "inst-mini", "mini.csv", "2404131", "not-converted",
+        )
+        assert row["reason"]
+
+    def test_the_run_is_not_a_success(self, server, tmp_path):
+        report = run(tmp_path, TOP, choosy_mini(tmp_path))
+        assert not report.success
+        assert summary(report)["success"] is False
+
+    def test_the_summary_counts_it(self, server, tmp_path):
+        report = run(tmp_path, TOP, JOURNAL, choosy_mini(tmp_path))
+        collections = by_slug(summary(report))
+        assert collections["inst-mini"]["not_converted"] == 1
+        assert collections["inst-journal"]["not_converted"] == 0
+
+    def test_a_dry_run_lists_it_as_well(self, server, tmp_path):
+        report = run(tmp_path, TOP, choosy_mini(tmp_path), dry_run=True)
+        assert [row["state"] for row in failure_rows(report)] == ["not-converted"]
+        assert not report.success
+
+
+class TestTheSummaryOfAConversion:
+    def test_it_says_what_conversion_left_out_and_where_its_report_is(self, server, tmp_path):
+        entry = by_slug(summary(run(tmp_path)))["inst-journal"]
+        assert entry["unmatched_sheets"] == []
+        assert entry["files_attached"] == 0
+        assert entry["files_held_back"] == 0
+        assert entry["files_skipped_for_size"] == 0
+        assert entry["conversion_report"] == str(
+            tmp_path / "out" / "inst-journal" / "logs" / "report.json"
+        )
+
+
+class TestAnEndThatAgreesWithItself:
+    def test_an_unsuccessful_upload_with_no_record_to_blame_has_a_row(
+        self, server, tmp_path, monkeypatch
+    ):
+        def odd(path, collection_id, **kwargs):
+            return FileUpload(
+                metadata_file=Path(path), collection_id=collection_id, records=1,
+                outcomes=[RecordOutcome("1", "Fine", "imported")], success=False,
+                message="HTTP 207: something was not right",
+            )
+
+        monkeypatch.setattr(pipeline, "upload_file", odd)
+        report = run(tmp_path, TOP, JOURNAL)
+        assert not report.success
+        (row,) = failure_rows(report)
+        assert (row["collection"], row["file"], row["state"]) == (
+            "inst-journal", "fac_journ.json", "upload-failed",
+        )
+        assert "something was not right" in row["reason"]
+        assert summary(report)["failures"] == 1
+
+    def test_shared_record_ids_are_in_the_summary(self, server, tmp_path, monkeypatch):
+        real = pipeline.upload_file
+
+        def with_duplicates(path, collection_id, **kwargs):
+            result = real(path, collection_id, **kwargs)
+            result.duplicate_recids = ["2404130"]
+            return result
+
+        monkeypatch.setattr(pipeline, "upload_file", with_duplicates)
+        entry = by_slug(summary(run(tmp_path, TOP, JOURNAL)))["inst-journal"]
+        assert entry["files"][0]["duplicate_recids"] == ["2404130"]
+
+
+class TestAStoppedRun:
+    def stop_at_mini(self, monkeypatch):
+        real = pipeline.upload_file
+
+        def stopped(path, collection_id, **kwargs):
+            if Path(path).name == "mini_collection.json":
+                raise KeyboardInterrupt
+            return real(path, collection_id, **kwargs)
+
+        monkeypatch.setattr(pipeline, "upload_file", stopped)
+
+    def reports(self, tmp_path):
+        logs = tmp_path / "out" / "logs"
+        with open(logs / "import-20261201-101500.failures.csv", newline="") as handle:
+            rows = list(csv.DictReader(handle))
+        return rows, json.loads((logs / "import-20261201-101500.summary.json").read_text())
+
+    def test_it_still_leaves_its_failures_list_and_summary(
+        self, server, tmp_path, monkeypatch
+    ):
+        self.stop_at_mini(monkeypatch)
+        with pytest.raises(KeyboardInterrupt):
+            run(tmp_path)
+        _, told = self.reports(tmp_path)
+        assert told["success"] is False
+        assert told["interrupted"] is True
+        assert by_slug(told)["inst-journal"]["imported"] == 2
+        assert by_slug(told)["inst-mini"]["imported"] == 0
+
+    def test_the_failures_list_says_where_it_stopped(self, server, tmp_path, monkeypatch):
+        self.stop_at_mini(monkeypatch)
+        with pytest.raises(KeyboardInterrupt):
+            run(tmp_path)
+        rows, _ = self.reports(tmp_path)
+        assert [(r["collection"], r["file"], r["state"]) for r in rows] == [
+            ("inst-mini", "mini_collection.json", "interrupted"),
+        ]
+
+    def test_a_run_that_finishes_is_not_marked_interrupted(self, server, tmp_path):
+        assert summary(run(tmp_path))["interrupted"] is False
+
+
+class TestTheKeyStaysOut:
+    def everything_written(self, tmp_path):
+        return "\n".join(
+            path.read_text(encoding="utf-8", errors="replace")
+            for path in (tmp_path / "out").rglob("*") if path.is_file()
+        )
+
+    def test_an_error_that_quotes_the_key_does_not_put_it_in_a_file_or_on_screen(
+        self, server, tmp_path, monkeypatch
+    ):
+        def leaky(path, collection_id, **kwargs):
+            raise RuntimeError(f"Invalid header value b'Bearer {KEY}'")
+
+        monkeypatch.setattr(pipeline, "upload_file", leaky)
+        shown = []
+        report = run_manifest(
+            a_manifest(tmp_path), api_url=HOST, api_key=KEY, echo=shown.append,
+            stamp="20261201-101500",
+        )
+        assert not report.success
+        assert [row["state"] for row in failure_rows(report)] == [
+            "upload-failed", "upload-failed",
+        ]
+        assert KEY not in self.everything_written(tmp_path)
+        assert KEY not in "\n".join(shown)
+
+    def test_a_key_with_a_line_break_in_it_is_refused_before_anything_happens(
+        self, server, tmp_path
+    ):
+        with pytest.raises(ValueError, match="API key") as refused:
+            run(tmp_path, key=f"{KEY}\nsecond-line")
+        assert KEY not in str(refused.value)
+        assert server.requests == []
+        assert not (tmp_path / "out").exists()
+
+    def test_a_dry_run_refuses_such_a_key_too(self, server, tmp_path):
+        with pytest.raises(ValueError, match="API key"):
+            run(tmp_path, key=f"{KEY} trailing words", dry_run=True)
+        assert server.requests == []
 
 
 class TestStaleFiles:

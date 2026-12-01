@@ -24,8 +24,11 @@ _SLUG = re.compile(r"[a-z0-9_-]+")
 class ManifestError(Exception):
     """The manifest cannot be used; `problems` says why, one line each."""
 
-    def __init__(self, problems: list[str]) -> None:
+    def __init__(self, problems: list[str], partial: Manifest | None = None) -> None:
         self.problems = list(problems)
+        # As much of the manifest as could be read, for checks that can still
+        # be made (the files it names); never to be run.
+        self.partial = partial
         super().__init__("\n".join(self.problems))
 
 
@@ -352,12 +355,14 @@ def load_manifest(path: str | Path) -> Manifest:
             problems.append(f"the slug {spec.slug!r} is used by more than one collection")
         seen.add(spec.slug)
 
-    if problems:
-        raise ManifestError(problems)
-    return Manifest(
-        name=name, output=output, api_url=api_url, api_key_file=api_key_file,
-        api_key_env=api_key_env, collections=tuple(collections),
+    manifest = Manifest(
+        name=name or "", output=output or "", api_url=api_url,
+        api_key_file=api_key_file, api_key_env=api_key_env,
+        collections=tuple(collections),
     )
+    if problems:
+        raise ManifestError(problems, partial=manifest)
+    return manifest
 
 
 def expand(path: str) -> Path:

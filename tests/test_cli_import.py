@@ -229,6 +229,31 @@ class TestTheKey:
         assert server.requests == []
         assert not (tmp_path / "out").exists()
 
+    def test_a_key_file_with_more_than_the_key_in_it_is_refused(self, server, tmp_path):
+        (tmp_path / "two-lines.txt").write_text(f"{KEY}\nstaging, made in November\n")
+        result = invoke(write_manifest(tmp_path), "--api-key-file", tmp_path / "two-lines.txt")
+        assert result.exit_code != 0
+        assert "two-lines.txt" in result.output
+        assert KEY not in result.output
+        assert server.requests == []
+        assert not (tmp_path / "out").exists()
+
+    def test_a_dry_run_refuses_such_a_key_file_too(self, server, tmp_path):
+        (tmp_path / "two-lines.txt").write_text(f"{KEY}\nstaging\n")
+        result = invoke(write_manifest(tmp_path), "--dry-run",
+                        "--api-key-file", tmp_path / "two-lines.txt")
+        assert result.exit_code != 0
+        assert KEY not in result.output
+        assert server.requests == []
+
+    def test_a_key_in_the_environment_with_a_space_in_it_is_refused(self, server, tmp_path):
+        result = invoke(write_manifest(tmp_path),
+                        env={"KCWORKS_IMPORT_API_KEY": f"{KEY} oops"})
+        assert result.exit_code != 0
+        assert "KCWORKS_IMPORT_API_KEY" in result.output
+        assert KEY not in result.output
+        assert server.requests == []
+
     def test_the_key_is_never_printed(self, server, tmp_path):
         server.reject = {"2404131": TITLE_MISSING}
         result = invoke(write_manifest(tmp_path, upload="debug = true"))
@@ -278,8 +303,19 @@ class TestABadManifest:
         result = invoke(manifest)
         assert result.exit_code != 0
         assert "batchsize" in result.output
+        assert "absent.csv" in result.output
         assert server.requests == []
         assert not (tmp_path / "out").exists()
+
+    def test_a_mistyped_key_and_no_server_are_both_named(self, server, tmp_path):
+        manifest = write_manifest(
+            tmp_path, upload="batchsize = 3", **{f'url = "{HOST}"': ""},
+        )
+        result = invoke(manifest)
+        assert result.exit_code != 0
+        assert "batchsize" in result.output
+        assert "[server]" in result.output
+        assert server.requests == []
 
     def test_a_missing_workbook_and_a_missing_profile_are_both_named(self, server, tmp_path):
         manifest = write_manifest(tmp_path, **{

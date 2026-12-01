@@ -208,6 +208,9 @@ slug = "bisonworks"
   `KCWORKS_IMPORT_API_KEY`); `--api-key-file` and `--api-key-env` override
   both. It needs the scopes `communities:read`, `communities:write` and
   `records:import`, and its user must own the collections it imports into.
+  The file must hold the key and nothing else: a key with white space in it
+  (a second line, a comment) is refused before anything is contacted. The
+  key is taken out of anything the run writes or prints.
 - **Slugs.** `slug_prefix` goes in front of every slug, with a hyphen, to
   keep one institution's slugs clear of another's. A slug that is the prefix
   itself, or already starts with `<prefix>-`, is left as written, so an
@@ -252,7 +255,8 @@ slug = "bisonworks"
    sub-collections; the run then reads the sub-collection back to confirm
    the link. If the server does not link it at once, the log says the
    request is waiting in the parent's Requests inbox. A sub-collection that
-   is already under a different parent is an error, and nothing is changed.
+   is already under a different parent is an error: it is left where it is,
+   and nothing is created, linked or uploaded below it.
 2. **Conversion** of every workbook into `<output>/<slug>/`, exactly as
    `convert` does it. All conversions run before any upload.
 3. **Upload** of each record file the conversion wrote, into its collection,
@@ -264,7 +268,14 @@ One failure never stops the rest. A collection that cannot be found or
 created fails, and so does everything below it; a conversion or an upload
 that fails is logged, with a traceback if it crashed, and the run goes on to
 the next. The exit status is non-zero unless every collection is there,
-every conversion ran and every record was imported.
+every conversion ran, every row of every workbook was converted and every
+record was imported.
+
+A run that is stopped (Ctrl-C, a kill) still writes its failures list and
+summary for what it had done, marked as interrupted, with a row saying
+which file it stopped at. Receipts are written when a file's last batch is
+done, so the file being uploaded at that moment has none: check its records
+on the server before sending it again.
 
 `--only SLUG` (repeatable; the slug with its prefix) converts and uploads
 only those collections, for re-running one that failed. Every collection is
@@ -294,11 +305,22 @@ converted/bucknell/
   state is `failed` (the server answered and did not import it; the reason
   is the record's own errors, or the batch's answer when another record
   brought the batch down under `all_or_none`) or `not-sent` (its batch got
-  no response, or its files could not be fetched). Steps that failed as a
-  whole are rows too: `collection-failed`, `conversion-failed`,
-  `upload-failed`. The file is written even when it has only its header.
+  no response, or its files could not be fetched). A row of a workbook
+  that no section of the profile takes is `not-converted`: it is in no
+  record file, and `file` names the workbook. Steps that failed as a whole
+  are rows too: `collection-failed`, `conversion-failed`, `upload-failed`,
+  and `interrupted` for the file a stopped run was on. The file is written
+  even when it has only its header.
 - A record the server's answer does not mention is listed as `failed` even
   when its batch was accepted: nothing confirms it got in.
+- The server's answer is matched to records by `import-recid`. Records that
+  share one are named in the log and the summary (`duplicate_recids`); two
+  sent in the same request cannot be told apart, and are listed as `failed`
+  with that reason rather than counted as imported.
+- **`summary.json`** has, for each collection, how many rows were converted
+  and not converted, the sheets that matched nothing in the profile, the
+  files attached, held back and skipped for size, and where the conversion
+  report is.
 
 ### Dry run
 
