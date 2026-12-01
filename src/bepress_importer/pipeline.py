@@ -403,9 +403,12 @@ def _write_reports(report: RunReport, manifest: Manifest, api_url: str,
     widths = [max(len(row[column]) for row in table) for column in range(len(header))]
     for row in table:
         log("  ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=True)).rstrip())
+    noted: dict[str, list[str]] = {}
     for collection in summary["collections"]:
         for note in collection["notes"]:
-            log(f"NOTE    {collection['slug']}: {note}")
+            noted.setdefault(note, []).append(collection["slug"])
+    for note, slugs in noted.items():
+        log(f"NOTE    {', '.join(slugs)}: {note}")
     log("")
     if rows:
         log(f"{len(rows)} failure(s): every one is listed in {report.failures_path}")

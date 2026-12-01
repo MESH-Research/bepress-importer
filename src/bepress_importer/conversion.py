@@ -120,7 +120,8 @@ def _file_options(profile, listing_path: str | None, *, no_files: bool,
     )
 
 
-def _echo_files(result, size_limit: int | None, echo: Callable[[str], None]) -> None:
+def _echo_files(result, size_limit: int | None, echo: Callable[[str], None],
+                restricted_by_request: int = 0) -> None:
     """Say how many files were attached, and call out any left out for size."""
     from bepress_importer.record_files import format_size
 
@@ -136,10 +137,10 @@ def _echo_files(result, size_limit: int | None, echo: Callable[[str], None]) -> 
         f"files: {attached} attached to {with_files} record(s), {held_back} held back "
         "(hidden files, saved on disk at upload)"
     )
-    if restricted:
+    if restricted - restricted_by_request > 0:
         echo(
-            f"files restricted on {restricted} record(s) with no download link on "
-            "the source site"
+            f"files restricted on {restricted - restricted_by_request} record(s) with "
+            "no download link on the source site"
         )
     skipped = result.skipped_files
     if not skipped:
@@ -163,11 +164,13 @@ def _record_id(record: dict) -> str:
     return ""
 
 
-def _restrict_files(result: ConversionResult) -> None:
+def _restrict_files(result: ConversionResult) -> int:
     """Restrict the files of every record, and say so in the conversion log.
 
     The record itself stays as public as it was: only its files are closed.
+    Returns how many records were not restricted already.
     """
+    changed = 0
     for collection, records in result.collections.items():
         for record in records:
             access = record.get("access") or {}
@@ -178,6 +181,7 @@ def _restrict_files(result: ConversionResult) -> None:
                 **{name: value for name, value in access.items()
                    if name not in ("record", "files")},
             }
+            changed += 1
             result.value_changes.append(
                 ValueChange(
                     collection=collection,
@@ -190,6 +194,7 @@ def _restrict_files(result: ConversionResult) -> None:
                     reason=_RESTRICTED_BY_REQUEST,
                 )
             )
+    return changed
 
 
 def run_conversion(
@@ -256,8 +261,7 @@ def run_conversion(
             )
         raise click.ClickException(message)
 
-    if restrict_files:
-        _restrict_files(result)
+    by_request = _restrict_files(result) if restrict_files else 0
 
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -302,7 +306,12 @@ def run_conversion(
     if result.unmatched_sheets:
         echo(f"unmatched sheets: {', '.join(result.unmatched_sheets)}")
     if file_options is not None:
-        _echo_files(result, file_options.size_limit, echo)
+        _echo_files(result, file_options.size_limit, echo, restricted_by_request=by_request)
+    if restrict_files:
+        echo(
+            f"files restricted on {by_request} more record(s), as asked: every record "
+            "of this conversion has its files restricted"
+        )
     echo(f"{len(result.issues)} conversion issue(s) → {logs / 'report.json'}")
     echo(
         f"conversion log ({len(result.value_changes)} value changes) → "
