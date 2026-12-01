@@ -11,6 +11,7 @@ from bepress_importer.conversion import load_profile_or_fail as _load_profile_or
 from bepress_importer.conversion import run_conversion
 from bepress_importer.readers import Workbook, read_workbook
 from bepress_importer.upload_run import (
+    IMPORTED,
     echo_skipped_at_conversion,
     finish_upload,
     load_records,
@@ -623,6 +624,14 @@ def upload_client_command(metadata_file, collection_id, api_url, api_key_env, ap
     if result.no_response:
         raise click.ClickException(result.message)
     if not result.success:
+        missed = [o for o in result.outcomes if o.state != IMPORTED]
+        if missed:
+            click.echo(f"NOT IMPORTED: {len(missed)} of {result.records} record(s)")
+        for outcome in missed[:50]:
+            click.echo(f"  {outcome.state.upper()} [{outcome.import_recid or '?'}] "
+                       f"{outcome.title} — {outcome.reason}")
+        if len(missed) > 50:
+            click.echo(f"  … and {len(missed) - 50} more; each is in the receipts file")
         raise SystemExit(1)
 
 

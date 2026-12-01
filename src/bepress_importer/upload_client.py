@@ -92,6 +92,8 @@ class BatchReport:
     message: str
     # False when the batch was held back before any request was made.
     sent: bool = True
+    # The server's answer for this batch's records alone, by import-recid.
+    receipts: dict | None = None
 
     @property
     def success(self) -> bool:
@@ -226,7 +228,8 @@ def upload_batches_via_client(
             if held_back:
                 held_back.note_receipts(result.receipts)
             report = BatchReport(
-                number, len(batches), first, sent, result.status_code, result.message
+                number, len(batches), first, sent, result.status_code, result.message,
+                receipts=dict(result.receipts),
             )
         if held_back:
             held_back.write_index()

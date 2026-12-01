@@ -7,6 +7,7 @@ get in, and why", worked out from each batch's fate and the receipts.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -58,6 +59,8 @@ class FileUpload:
     # No response came back for an upload sent as one request.
     no_response: bool = False
     batched: bool = False
+    # Import-recids that more than one record of the file carries.
+    duplicate_recids: list[str] = field(default_factory=list)
 
     def _count(self, state: str) -> int:
         return sum(1 for outcome in self.outcomes if outcome.state == state)
@@ -99,13 +102,22 @@ def _errors_text(errors: list) -> str:
 
 def record_outcomes(records: list[dict], reports: list[BatchReport],
                     receipts: dict[str, dict]) -> list[RecordOutcome]:
-    """One outcome per record, in file order, from the batches and the receipts."""
+    """One outcome per record, in file order, from the batches and the receipts.
+
+    A record is judged by its own batch's answer where the batch carries one
+    (`receipts`, merged over the whole run, is used otherwise). The answer
+    is matched to records by import-recid, so records that share one within
+    a batch cannot be told apart and are never called imported.
+    """
     outcomes: list[RecordOutcome] = []
     for report in reports:
-        for record in records[report.first - 1:report.last]:
+        batch = records[report.first - 1:report.last]
+        answers = report.receipts if report.receipts is not None else receipts
+        shared = Counter(_recid(record) for record in batch)
+        for record in batch:
             recid = _recid(record)
             title = str(record.get("metadata", {}).get("title", ""))
-            receipt = receipts.get(recid) if recid else None
+            receipt = answers.get(recid) if recid else None
             errors = (receipt or {}).get("errors") or []
             url = (receipt or {}).get("record_url") or ""
             accepted = report.status_code == 201
@@ -114,6 +126,13 @@ def record_outcomes(records: list[dict], reports: list[BatchReport],
                 outcome = RecordOutcome(recid, title, NOT_SENT, reason=report.outcome)
             elif errors:
                 outcome = RecordOutcome(recid, title, FAILED, reason=_errors_text(errors))
+            elif (accepted or partly) and recid and shared[recid] > 1:
+                outcome = RecordOutcome(
+                    recid, title, FAILED,
+                    reason=f"{shared[recid]} records sent together share the import-recid "
+                           f"{recid!r}, so the server's answer cannot be matched to this "
+                           "one; look for it on the server",
+                )
             elif (accepted or partly) and receipt and receipt.get("record_id"):
                 outcome = RecordOutcome(recid, title, IMPORTED, record_url=url)
             elif accepted and not recid:
@@ -252,6 +271,16 @@ def upload_file(
         file_bytes=sum(record_bytes(record) for record in records),
     )
     echo_skipped_at_conversion(records, echo)
+    counted = Counter(_recid(record) for record in records)
+    outcome.duplicate_recids = sorted(r for r, n in counted.items() if r and n > 1)
+    if outcome.duplicate_recids:
+        echo(
+            f"WARNING: {len(outcome.duplicate_recids)} import-recid(s) are carried by "
+            f"more than one record of {metadata_file.name}: "
+            f"{', '.join(outcome.duplicate_recids[:20])}"
+            f"{' …' if len(outcome.duplicate_recids) > 20 else ''}. The server matches "
+            "records by this id, so one may replace another."
+        )
 
     if dry_run:
         outcome.batches = 1
@@ -322,7 +351,8 @@ def upload_file(
             )
             return outcome
         reports.append(
-            BatchReport(1, 1, 1, len(records), result.status_code, result.message)
+            BatchReport(1, 1, 1, len(records), result.status_code, result.message,
+                        receipts=dict(result.receipts))
         )
 
     outcome.batches = len(reports)

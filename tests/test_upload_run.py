@@ -141,6 +141,33 @@ class TestRecordOutcomes:
         )
         assert "the DOI is already registered" in outcomes[0].reason
 
+    def test_a_record_is_judged_by_its_own_batchs_answer(self):
+        records = [a_record("1"), a_record("X", "first"), a_record("X", "second"),
+                   a_record("4")]
+        reports = [
+            BatchReport(1, 2, 1, 2, 207, "Some failed.",
+                        receipts={"1": receipt("1"), "X": receipt("X", TITLE_MISSING)}),
+            BatchReport(2, 2, 3, 4, 201, "Imported.",
+                        receipts={"X": receipt("X"), "4": receipt("4")}),
+        ]
+        merged = {"1": receipt("1"), "X": receipt("X"), "4": receipt("4")}
+        outcomes = record_outcomes(records, reports, merged)
+        assert [(o.title, o.state) for o in outcomes] == [
+            ("Record 1", "imported"), ("first", "failed"), ("second", "imported"),
+            ("Record 4", "imported"),
+        ]
+
+    def test_records_sharing_a_recid_in_one_batch_are_not_called_imported(self):
+        records = [a_record("7", "a"), a_record("7", "b"), a_record("8")]
+        outcomes = record_outcomes(
+            records, [BatchReport(1, 1, 1, 3, 201, "Imported.")],
+            {"7": receipt("7"), "8": receipt("8")},
+        )
+        assert [(o.title, o.state) for o in outcomes] == [
+            ("a", "failed"), ("b", "failed"), ("Record 8", "imported"),
+        ]
+        assert "7" in outcomes[0].reason
+
     def test_an_empty_file_has_no_outcomes(self):
         assert record_outcomes([], [BatchReport(1, 1, 1, 0, 201, "Imported.")], {}) == []
 
@@ -300,6 +327,61 @@ WITH_FILES = [
     }),
     a_record("3"),
 ]
+
+
+class TestRecordsSharingAnId:
+    def test_one_rejected_and_one_accepted_are_told_apart(self, monkeypatch, tmp_path):
+        class RejectsOnce(FakeKCWorks):
+            def _import(self, request, slug):
+                answer = super()._import(request, slug)
+                self.reject = {}
+                return answer
+
+        fake = RejectsOnce().add_collection("coll")
+        fake.reject = {"X": TITLE_MISSING}
+        monkeypatch.setattr(
+            upload_client, "make_session", lambda: fake.session(MultipartSession)
+        )
+        monkeypatch.chdir(tmp_path)
+        records = [a_record("1"), a_record("X", "first"), a_record("X", "second"),
+                   a_record("4")]
+        result = upload(write(tmp_path, records), batch_size=2, all_or_none=False)
+        assert [r["metadata"]["title"] for r in fake.imported["coll"]] == [
+            "Record 1", "second", "Record 4",
+        ]
+        assert [(o.title, o.state) for o in result.outcomes] == [
+            ("Record 1", "imported"), ("first", "failed"), ("second", "imported"),
+            ("Record 4", "imported"),
+        ]
+        assert (result.imported, result.failed) == (3, 1)
+        assert not result.success
+
+    def test_the_shared_ids_are_named(self, server, tmp_path):
+        records = [a_record("1"), a_record("X", "first"), a_record("X", "second")]
+        assert upload(write(tmp_path, records), batch_size=1).duplicate_recids == ["X"]
+        assert upload(write(tmp_path, FIVE), batch_size=2).duplicate_recids == []
+
+    def test_a_dry_run_names_them_too(self, server, tmp_path):
+        records = [a_record("X", "first"), a_record("X", "second")]
+        assert upload(write(tmp_path, records), dry_run=True).duplicate_recids == ["X"]
+
+
+class TestTheUploadClientCommand:
+    def test_a_record_the_answer_leaves_out_is_named_when_the_command_fails(
+        self, server, tmp_path
+    ):
+        from click.testing import CliRunner
+
+        from bepress_importer.cli import cli
+
+        server.silent_about = {"2"}
+        path = write(tmp_path, [a_record("1"), a_record("2", "The Quiet One")])
+        result = CliRunner().invoke(
+            cli, ["upload-client", str(path), "--collection-id", "coll", "--api-url", HOST],
+            env={"KCWORKS_IMPORT_API_KEY": KEY},
+        )
+        assert result.exit_code == 1
+        assert "The Quiet One" in result.output
 
 
 class TestDryRun:
