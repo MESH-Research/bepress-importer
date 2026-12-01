@@ -7,14 +7,11 @@ from pathlib import Path
 
 import click
 
-from bepress_importer import ror as ror_api
-from bepress_importer.convert import convert_workbook
-from bepress_importer.layout import logs_dir
+from bepress_importer.conversion import load_profile_or_fail as _load_profile_or_fail
+from bepress_importer.conversion import run_conversion
 from bepress_importer.layout import receipts_path as default_receipts_path
-from bepress_importer.profiles import ProfileError, detect_profile, load_profile
 from bepress_importer.readers import Workbook, read_workbook
 from bepress_importer.serialize import backup_existing, write_json
-from bepress_importer.transforms import known_transforms
 
 
 @click.group()
@@ -73,111 +70,6 @@ def _scaffold_profile(workbook: Workbook) -> str:
     return "\n".join(lines)
 
 
-def _load_profile_or_fail(profile_path: str):
-    try:
-        return load_profile(profile_path, known_transforms=known_transforms())
-    except ProfileError as exc:
-        raise click.ClickException(str(exc)) from exc
-
-
-def _ror_resolver(profile, cache_path: str, lookup: bool) -> ror_api.RorResolver | None:
-    """The affiliation resolver the profile asks for: its fixed ROR ids, plus
-    the lookup cache and (unless lookups are switched off) the ROR API."""
-    settings = profile.defaults.affiliations
-    if settings is None:
-        return None
-    if not settings.ror_lookup:
-        return ror_api.RorResolver(known=settings.ror_ids)
-    cache = None
-    if lookup or Path(cache_path).exists():
-        cache = ror_api.RorCache(cache_path)
-    asked = 0
-
-    def fetch(text: str) -> dict:
-        nonlocal asked
-        asked += 1
-        if asked % 50 == 0:
-            click.echo(f"ROR: {asked} affiliations looked up…", err=True)
-        return ror_api.fetch_affiliation(text)
-
-    return ror_api.RorResolver(
-        known=settings.ror_ids, cache=cache, fetch=fetch if lookup else None
-    )
-
-
-def _file_options(profile, listing_path: str | None, *, no_files: bool,
-                  cover_page_pdfs: bool, size_limit: str | None):
-    """How this run attaches files, or None when it attaches none."""
-    from bepress_importer import s3
-    from bepress_importer.archive import ArchiveIndex, parse_listing
-    from bepress_importer.record_files import FileOptions, parse_size
-
-    limit = None
-    if size_limit is not None:
-        try:
-            limit = parse_size(size_limit)
-        except ValueError as exc:
-            raise click.BadParameter(str(exc), param_hint="--size-limit") from exc
-    if profile.files is None or no_files:
-        return None
-    if listing_path is not None:
-        try:
-            objects = parse_listing(Path(listing_path).read_text(encoding="utf-8"))
-        except ValueError as exc:
-            raise click.ClickException(f"{listing_path}: {exc}") from exc
-    else:
-        try:
-            objects = s3.list_objects(profile.files.s3)
-        except s3.S3Unavailable as exc:
-            raise click.ClickException(
-                f"the file archive {profile.files.s3} could not be listed ({exc}). "
-                "Make AWS credentials for it available, or pass --files-listing FILE "
-                "with a saved `aws s3 ls --recursive` listing of it, or pass "
-                "--no-files to convert without files."
-            ) from exc
-    _, prefix = s3.parse_s3_url(profile.files.s3)
-    return FileOptions(
-        index=ArchiveIndex(objects, prefix), cover_page_pdfs=cover_page_pdfs,
-        size_limit=limit,
-    )
-
-
-def _echo_files(result, size_limit: int | None) -> None:
-    """Say how many files were attached, and call out any left out for size."""
-    from bepress_importer.record_files import format_size
-
-    blocks = [record["files"] for records in result.collections.values() for record in records]
-    attached = sum(len(block.get("entries", {})) for block in blocks)
-    with_files = sum(1 for block in blocks if block.get("entries"))
-    held_back = sum(len(block.get("held_back", [])) for block in blocks)
-    restricted = sum(
-        1 for records in result.collections.values() for record in records
-        if (record.get("access") or {}).get("files") == "restricted"
-    )
-    click.echo(
-        f"files: {attached} attached to {with_files} record(s), {held_back} held back "
-        "(hidden files, saved on disk at upload)"
-    )
-    if restricted:
-        click.echo(
-            f"files restricted on {restricted} record(s) with no download link on "
-            "the source site"
-        )
-    skipped = result.skipped_files
-    if not skipped:
-        return
-    total = format_size(sum(item.size for item in skipped))
-    limit = f", larger than the size limit of {format_size(size_limit)}" if size_limit else ""
-    click.echo("")
-    click.echo(f"FILES SKIPPED: {len(skipped)} file(s), {total}{limit}")
-    for item in skipped:
-        click.echo(
-            f"  [{item.collection} {item.record_id}] {item.key} ({format_size(item.size)})"
-        )
-    click.echo("  These files are not in the import files and will not be uploaded.")
-    click.echo("")
-
-
 @cli.command()
 @click.argument("input_file", type=click.Path(exists=True, dir_okay=False))
 @click.option("--profile", "profile_path", required=True,
@@ -230,92 +122,10 @@ def convert(
     downloaded until upload. The archive is listed from S3 (AWS credentials
     needed) unless --files-listing gives a saved listing.
     """
-    workbook = read_workbook(input_file)
-    if sheets:
-        available = {t.name for t in workbook.tables}
-        missing = [s for s in sheets if s not in available]
-        if missing:
-            raise click.ClickException(f"Sheets not found in input: {', '.join(missing)}")
-        workbook = Workbook(tables=tuple(t for t in workbook.tables if t.name in sheets))
-    profile = _load_profile_or_fail(profile_path)
-    if profile.signature_columns:
-        signature = set(profile.signature_columns)
-        if not any(signature <= set(t.columns) for t in workbook.tables):
-            raise click.ClickException(
-                f"profile {profile.name!r} expects an export carrying the columns "
-                f"{', '.join(profile.signature_columns)}, but no sheet in "
-                f"{input_file} has them — this is not that export format"
-            )
-    as_of = as_of or datetime.date.today().isoformat()  # noqa: DTZ011
-
-    file_options = _file_options(
-        profile, files_listing, no_files=no_files, cover_page_pdfs=cover_page_pdfs,
-        size_limit=size_limit,
-    )
-    resolver = _ror_resolver(profile, ror_cache, lookup=not no_ror_lookup)
-    result = convert_workbook(
-        workbook, profile, as_of=as_of, ror=resolver, files=file_options
-    )
-    if not result.collections:
-        message = (
-            f"no sheet in the input matched profile {profile.name!r} "
-            f"(sheets: {', '.join(result.unmatched_sheets)})"
-        )
-        sibling = detect_profile(
-            workbook, Path(profile_path).parent, known_transforms=known_transforms()
-        )
-        if sibling is not None and Path(profile_path).resolve() != sibling.resolve():
-            message += (
-                f"; the input's columns match the format of {sibling} — "
-                f"try --profile {sibling}"
-            )
-        raise click.ClickException(message)
-
-    out = Path(output_dir)
-    out.mkdir(parents=True, exist_ok=True)
-    for slug, records in result.collections.items():
-        write_json(out / f"{slug}.json", records)
-        click.echo(f"{slug}: {len(records)} records → {out / f'{slug}.json'}")
-    logs = logs_dir(out)
-    logs.mkdir(parents=True, exist_ok=True)
-    write_json(
-        logs / "report.json",
-        {
-            "issues": [vars(issue) for issue in result.issues],
-            "as_of": as_of,
-            "unmatched_sheets": result.unmatched_sheets,
-        },
-        sort_keys=False,
-    )
-    from bepress_importer.conversion_log import build_payload, render_text
-
-    payload = build_payload(
-        input_name=Path(input_file).name,
-        profile_name=profile.name,
-        as_of=as_of,
-        sheet_docs=result.sheet_docs,
-        value_changes=result.value_changes,
-        issues=result.issues,
-        skipped_files=result.skipped_files,
-        size_limit=file_options.size_limit if file_options else None,
-    )
-    write_json(logs / "conversion-log.json", payload)
-    (logs / "conversion-log.txt").write_text(render_text(payload), encoding="utf-8")
-
-    if resolver is not None and resolver.failures:
-        click.echo(
-            f"ROR: {len(set(resolver.failures))} affiliation(s) could not be looked up "
-            "(the ROR API did not answer) — left as text; they will be asked about "
-            "again on the next run"
-        )
-    if result.unmatched_sheets:
-        click.echo(f"unmatched sheets: {', '.join(result.unmatched_sheets)}")
-    if file_options is not None:
-        _echo_files(result, file_options.size_limit)
-    click.echo(f"{len(result.issues)} conversion issue(s) → {logs / 'report.json'}")
-    click.echo(
-        f"conversion log ({len(result.value_changes)} value changes) → "
-        f"{logs / 'conversion-log.txt'} (+ .json)"
+    run_conversion(
+        input_file, profile_path, output_dir, sheets=sheets, as_of=as_of,
+        ror_cache=ror_cache, ror_lookup=not no_ror_lookup, files_listing=files_listing,
+        no_files=no_files, cover_page_pdfs=cover_page_pdfs, size_limit=size_limit,
     )
 
 
