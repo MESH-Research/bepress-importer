@@ -1,0 +1,78 @@
+# Bucknell: the whole import, from workbooks to KC Works.
+#
+#   uv run bepress-importer import manifests/bucknell.toml --dry-run
+#   uv run bepress-importer import manifests/bucknell.toml --api-key-file ~/staging.key
+#
+# Paths are relative to the directory the command is run from (the root of
+# this repository). See "Importing from a manifest" in the README.
+
+[manifest]
+name = "bucknell"
+schema_version = 1
+# Put in front of every slug below: thesis-collection → bucknell-thesis-collection.
+slug_prefix = "bucknell"
+# One directory per collection is made here, named by its slug, plus logs/.
+output = "converted/bucknell"
+
+[server]
+url = "https://works.hcommons-staging.org"
+# Where the API key is read from. It is never written in this file. Without
+# either line it is read from $KCWORKS_IMPORT_API_KEY; --api-key-file and
+# --api-key-env on the command line override these.
+# api_key_file = "~/kcworks-staging.key"
+# api_key_env = "KCWORKS_STAGING_API_KEY"
+
+# Settings of `convert`, for every collection. A collection can override any
+# of them in a [collection.subcollection.convert] table of its own.
+[convert]
+profile = "profiles/inventory-bucknell.toml"
+files_listing = "Data/recursive.txt"
+as_of = "2026-11-26"
+# size_limit = "2GB"          # default: no limit, every file is sent
+# cover_page_pdfs = false
+# no_files = false
+# ror_cache = "ror-cache.sqlite3"
+# ror_lookup = true
+# sheets = ["Cleaned data"]
+
+# Settings of `upload-client`, for every collection.
+[upload]
+all_or_none = false           # import the records that pass; list the rest
+batch = 100                   # records per request (the server takes 10 MiB of metadata)
+# batch_bytes = "1GB"         # file content per request; a larger file travels alone
+# file_cache = "file-cache"
+# held_back = "held-back-files"
+# notify_record_owners = false
+# debug = false               # full transcript in <collection>/logs/<file>.debug.log
+
+[[collection]]
+name = "BisonWorks"
+slug = "bisonworks"
+
+  [[collection.subcollection]]
+  name = "Faculty and Staff Scholarship"
+  slug = "faculty-and-staff-scholarship"
+  file = "Data/Bucknell Final/Faculty and Staff Scholarship.xlsx"
+
+  [[collection.subcollection]]
+  name = "BU Press"
+  slug = "bu-press"
+  file = "Data/Bucknell Final/BU Press.xlsx"
+
+    # Used when the collection is created; an existing collection is not changed.
+    [collection.subcollection.access]
+    visibility = "restricted"     # the collection is hidden from the public
+    # A restricted collection does not restrict its records: they can still be
+    # found by search. This closes the files of every record converted for it
+    # (the metadata stays public). Remove the line to leave the files open.
+    files = "restricted"
+
+  [[collection.subcollection]]
+  name = "Student Scholarship"
+  slug = "student-scholarship"
+  file = "Data/Bucknell Final/Student Scholarship.xlsx"
+
+  [[collection.subcollection]]
+  name = "Thesis Collection"
+  slug = "thesis-collection"
+  file = "Data/Bucknell Final/Thesis Collection.xlsx"
