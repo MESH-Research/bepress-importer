@@ -1,0 +1,330 @@
+"""Behavioural tests for uploading one record file and accounting for every record."""
+
+import json
+
+import click
+import pytest
+
+from bepress_importer import s3, upload_client
+from bepress_importer.upload_client import BatchReport, MultipartSession
+from bepress_importer.upload_run import record_outcomes, upload_file
+from fake_kcworks import HOST, KEY, FakeKCWorks
+
+
+def a_record(recid, title=None, files=None):
+    identifiers = [{"identifier": recid, "scheme": "import-recid"}] if recid else []
+    return {
+        "metadata": {"title": title or f"Record {recid}", "identifiers": identifiers},
+        "files": files or {"enabled": False},
+    }
+
+
+def receipt(recid, errors=()):
+    ok = not errors
+    return {
+        "record_id": f"kc-{recid}" if ok else None,
+        "record_url": f"{HOST}/records/kc-{recid}" if ok else None,
+        "errors": list(errors),
+    }
+
+
+TITLE_MISSING = [{"field": "metadata.title", "message": "Required field missing."}]
+
+
+def states(outcomes):
+    return [(o.import_recid, o.state) for o in outcomes]
+
+
+class TestRecordOutcomes:
+    def test_an_accepted_batch_imports_every_record(self):
+        records = [a_record("1"), a_record("2")]
+        outcomes = record_outcomes(
+            records, [BatchReport(1, 1, 1, 2, 201, "Imported.")],
+            {"1": receipt("1"), "2": receipt("2")},
+        )
+        assert states(outcomes) == [("1", "imported"), ("2", "imported")]
+        assert outcomes[0].record_url == f"{HOST}/records/kc-1"
+        assert outcomes[0].title == "Record 1"
+
+    def test_a_partly_accepted_batch_fails_only_the_records_with_errors(self):
+        records = [a_record("1"), a_record("2"), a_record("3")]
+        outcomes = record_outcomes(
+            records, [BatchReport(1, 1, 1, 3, 207, "Some failed.")],
+            {"1": receipt("1"), "2": receipt("2", TITLE_MISSING), "3": receipt("3")},
+        )
+        assert states(outcomes) == [("1", "imported"), ("2", "failed"), ("3", "imported")]
+        assert "Required field missing." in outcomes[1].reason
+        assert "metadata.title" in outcomes[1].reason
+
+    def test_a_record_the_server_says_nothing_about_in_a_partly_accepted_batch_failed(self):
+        outcomes = record_outcomes(
+            [a_record("1"), a_record("2")], [BatchReport(1, 1, 1, 2, 207, "Some failed.")],
+            {"1": receipt("1")},
+        )
+        assert states(outcomes) == [("1", "imported"), ("2", "failed")]
+        assert outcomes[1].reason
+
+    def test_one_bad_record_brings_down_a_whole_all_or_none_batch(self):
+        records = [a_record("1"), a_record("2"), a_record("3")]
+        outcomes = record_outcomes(
+            records, [BatchReport(1, 1, 1, 3, 400, "Validation failed.")],
+            {"1": receipt("1", []) | {"record_id": None, "record_url": None},
+             "2": receipt("2", TITLE_MISSING),
+             "3": receipt("3", []) | {"record_id": None, "record_url": None}},
+        )
+        assert states(outcomes) == [("1", "failed"), ("2", "failed"), ("3", "failed")]
+        assert "Required field missing." in outcomes[1].reason
+        assert "Required field missing." not in outcomes[0].reason
+        assert "400" in outcomes[0].reason
+        assert "Validation failed." in outcomes[2].reason
+
+    def test_a_rejected_batch_with_no_receipts_fails_every_record_with_its_answer(self):
+        outcomes = record_outcomes(
+            [a_record("1"), a_record("2")],
+            [BatchReport(1, 1, 1, 2, 504, "Gateway Timeout")], {},
+        )
+        assert states(outcomes) == [("1", "failed"), ("2", "failed")]
+        assert all("504" in o.reason for o in outcomes)
+
+    def test_a_batch_with_no_response_was_not_sent_as_far_as_we_know(self):
+        outcomes = record_outcomes(
+            [a_record("1"), a_record("2")],
+            [BatchReport(1, 1, 1, 2, None, "connection reset")], {},
+        )
+        assert states(outcomes) == [("1", "not-sent"), ("2", "not-sent")]
+        assert all("connection reset" in o.reason for o in outcomes)
+
+    def test_a_batch_held_back_before_sending_was_not_sent(self):
+        report = BatchReport(1, 1, 1, 1, None, "its files could not be made ready: x",
+                             sent=False)
+        outcomes = record_outcomes([a_record("1")], [report], {})
+        assert states(outcomes) == [("1", "not-sent")]
+        assert "could not be made ready" in outcomes[0].reason
+
+    def test_each_record_takes_the_fate_of_its_own_batch(self):
+        records = [a_record(str(n)) for n in range(1, 6)]
+        reports = [
+            BatchReport(1, 3, 1, 2, 201, "Imported."),
+            BatchReport(2, 3, 3, 4, None, "timed out"),
+            BatchReport(3, 3, 5, 5, 400, "Validation failed."),
+        ]
+        receipts = {"1": receipt("1"), "2": receipt("2"), "5": receipt("5", TITLE_MISSING)}
+        assert states(record_outcomes(records, reports, receipts)) == [
+            ("1", "imported"), ("2", "imported"), ("3", "not-sent"), ("4", "not-sent"),
+            ("5", "failed"),
+        ]
+
+    def test_an_accepted_batch_that_leaves_a_record_out_of_its_answer_is_a_failure(self):
+        outcomes = record_outcomes(
+            [a_record("1"), a_record("2")], [BatchReport(1, 1, 1, 2, 201, "Imported.")],
+            {"1": receipt("1")},
+        )
+        assert states(outcomes) == [("1", "imported"), ("2", "failed")]
+
+    def test_a_record_with_no_import_recid_goes_by_its_batch(self):
+        outcomes = record_outcomes(
+            [a_record(""), a_record("2")], [BatchReport(1, 1, 1, 2, 201, "Imported.")],
+            {"2": receipt("2")},
+        )
+        assert states(outcomes) == [("", "imported"), ("2", "imported")]
+        failed = record_outcomes(
+            [a_record("", title="Untitled thing")],
+            [BatchReport(1, 1, 1, 1, 400, "Validation failed.")], {},
+        )
+        assert states(failed) == [("", "failed")]
+        assert failed[0].title == "Untitled thing"
+
+    def test_errors_given_as_plain_text_are_kept(self):
+        outcomes = record_outcomes(
+            [a_record("1")], [BatchReport(1, 1, 1, 1, 400, "Validation failed.")],
+            {"1": receipt("1", ["the DOI is already registered"])},
+        )
+        assert "the DOI is already registered" in outcomes[0].reason
+
+    def test_an_empty_file_has_no_outcomes(self):
+        assert record_outcomes([], [BatchReport(1, 1, 1, 0, 201, "Imported.")], {}) == []
+
+
+@pytest.fixture
+def server(monkeypatch, tmp_path):
+    fake = FakeKCWorks().add_collection("coll")
+    monkeypatch.setattr(upload_client, "make_session", lambda: fake.session(MultipartSession))
+
+    def no_download(source, destination, client=None):
+        raise AssertionError(f"nothing should be downloaded, but {source} was asked for")
+
+    monkeypatch.setattr(s3, "download", no_download)
+    monkeypatch.chdir(tmp_path)
+    return fake
+
+
+def write(tmp_path, records, name="articles.json"):
+    path = tmp_path / "out" / name
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps(records), encoding="utf-8")
+    return path
+
+
+def upload(path, **kwargs):
+    kwargs.setdefault("api_key", KEY)
+    return upload_file(path, "coll", api_url=HOST, echo=lambda line: None, **kwargs)
+
+
+FIVE = [a_record(str(n)) for n in range(1, 6)]
+
+
+class TestUploadFile:
+    def test_every_record_reaches_the_collection(self, server, tmp_path):
+        result = upload(write(tmp_path, FIVE))
+        assert server.recids("coll") == ["1", "2", "3", "4", "5"]
+        assert result.success
+        assert (result.records, result.imported, result.failed, result.not_sent) == (5, 5, 0, 0)
+        assert states(result.outcomes) == [(str(n), "imported") for n in range(1, 6)]
+
+    def test_receipts_are_written_beside_the_file_in_receipts(self, server, tmp_path):
+        result = upload(write(tmp_path, FIVE))
+        assert result.receipts_path == tmp_path / "out" / "receipts" / "articles.receipts.json"
+        receipts = json.loads(result.receipts_path.read_text())
+        assert receipts["3"]["record_url"] == f"{HOST}/records/kc-3"
+        assert sorted(p.name for p in (tmp_path / "out").iterdir()) == [
+            "articles.json", "receipts",
+        ]
+
+    def test_receipts_can_be_put_elsewhere(self, server, tmp_path):
+        result = upload(write(tmp_path, FIVE), receipts=tmp_path / "r.json")
+        assert result.receipts_path == tmp_path / "r.json"
+        assert (tmp_path / "r.json").is_file()
+
+    def test_an_earlier_runs_receipts_are_kept(self, server, tmp_path):
+        path = write(tmp_path, FIVE)
+        first = upload(path)
+        before = first.receipts_path.read_bytes()
+        second = upload(path)
+        assert second.receipts_backup is not None
+        assert second.receipts_backup.read_bytes() == before
+        assert first.receipts_backup is None
+
+    def test_batches_are_sent_separately(self, server, tmp_path):
+        result = upload(write(tmp_path, FIVE), batch_size=2)
+        assert server.received == [["1", "2"], ["3", "4"], ["5"]]
+        assert server.recids("coll") == ["1", "2", "3", "4", "5"]
+        assert result.batched
+        assert result.imported == 5
+
+    def test_a_rejected_record_fails_alone_without_all_or_none(self, server, tmp_path):
+        server.reject = {"3": TITLE_MISSING}
+        result = upload(write(tmp_path, FIVE), all_or_none=False, batch_size=2)
+        assert server.recids("coll") == ["1", "2", "4", "5"]
+        assert not result.success
+        assert (result.imported, result.failed, result.not_sent) == (4, 1, 0)
+        failed = [o for o in result.outcomes if o.state == "failed"]
+        assert [o.import_recid for o in failed] == ["3"]
+        assert "Required field missing." in failed[0].reason
+
+    def test_a_rejected_record_takes_its_batch_with_it_under_all_or_none(self, server, tmp_path):
+        server.reject = {"3": TITLE_MISSING}
+        result = upload(write(tmp_path, FIVE), all_or_none=True, batch_size=2)
+        assert server.recids("coll") == ["1", "2", "5"]
+        assert states(result.outcomes) == [
+            ("1", "imported"), ("2", "imported"), ("3", "failed"), ("4", "failed"),
+            ("5", "imported"),
+        ]
+
+    def test_a_rejected_record_in_an_unbatched_upload(self, server, tmp_path):
+        server.reject = {"3": TITLE_MISSING}
+        result = upload(write(tmp_path, FIVE), all_or_none=False)
+        assert not result.batched
+        assert (result.imported, result.failed) == (4, 1)
+        assert result.status_code == 207
+
+    def test_a_batch_that_gets_no_response_leaves_its_records_not_sent(self, server, tmp_path):
+        server.no_response_for = {"3"}
+        result = upload(write(tmp_path, FIVE), batch_size=2)
+        assert server.recids("coll") == ["1", "2", "5"]
+        assert not result.success
+        assert states(result.outcomes) == [
+            ("1", "imported"), ("2", "imported"), ("3", "not-sent"), ("4", "not-sent"),
+            ("5", "imported"),
+        ]
+
+    def test_no_response_to_an_unbatched_upload(self, server, tmp_path):
+        server.no_response_for = {"3"}
+        result = upload(write(tmp_path, FIVE))
+        assert not result.success
+        assert result.no_response
+        assert result.not_sent == 5
+        assert result.message
+
+    def test_a_collection_that_is_not_there_fails_every_record(self, server, tmp_path):
+        result = upload_file(
+            write(tmp_path, FIVE), "absent", api_url=HOST, api_key=KEY,
+            echo=lambda line: None,
+        )
+        assert not result.success
+        assert result.failed == 5
+        assert all("404" in o.reason for o in result.outcomes)
+
+    def test_the_upload_flags_reach_the_server(self, server, tmp_path):
+        upload(write(tmp_path, FIVE), all_or_none=False, notify_record_owners=True)
+        assert server.forms[0]["all_or_none"] == "false"
+        assert server.forms[0]["notify_record_owners"] == "true"
+
+    def test_a_file_that_is_not_an_array_of_records_is_refused(self, server, tmp_path):
+        path = tmp_path / "report.json"
+        path.write_text(json.dumps({"issues": []}))
+        with pytest.raises(click.ClickException):
+            upload(path)
+        assert server.requests == []
+
+    def test_what_is_told_never_holds_the_key(self, server, tmp_path):
+        lines = []
+        upload_file(write(tmp_path, FIVE), "coll", api_url=HOST, api_key=KEY,
+                    batch_size=2, echo=lines.append)
+        assert lines
+        assert not any(KEY in line for line in lines)
+
+
+BASE = "s3://bkt/archive/site/"
+WITH_FILES = [
+    a_record("1", files={
+        "enabled": True,
+        "entries": {"Paper.pdf": {"key": "Paper.pdf", "size": 9,
+                                  "source": BASE + "a/1/Paper.pdf"}},
+        "held_back": [{"key": "Permission.pdf", "size": 6,
+                       "source": BASE + "a/1/0-Permission.pdf"}],
+    }),
+    a_record("2", files={
+        "enabled": True,
+        "entries": {"Essay.pdf": {"key": "Essay.pdf", "size": 10,
+                                  "source": BASE + "a/2/Essay.pdf"}},
+    }),
+    a_record("3"),
+]
+
+
+class TestDryRun:
+    def test_nothing_reaches_the_server_and_no_key_is_needed(self, server, tmp_path):
+        result = upload(write(tmp_path, FIVE), dry_run=True, api_key=None)
+        assert server.requests == []
+        assert result.dry_run
+        assert result.outcomes == []
+        assert result.records == 5
+
+    def test_no_receipts_are_written(self, server, tmp_path):
+        result = upload(write(tmp_path, FIVE), dry_run=True)
+        assert result.receipts_path is None
+        assert sorted(p.name for p in (tmp_path / "out").iterdir()) == ["articles.json"]
+
+    def test_it_says_how_many_batches_would_go(self, server, tmp_path):
+        assert upload(write(tmp_path, FIVE), dry_run=True, batch_size=2).batches == 3
+        assert upload(write(tmp_path, FIVE), dry_run=True).batches == 1
+
+    def test_it_counts_the_files_without_fetching_them(self, server, tmp_path):
+        result = upload(write(tmp_path, WITH_FILES), dry_run=True)
+        assert (result.files, result.file_bytes, result.held_back) == (2, 19, 1)
+        assert not (tmp_path / "file-cache").exists()
+        assert not (tmp_path / "held-back-files").exists()
+
+    def test_files_are_batched_by_size(self, server, tmp_path):
+        result = upload(write(tmp_path, WITH_FILES), dry_run=True, batch_bytes="10")
+        assert result.batches == 2

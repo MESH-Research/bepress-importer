@@ -23,6 +23,7 @@ class FakeKCWorks(BaseAdapter):
         self.imported = {}  # slug -> the records imported into it, in order
         self.files = {}  # slug -> {file name: bytes}
         self.forms = []  # the form fields of every import request, files left out
+        self.received = []  # the import-recids each import request carried
         self.requests = []
         self.writes = []  # (method, path) of every request that is not a GET
         # knobs
@@ -209,6 +210,7 @@ class FakeKCWorks(BaseAdapter):
                   if i.get("scheme") == "import-recid"), "")
             for record in records
         ]
+        self.received.append(recids)
         if self.no_response_for & set(recids):
             raise requests.ConnectionError("connection reset by peer")
         if not self._authorised(request):

@@ -9,9 +9,13 @@ import click
 
 from bepress_importer.conversion import load_profile_or_fail as _load_profile_or_fail
 from bepress_importer.conversion import run_conversion
-from bepress_importer.layout import receipts_path as default_receipts_path
 from bepress_importer.readers import Workbook, read_workbook
-from bepress_importer.serialize import backup_existing, write_json
+from bepress_importer.upload_run import (
+    echo_skipped_at_conversion,
+    finish_upload,
+    load_records,
+    upload_file,
+)
 
 
 @click.group()
@@ -428,22 +432,6 @@ def _debug_reporter(debug_mode: bool):
     return DebugReporter(lambda line: click.echo(line, err=True)) if debug_mode else None
 
 
-def _load_upload_records(metadata_file: str, reporter) -> list[dict]:
-    import json as json_module
-
-    if reporter:
-        reporter.say("Debug mode on: full transcript follows (API docs: "
-                     "https://mesh-research.github.io/kcworks-import-client/import_api.html)")
-        reporter.say(f"Reading metadata records from {metadata_file}")
-    records = json_module.loads(Path(metadata_file).read_text(encoding="utf-8"))
-    if not isinstance(records, list):
-        raise click.ClickException(
-            f"{metadata_file} must contain a JSON array of records "
-            "(the Import API requires an array even for one record)"
-        )
-    return records
-
-
 def _resolve_upload_target(api_url, collection_id: str, records: list[dict],
                            reporter) -> tuple[str, str]:
     """The instance base URL and the import endpoint for this collection."""
@@ -497,54 +485,9 @@ def _read_api_key(api_key_env, api_key_file, reporter, default_env=None) -> str:
     return api_key
 
 
-def _echo_skipped_at_conversion(records: list[dict]) -> None:
-    """Remind the operator of the files conversion left out for their size."""
-    from bepress_importer.record_files import format_size
-    from bepress_importer.upload_files import skipped_files
-
-    skipped = skipped_files(records)
-    if not skipped:
-        return
-    total = format_size(sum(int(item.get("size", 0)) for item in skipped))
-    click.echo("")
-    click.echo(f"FILES SKIPPED AT CONVERSION: {len(skipped)} file(s), {total}")
-    for item in skipped:
-        click.echo(
-            f"  [{item['import_recid']}] {item.get('key')} "
-            f"({format_size(int(item.get('size', 0)))}) — {item['title']} — "
-            f"{item.get('reason', '')}"
-        )
-    click.echo("  These files are not in the import file and will not be uploaded.")
-    click.echo("")
-
-
-def _finish_upload(result, metadata_file: str, receipts_path, reporter,
-                   batched: bool = False) -> None:
-    """Write receipts, print the summary, and exit non-zero on failure.
-
-    A batched run has no single HTTP status; its message is the summary.
-    """
-    headline = result.message if batched else f"HTTP {result.status_code}: {result.message}"
-    failure = result.message if batched else f"HTTP {result.status_code}"
-    receipts_path = Path(receipts_path or default_receipts_path(metadata_file))
-    receipts_path.parent.mkdir(parents=True, exist_ok=True)
-    backup = backup_existing(receipts_path)
-    write_json(receipts_path, result.receipts)
-    if reporter:
-        if backup:
-            reporter.say(f"Kept the receipts of the previous run as {backup}")
-        if result.success:
-            reporter.say("Import reported success (HTTP 201); every record should now "
-                         "have a record_url in the receipts file")
-        else:
-            reporter.say(f"Import FAILED ({failure}); the response body "
-                         "above and the per-record errors in the receipts file are what "
-                         "the KCWorks maintainer will need")
-        reporter.say(f"Writing per-record receipts to {receipts_path}")
-    click.echo(headline)
-    if backup:
-        click.echo(f"previous receipts kept → {backup}")
-    click.echo(f"receipts → {receipts_path}")
+def _finish_upload(result, metadata_file: str, receipts_path, reporter) -> None:
+    """Write receipts, print the summary, and exit non-zero on failure."""
+    finish_upload(result, metadata_file, receipts_path, reporter)
     if not result.success:
         raise SystemExit(1)
 
@@ -566,7 +509,7 @@ def upload(metadata_file, collection_id, api_url, api_key_env, api_key_file, rec
     from bepress_importer.upload_files import for_sending
 
     reporter = _debug_reporter(debug_mode)
-    records = _load_upload_records(metadata_file, reporter)
+    records = load_records(metadata_file, reporter)
     with_files = sum(
         1 for record in records
         if isinstance(record.get("files"), dict)
@@ -578,7 +521,7 @@ def upload(metadata_file, collection_id, api_url, api_key_env, api_key_file, rec
             "metadata only. Use `upload-client`, which fetches each record's files "
             "and sends them with it."
         )
-    _echo_skipped_at_conversion(records)
+    echo_skipped_at_conversion(records)
     records = for_sending(records)
     api_url, target = _resolve_upload_target(api_url, collection_id, records, reporter)
     form = build_form(
@@ -651,87 +594,36 @@ def upload_client_command(metadata_file, collection_id, api_url, api_key_env, ap
     credentials needed) into --file-cache and sent with the record. Hidden
     files are not sent: they are saved under --held-back.
     """
-    from kcworks_import_client import ImportRequestError
-
-    from bepress_importer import s3
-    from bepress_importer.record_files import format_size, parse_size
-    from bepress_importer.upload_client import (
-        split_batches,
-        upload_batches_via_client,
-        upload_collection_via_client,
-    )
-    from bepress_importer.upload_files import FileCache, HeldBackStore, record_bytes
+    from bepress_importer.record_files import parse_size
 
     try:
-        byte_limit = parse_size(batch_bytes)
+        parse_size(batch_bytes)
     except ValueError as exc:
         raise click.BadParameter(str(exc), param_hint="--batch-bytes") from exc
     reporter = _debug_reporter(debug_mode)
-    records = _load_upload_records(metadata_file, reporter)
-    api_url, target = _resolve_upload_target(api_url, collection_id, records, reporter)
-    blocks = [r["files"] for r in records if isinstance(r.get("files"), dict)]
-    sending = sum(len(b.get("entries") or {}) for b in blocks if b.get("enabled"))
-    holding = sum(len(b.get("held_back") or []) for b in blocks)
-    has_files = bool(sending or holding)
-    _echo_skipped_at_conversion(records)
-
-    if dry_run:
-        batches = ""
-        if batch_size is not None or has_files:
-            count = len(split_batches(records, batch_size, byte_limit if has_files else None))
-            limits = [f"{batch_size} record(s)"] if batch_size is not None else []
-            limits += [format_size(byte_limit)] if has_files else []
-            batches = f" in {count} batch(es) of up to {' and '.join(limits)}"
-        if has_files:
-            total = format_size(sum(record_bytes(record) for record in records))
-            batches += (f"; {sending} file(s), {total}, would be fetched and sent, "
-                        f"{holding} held back (saved on disk, not sent)")
-        if reporter:
-            reporter.say("Dry run: no token needed and nothing will be POSTed. The client "
-                         "library builds the request at send time; it would be given "
-                         f"all_or_none={str(all_or_none).lower()} and notify_record_owners="
-                         f"{str(notify_record_owners).lower()}{batches}")
-        click.echo(f"dry run: would POST {len(records)} record(s) to {target} "
-                   f"via kcworks-import-client{batches}")
-        return
-
-    api_key = _read_api_key(api_key_env, api_key_file, reporter)
-    if batch_size is not None or has_files:
-        result = upload_batches_via_client(
-            records,
-            collection_id,
-            api_key=api_key,
-            batch_size=batch_size,
-            api_url=api_url,
-            notify_record_owners=notify_record_owners,
-            all_or_none=all_or_none,
-            debug=reporter,
-            metadata_file=metadata_file,
-            on_batch=lambda report: click.echo(report.describe()),
-            batch_bytes=byte_limit if has_files else None,
-            cache=FileCache(Path(file_cache), s3.download) if has_files else None,
-            held_back=HeldBackStore(Path(held_back_dir)) if holding else None,
-            collection=Path(metadata_file).stem,
-        )
-        if holding:
-            click.echo(f"held-back files → {held_back_dir} "
-                       f"(matched to records in {Path(held_back_dir) / 'index.csv'})")
-        _finish_upload(result, metadata_file, receipts_path, reporter, batched=True)
-        return
-    try:
-        result = upload_collection_via_client(
-            records,
-            collection_id,
-            api_key=api_key,
-            api_url=api_url,
-            notify_record_owners=notify_record_owners,
-            all_or_none=all_or_none,
-            debug=reporter,
-            metadata_file=metadata_file,
-        )
-    except ImportRequestError as exc:
-        raise click.ClickException(str(exc)) from exc
-    _finish_upload(result, metadata_file, receipts_path, reporter)
+    records = load_records(metadata_file, reporter)
+    api_url, _ = _resolve_upload_target(api_url, collection_id, records, reporter)
+    api_key = None if dry_run else _read_api_key(api_key_env, api_key_file, reporter)
+    result = upload_file(
+        metadata_file,
+        collection_id,
+        api_url=api_url,
+        api_key=api_key,
+        all_or_none=all_or_none,
+        notify_record_owners=notify_record_owners,
+        batch_size=batch_size,
+        batch_bytes=batch_bytes,
+        file_cache=file_cache,
+        held_back_dir=held_back_dir,
+        receipts=receipts_path,
+        dry_run=dry_run,
+        reporter=reporter,
+        records=records,
+    )
+    if result.no_response:
+        raise click.ClickException(result.message)
+    if not result.success:
+        raise SystemExit(1)
 
 
 @cli.command("hard-delete")
