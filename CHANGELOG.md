@@ -1,3 +1,9 @@
+## 1.12.1 (2026-12-02)
+
+### Fix
+
+- **convert**: read the ISBNs out of a cell mapped to the isbn scheme
+
 ## 1.12.0 (2026-12-02)
 
 ### Feat
