@@ -236,6 +236,20 @@ class TestRecordings:
         assert outcome.kind == UNFETCHED
         assert "checksum" in outcome.detail
 
+    def test_a_short_link_is_followed_to_the_recording_it_leads_to(self, tmp_path):
+        short, full = "https://media.example.org/tiny/l64mz", "https://media.example.org/entry/1"
+        recordings = Recordings(
+            {short: None, full: {"extractor": "Kaltura", "_type": "video"}},
+            {full: ("Talk.mp4", b"video")},
+        )
+        outcome = fetcher(TheWeb({short: Page(200, HTML, url=full)}), recordings)(short, tmp_path)
+        assert (outcome.kind, outcome.name, outcome.size) == (FILE, "Talk.mp4", 5)
+
+    def test_a_short_link_that_leads_to_a_page_is_a_page(self, tmp_path):
+        short, full = "https://sho.rt/x", "https://blog.example.org/article"
+        web = TheWeb({short: Page(200, HTML, url=full)})
+        assert fetcher(web, Recordings({short: None, full: None}))(short, tmp_path).kind == PAGE
+
     def test_yt_dlp_that_cannot_be_had_is_not_asked_for_again(self, tmp_path):
         tried = []
 

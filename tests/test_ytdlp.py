@@ -1,6 +1,7 @@
 """Behavioural tests for running yt-dlp. The program itself is faked: each
 test says what it would print, and how it would exit."""
 
+import itertools
 import json
 import subprocess
 from pathlib import Path
@@ -53,6 +54,13 @@ class TestDescribe:
         program = Program(
             returncode=1,
             stderr="WARNING: falling back\nERROR: Unsupported URL: https://a.example/page\n",
+        )
+        assert ytdlp(program).describe("https://a.example/page") is None
+
+    def test_an_address_no_reader_of_yt_dlp_takes_is_nothing_to_it(self):
+        program = Program(
+            returncode=1,
+            stderr="ERROR: No suitable extractor found for URL https://a.example/page\n",
         )
         assert ytdlp(program).describe("https://a.example/page") is None
 
@@ -161,3 +169,26 @@ class TestALinkIsNeverAnOption:
         program = Program(stdout=f"{written}\n", writes={written: b"v"})
         ytdlp(program).download("--exec=rm", tmp_path)
         assert program.arguments[-2:] == ["--", "--exec=rm"]
+
+
+class TestOnlySitesYtDlpKnows:
+    """yt-dlp's generic reader fetches any address it is given and looks for
+    a player in it. It is switched off: an address is only ever contacted by
+    the reader of the site it belongs to."""
+
+    def switched_off(self, arguments):
+        return any(
+            option == "--use-extractors" and value == "default,-generic"
+            for option, value in itertools.pairwise(arguments)
+        )
+
+    def test_describing(self):
+        program = Program(stdout="{}")
+        ytdlp(program).describe("https://a.example/page")
+        assert self.switched_off(program.arguments)
+
+    def test_downloading(self, tmp_path):
+        written = tmp_path / "Talk.mp4"
+        program = Program(stdout=f"{written}\n", writes={written: b"v"})
+        ytdlp(program).download("https://youtu.be/abc", tmp_path)
+        assert self.switched_off(program.arguments)

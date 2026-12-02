@@ -10,6 +10,11 @@ from pathlib import Path
 # a recording can be many gigabytes.
 DESCRIBE_TIMEOUT = 180
 
+# yt-dlp's generic reader fetches whatever address it is given and looks for
+# a player in it. Without it, an address is contacted only by the reader of
+# the site it belongs to, so a link to somewhere else is never fetched here.
+KNOWN_SITES_ONLY = ("--use-extractors", "default,-generic")
+
 
 class YtDlpError(Exception):
     """yt-dlp failed on a link of a site it knows, or could not be run.
@@ -49,12 +54,13 @@ class YtDlp:
         is of no site it knows. Raises YtDlpError when it knows the site and
         fails all the same (a removed video, a login it does not have)."""
         result = self._call(
-            ["--dump-single-json", "--no-playlist", "--no-warnings", "--", target],
+            [*KNOWN_SITES_ONLY, "--dump-single-json", "--no-playlist", "--no-warnings",
+             "--", target],
             DESCRIBE_TIMEOUT,
         )
         if result.returncode != 0:
             message = _error_line(result.stderr)
-            if message.startswith("Unsupported URL"):
+            if message.startswith(("Unsupported URL", "No suitable extractor")):
                 return None
             raise YtDlpError(message or f"yt-dlp exited with status {result.returncode}")
         try:
@@ -77,6 +83,7 @@ class YtDlp:
         )
         result = self._call(
             [
+                *KNOWN_SITES_ONLY,
                 "--no-playlist", "--no-progress", "--no-warnings", "--restrict-filenames",
                 "-P", str(directory), "-o", "%(title).120B.%(ext)s",
                 "--print", "after_move:filepath", *quality, "--", target,

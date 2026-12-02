@@ -508,4 +508,8 @@ class MediaFetcher:
             except (WebError, OSError) as exc:
                 return MediaOutcome(UNFETCHED, detail=f"could not be downloaded: {exc}")
             return MediaOutcome(FILE, name=name, size=size, via="direct download")
-        return self._record(link, directory)
+        outcome = self._record(link, directory)
+        if outcome.kind == PAGE and page.url and page.url != link:
+            # a short link: what it leads to may be a recording
+            outcome = self._record(page.url, directory)
+        return outcome
