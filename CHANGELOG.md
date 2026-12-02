@@ -1,3 +1,16 @@
+## 1.12.0 (2026-12-02)
+
+### Feat
+
+- **upload**: search the server for records whose fate was not learnt
+- **import**: leave a report of the run for reading
+
+### Fix
+
+- **bucknell**: tweak manifest file
+- **upload**: search only the collection the records were sent to
+- **upload**: read the imported records from where the server lists them
+
 ## 1.11.0 (2026-12-02)
 
 ### Feat
