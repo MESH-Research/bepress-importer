@@ -618,6 +618,10 @@ def upload(metadata_file, collection_id, api_url, api_key_env, api_key_file, rec
               type=click.Path(file_okay=False),
               help="Where files fetched from the archive are kept, so each is "
                    "downloaded once however many times the upload is run.")
+@click.option("--media-cache", "media_cache", default="media-cache", show_default=True,
+              type=click.Path(file_okay=False),
+              help="Where convert downloaded the records' media to (its "
+                   "--media-cache); media files are sent from there.")
 @click.option("--held-back", "held_back_dir", default="held-back-files", show_default=True,
               type=click.Path(file_okay=False),
               help="Where hidden files are saved instead of being sent; index.csv in "
@@ -628,8 +632,8 @@ def upload(metadata_file, collection_id, api_url, api_key_env, api_key_file, rec
                    "2GB). A record whose files are larger travels in a request of its own.")
 def upload_client_command(metadata_file, collection_id, api_url, api_key_env, api_key_file,
                           receipts_path, dry_run, debug_mode, notify_record_owners,
-                          all_or_none, batch_size, file_cache, held_back_dir,
-                          batch_bytes) -> None:
+                          all_or_none, batch_size, file_cache, media_cache,
+                          held_back_dir, batch_bytes) -> None:
     """Upload a collection JSON file via kcworks-import-client.
 
     Same route and receipts as `upload`, but the request is built and sent
@@ -637,8 +641,9 @@ def upload_client_command(metadata_file, collection_id, api_url, api_key_env, ap
     send review_required or strict_validation, so the server defaults apply.
 
     Records that name files have them fetched from the archive (AWS
-    credentials needed) into --file-cache and sent with the record. Hidden
-    files are not sent: they are saved under --held-back.
+    credentials needed) into --file-cache and sent with the record. Media
+    that convert downloaded is sent from --media-cache. Hidden files are
+    not sent: they are saved under --held-back.
     """
     from bepress_importer.record_files import parse_size
 
@@ -660,6 +665,7 @@ def upload_client_command(metadata_file, collection_id, api_url, api_key_env, ap
         batch_size=batch_size,
         batch_bytes=batch_bytes,
         file_cache=file_cache,
+        media_cache=media_cache,
         held_back_dir=held_back_dir,
         receipts=receipts_path,
         dry_run=dry_run,

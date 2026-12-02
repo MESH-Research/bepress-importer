@@ -15,6 +15,8 @@ import shutil
 from collections.abc import Callable
 from pathlib import Path
 
+from bepress_importer.media import MediaCache, is_link
+
 # downloader(source, destination): fetch one s3:// object to a local path
 Downloader = Callable[[str, Path], None]
 
@@ -65,18 +67,41 @@ class FileCache:
 
     A file sits at <root>/<bucket>/<key>, so the cache is laid out like the
     archive and two records' files of one name never meet.
+
+    A file whose source is a link is media that conversion downloaded: it is
+    read from the media cache (`media`), never fetched here.
     """
 
-    def __init__(self, root: Path, download: Downloader) -> None:
+    def __init__(self, root: Path, download: Downloader,
+                 media: MediaCache | None = None) -> None:
         self._root = Path(root)
         self._download = download
+        self._media = media
+
+    def _media_file(self, link: str, size: int) -> Path:
+        found = self._media.file_of(link) if self._media is not None else None
+        if found is None:
+            raise FileFetchError(
+                f"the media downloaded from {link} is not in the media cache"
+                + ("" if self._media is not None else " (no media cache was given)")
+                + ": run convert again with the same --media-cache, then upload its output"
+            )
+        if found.stat().st_size != size:
+            raise FileFetchError(
+                f"the media downloaded from {link} should be {size} bytes but the media "
+                f"cache has {found.stat().st_size}: run convert again and upload its output"
+            )
+        return found
 
     def fetch(self, source: str, size: int) -> Path:
-        """The local copy of an s3:// object of the given size.
+        """The local copy of a file of the given size: an s3:// object, or
+        the media downloaded from a link.
 
         A cached copy is used only when its size is the listed one, so a
         download cut short is fetched again rather than sent.
         """
+        if is_link(source):
+            return self._media_file(source, size)
         match = re.fullmatch(r"s3://([^/]+)/(.+)", source)
         if match is None:
             raise FileFetchError(f"{source!r} is not an s3://bucket/key address")

@@ -229,6 +229,7 @@ def upload_file(
     batch_size: int | None = None,
     batch_bytes: str = "1GB",
     file_cache: str = "file-cache",
+    media_cache: str = "media-cache",
     held_back_dir: str = "held-back-files",
     receipts: str | Path | None = None,
     dry_run: bool = False,
@@ -238,7 +239,8 @@ def upload_file(
 ) -> FileUpload:
     """Upload one record file into a collection through kcworks-import-client.
 
-    Files the records name are fetched into `file_cache` and sent with them;
+    Files the records name are fetched into `file_cache` and sent with them
+    (media that conversion downloaded is read from `media_cache`);
     hidden files are saved under `held_back_dir` instead. Receipts are
     written (an earlier run's are kept, time-stamped). With `dry_run`
     nothing is fetched, sent or written, and the result says what would be
@@ -248,6 +250,7 @@ def upload_file(
     from kcworks_import_client import ImportRequestError
 
     from bepress_importer import s3
+    from bepress_importer.media import MediaCache
     from bepress_importer.upload_client import (
         split_batches,
         upload_batches_via_client,
@@ -324,7 +327,10 @@ def upload_file(
             metadata_file=str(metadata_file),
             on_batch=on_batch,
             batch_bytes=byte_limit if has_files else None,
-            cache=FileCache(Path(file_cache), s3.download) if has_files else None,
+            cache=(
+                FileCache(Path(file_cache), s3.download, MediaCache(Path(media_cache)))
+                if has_files else None
+            ),
             held_back=HeldBackStore(Path(held_back_dir)) if holding else None,
             collection=metadata_file.stem,
         )

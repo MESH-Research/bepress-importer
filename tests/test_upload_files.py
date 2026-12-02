@@ -328,3 +328,66 @@ class TestHeldBackStore:
             store.keep("=articles", record("-5", "=A1", held_back=("Permission.pdf",)), cache)
             store.write_index()
         assert len(index_rows(tmp_path / "held")) == 1
+
+
+LINK = "https://media.example.org/media/talk/1_abcdefgh"
+
+
+def media_cache(root, link=LINK, name="Talk.mp4", content=b"video"):
+    """A media cache as conversion leaves it: the link's file, and what it is."""
+    from bepress_importer.media import FILE, MediaCache, MediaOutcome
+
+    cache = MediaCache(root)
+    directory = cache.directory(link)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / name).write_bytes(content)
+    cache.put(link, MediaOutcome(FILE, name=name, size=len(content), via="yt-dlp (Kaltura)"))
+    return cache
+
+
+class TestMediaFiles:
+    """An entry whose source is a link was downloaded at conversion; it is
+    sent from the media cache."""
+
+    def offline(self):
+        remote = Remote()
+        remote.available = False
+        return remote
+
+    def test_the_file_downloaded_for_a_link_is_the_one_sent(self, tmp_path):
+        cache = FileCache(tmp_path / "cache", self.offline(), media_cache(tmp_path / "media"))
+        assert cache.fetch(LINK, 5).read_bytes() == b"video"
+
+    def test_a_link_the_media_cache_does_not_know_fails(self, tmp_path):
+        cache = FileCache(tmp_path / "cache", self.offline(), media_cache(tmp_path / "media"))
+        with pytest.raises(FileFetchError, match="other.example"):
+            cache.fetch("https://other.example/talk", 5)
+
+    def test_a_file_that_has_gone_from_the_media_cache_fails(self, tmp_path):
+        media = media_cache(tmp_path / "media")
+        (media.directory(LINK) / "Talk.mp4").unlink()
+        with pytest.raises(FileFetchError, match="media.example.org"):
+            FileCache(tmp_path / "cache", self.offline(), media).fetch(LINK, 5)
+
+    def test_a_file_of_another_size_than_the_record_says_fails(self, tmp_path):
+        cache = FileCache(tmp_path / "cache", self.offline(), media_cache(tmp_path / "media"))
+        with pytest.raises(FileFetchError, match="media.example.org"):
+            cache.fetch(LINK, 9)
+
+    def test_without_a_media_cache_a_link_fails(self, tmp_path):
+        with pytest.raises(FileFetchError, match="media.example.org"):
+            FileCache(tmp_path / "cache", self.offline()).fetch(LINK, 5)
+
+    def test_archive_files_are_fetched_as_before(self, tmp_path):
+        cache = FileCache(tmp_path / "cache", Remote(), media_cache(tmp_path / "media"))
+        assert cache.fetch(BASE + "fac_journ/1/Paper.pdf", 11).read_bytes() == b"paper bytes"
+
+    def test_a_record_sends_its_archive_files_and_its_media(self, tmp_path):
+        talk = record()
+        talk["files"]["entries"]["Talk.mp4"] = {"key": "Talk.mp4", "size": 5, "source": LINK}
+        files = batch_files(
+            [talk], FileCache(tmp_path / "cache", Remote(), media_cache(tmp_path / "media"))
+        )
+        assert [(key, path.read_bytes()) for key, path in files] == [
+            ("Paper.pdf", b"paper bytes"), ("Talk.mp4", b"video"),
+        ]

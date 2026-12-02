@@ -280,3 +280,56 @@ class TestUploadRefusesFiles:
         result = run("upload", [a_record("3", skipped=[("Film.mov", 9000)])])
         assert result.exit_code == 0, result.output
         assert json.loads(posted[0]["metadata"])[0]["files"] == {"enabled": False}
+
+
+LINK = "https://media.example.org/media/talk/1_abcdefgh"
+
+
+def with_media(root, content=b"the recording"):
+    """A record with an archive file and a recording, and the media cache
+    conversion would have left for it."""
+    from bepress_importer.media import FILE, MediaCache, MediaOutcome
+
+    cache = MediaCache(root)
+    directory = cache.directory(LINK)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "Talk.mp4").write_bytes(content)
+    cache.put(LINK, MediaOutcome(FILE, name="Talk.mp4", size=len(content), via="yt-dlp"))
+    talk = a_record("1", "A talk", [("Paper.pdf", BASE + "a/1/Paper.pdf")])
+    talk["files"]["entries"]["Talk.mp4"] = {
+        "key": "Talk.mp4", "size": len(content), "source": LINK,
+    }
+    return [talk]
+
+
+class TestUploadClientWithMedia:
+    def test_the_recording_reaches_the_server_with_the_records_other_files(self, world, tmp_path):
+        result = run("upload-client", with_media(tmp_path / "media-cache"))
+        assert result.exit_code == 0, result.output
+        assert [request["files"] for request in world.received] == [
+            {"Paper.pdf": b"paper one", "Talk.mp4": b"the recording"}
+        ]
+
+    def test_the_media_cache_can_be_somewhere_else(self, world, tmp_path):
+        result = run(
+            "upload-client", with_media(tmp_path / "elsewhere"), "--media-cache", "elsewhere"
+        )
+        assert result.exit_code == 0, result.output
+        assert world.received[0]["files"]["Talk.mp4"] == b"the recording"
+
+    def test_the_link_is_not_sent_as_part_of_the_file(self, world, tmp_path):
+        run("upload-client", with_media(tmp_path / "media-cache"))
+        (sent,) = world.received[0]["records"]
+        assert sent["files"]["entries"]["Talk.mp4"] == {"key": "Talk.mp4", "size": 13}
+
+    def test_a_recording_missing_from_the_cache_stops_its_batch(self, world, tmp_path):
+        result = run("upload-client", with_media(tmp_path / "media-cache"), "--media-cache", "empty")
+        assert result.exit_code != 0
+        assert world.received == []
+        assert LINK in result.output
+
+    def test_a_dry_run_counts_the_recording_among_the_files(self, world, tmp_path):
+        result = run("upload-client", with_media(tmp_path / "media-cache"), "--dry-run")
+        assert result.exit_code == 0, result.output
+        assert "2 file(s)" in result.output
+        assert world.received == []
