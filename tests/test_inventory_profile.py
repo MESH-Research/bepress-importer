@@ -1222,3 +1222,90 @@ class TestOtherFacultyPublications:
             source_publication=link, comments=link, custom_citation=link,
         )
         assert link_identifiers(record) == [link]
+
+
+class TestMediaLinks:
+    """`multimedia_url` is the link Digital Commons played or embedded the
+    work from. Its media is attached where it can be downloaded; a stand-in
+    says here what each link turned out to be."""
+
+    TALK = "https://mediaspace.bucknell.edu/media/2022-04-05-Faculty+Colloquium/1_8es8iutm"
+
+    class Media:
+        def __init__(self, outcome):
+            self.outcome = outcome
+
+        def resolve(self, text):
+            return self.outcome
+
+    def one(self, profile, publication, outcome, link=None, **cells):
+        row = {column: "" for column in SOURCED_COLUMNS}
+        row.update(
+            state="published", publication=publication, context_key="7",
+            author1_fname="Ada", author1_lname="Lovelace", title="A work",
+            publication_date="2020-01-01", multimedia_url=link or self.TALK,
+        )
+        row.update(cells)
+        table = Table(name="Content Inventory", columns=SOURCED_COLUMNS, rows=(row,))
+        result = convert_workbook(
+            Workbook(tables=(table,)), profile, as_of=AS_OF, media=self.Media(outcome)
+        )
+        ((record,),) = result.collections.values()
+        return record, result
+
+    def test_the_profile_names_the_column(self, profile):
+        assert profile.media.column == "multimedia_url"
+
+    def test_mediaspace_recordings_are_asked_of_kaltura(self, profile):
+        assert profile.media.kaltura.partner_id == "662741"
+        assert "mediaspace.bucknell.edu" in profile.media.kaltura.hosts
+
+    def test_no_group_maps_the_column_as_a_field_of_its_own(self, profile):
+        mapped = [
+            sheet.collection for sheet in profile.sheets
+            if any(f.source == "multimedia_url" for f in sheet.fields)
+        ]
+        assert mapped == []
+
+    def test_a_colloquium_recording_is_attached_and_its_link_kept(self, profile):
+        from bepress_importer.media import FILE, MediaOutcome
+
+        recording = MediaOutcome(FILE, name="Colloquium.mp4", size=900, via="yt-dlp (Kaltura)")
+        record, _ = self.one(profile, "fac_coll", recording, document_type="presentation")
+        assert record["files"] == {
+            "enabled": True,
+            "entries": {
+                "Colloquium.mp4": {"key": "Colloquium.mp4", "size": 900, "source": self.TALK}
+            },
+        }
+        assert link_identifiers(record) == [self.TALK]
+
+    def test_a_dead_link_on_a_thesis_leaves_nothing(self, profile):
+        from bepress_importer.media import GONE, MediaOutcome
+
+        gone = MediaOutcome(GONE, detail="the address answers 404")
+        record, _ = self.one(
+            profile, "honors_theses", gone, link="https://www.amoseno.org/tulu-bayar",
+            document_type="honors_thesis",
+        )
+        assert link_identifiers(record) == []
+        assert "entries" not in record["files"]
+
+    def test_a_web_page_is_a_link_in_a_collection_with_no_group_of_its_own(self, profile):
+        from bepress_importer.media import PAGE, MediaOutcome
+
+        page = "https://www.annakell.com/exhibitions"
+        record, _ = self.one(
+            profile, "art-faculty-exhibitions", MediaOutcome(PAGE), link=page,
+            document_type="exhibition",
+        )
+        assert link_identifiers(record) == [page]
+        assert "entries" not in record["files"]
+
+    def test_the_column_is_accounted_for_in_every_group(self, profile):
+        from bepress_importer.media import PAGE, MediaOutcome
+
+        _, result = self.one(profile, "honors_theses", MediaOutcome(PAGE))
+        assert all(
+            "multimedia_url" not in doc["unmapped_columns"] for doc in result.sheet_docs
+        )

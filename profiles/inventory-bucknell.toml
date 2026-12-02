@@ -131,6 +131,28 @@ original_column = "native_filename"
 supplemental_column = "supplemental_filenames"
 download_column = "download_url"
 
+# Media: `multimedia_url` holds the link Digital Commons played or embedded
+# a work from (a recorded colloquium talk, a film, a podcast episode, a
+# project's web site). `convert` asks each link what it is:
+#   - a file (a PDF), or a recording of a site yt-dlp can download from
+#     (Kaltura, YouTube): downloaded into the media cache and attached to the
+#     record as a file, beside its archive files;
+#   - a web page, or a link that could not be reached or downloaded: not
+#     attached;
+#   - a link that answers 404, or a cell that holds no link: left out.
+# Every link that is not left out is recorded in metadata.identifiers
+# (scheme url), whether or not its media was attached. This applies to every
+# group below, so no group maps the column itself.
+[media]
+column = "multimedia_url"
+
+  # MediaSpace pages now send visitors to Bucknell's login, but Kaltura still
+  # serves the recordings: a link on one of these hosts is asked of Kaltura
+  # by partner id and the entry id in the link (…/media/…/1_8es8iutm).
+  [media.kaltura]
+  partner_id = "662741"
+  hosts = ["mediaspace.bucknell.edu", "watchbucknell.mediaspace.kaltura.com"]
+
 [defaults.author_columns]
 prefix = "author"
 max = 72
@@ -778,12 +800,6 @@ select = { column = "publication", values = ["dssrf"] }
   append = true
 
   [[sheet.field]]
-  source = "multimedia_url"
-  target = "/metadata/identifiers"
-  transform = "identifier"
-  args = { scheme = "url" }
-
-  [[sheet.field]]
   source = "multimedia_format"
   target = "/custom_fields/kcr:media"
   transform = "split"
@@ -858,12 +874,6 @@ select = { column = "publication", values = ["bucknell-occupied"] }
   source = "comments"
   target = "/metadata/additional_descriptions"
   transform = "additional_description"
-
-  [[sheet.field]]
-  source = "multimedia_url"
-  target = "/metadata/identifiers"
-  transform = "identifier"
-  args = { scheme = "url" }
 
   [[sheet.field]]
   source = "multimedia_format"
@@ -1139,17 +1149,11 @@ select = { column = "publication", values = ["fac_conf"] }
   transform = "identifier"
   args = { scheme = "doi", normalize = "doi" }
 
-  # odt convention: work-level URLs are identifiers. multimedia_url is the
-  # link Digital Commons played or embedded the work from.
+  # odt convention: work-level URLs are identifiers. (multimedia_url, the
+  # link Digital Commons played or embedded the work from, is one too: see
+  # [media].)
   [[sheet.field]]
   source = "pub_link"
-  target = "/metadata/identifiers"
-  append = true
-  transform = "identifier"
-  args = { scheme = "url", doi_references = true, find_url = true, unproxy = ["ezproxy.bucknell.edu"] }
-
-  [[sheet.field]]
-  source = "multimedia_url"
   target = "/metadata/identifiers"
   append = true
   transform = "identifier"
@@ -1283,17 +1287,11 @@ select = { column = "publication", values = ["fac_coll"] }
   transform = "identifier"
   args = { scheme = "doi", normalize = "doi" }
 
-  # odt convention: work-level URLs are identifiers. multimedia_url is the
-  # link Digital Commons played or embedded the work from.
+  # odt convention: work-level URLs are identifiers. (multimedia_url, the
+  # link Digital Commons played or embedded the work from, is one too: see
+  # [media].)
   [[sheet.field]]
   source = "pub_link"
-  target = "/metadata/identifiers"
-  append = true
-  transform = "identifier"
-  args = { scheme = "url", doi_references = true, find_url = true, unproxy = ["ezproxy.bucknell.edu"] }
-
-  [[sheet.field]]
-  source = "multimedia_url"
   target = "/metadata/identifiers"
   append = true
   transform = "identifier"
@@ -1542,17 +1540,11 @@ select = { column = "publication", values = ["fac_pubs"] }
   transform = "identifier"
   args = { scheme = "doi", normalize = "doi" }
 
-  # odt convention: work-level URLs are identifiers. multimedia_url is the
-  # link Digital Commons played or embedded the work from.
+  # odt convention: work-level URLs are identifiers. (multimedia_url, the
+  # link Digital Commons played or embedded the work from, is one too: see
+  # [media].)
   [[sheet.field]]
   source = "pub_link"
-  target = "/metadata/identifiers"
-  append = true
-  transform = "identifier"
-  args = { scheme = "url", doi_references = true, find_url = true, unproxy = ["ezproxy.bucknell.edu"] }
-
-  [[sheet.field]]
-  source = "multimedia_url"
   target = "/metadata/identifiers"
   append = true
   transform = "identifier"

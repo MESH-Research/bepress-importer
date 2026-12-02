@@ -31,6 +31,10 @@ receipts.json
 # Files fetched from the client's archive at upload
 file-cache/
 held-back-files/
+# Media downloaded from the client's links at conversion, and the tools
+# (yt-dlp, ffmpeg) downloaded to fetch it
+media-cache/
+tools/
 # ROR lookup cache (affiliation text from client data)
 *.sqlite3
 

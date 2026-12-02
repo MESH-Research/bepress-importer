@@ -223,8 +223,11 @@ slug = "bisonworks"
   one is only created.
 - **`[convert]`**: `profile`, `as_of`, `files_listing`, `no_files`,
   `cover_page_pdfs`, `size_limit`, `sheets`, `ror_cache`, `ror_lookup`
-  (`false` is `--no-ror-lookup`). The defaults are `convert`'s: without
-  `size_limit`, no file is left out for its size.
+  (`false` is `--no-ror-lookup`), and for [media links](#media-links)
+  `media_cache`, `media_fetch` (`false` is `--no-media-fetch`),
+  `media_recheck` and `tools`. The defaults are `convert`'s: without
+  `size_limit`, no file is left out for its size. The upload stage sends
+  media from the same `media_cache`.
 - **`[upload]`**: `all_or_none`, `notify_record_owners`, `batch`,
   `batch_bytes`, `file_cache`, `held_back`, `debug`. The defaults are
   `upload-client`'s, except `batch`, which is 100: the server takes at most
@@ -485,6 +488,8 @@ uv run bepress-importer convert "Data/Export.xlsx" --profile profiles/inventory-
   `FILES SKIPPED` block on the terminal, open `conversion-log.txt` in a
   ruled-off block of their own, and are in `conversion-log.json` as
   `skipped_files`. `upload-client` repeats the list before it sends anything.
+- `--media-cache`, `--no-media-fetch`, `--recheck-media` and `--tools` are
+  for profiles with a media column: see [Media links](#media-links).
 
 ### What a record's `files` looks like
 
@@ -507,7 +512,8 @@ uv run bepress-importer convert "Data/Export.xlsx" --profile profiles/inventory-
 ```
 
 `entries` is what KC Works receives. `source`, `held_back` and `skipped` are
-this tool's own and are removed before the records are sent. A record with
+this tool's own and are removed before the records are sent. The `source` of
+a file downloaded from a [media link](#media-links) is that link. A record with
 no files is `{"enabled": false}`. `check` has a `files` rule that reports a
 file with no key, size or source, and a name used twice in a collection.
 
@@ -524,6 +530,10 @@ uv run bepress-importer upload-client converted/honors_theses.json --collection-
 - `--file-cache DIR` (default `file-cache/`): files are downloaded here, laid
   out as in the archive, and reused by later runs. A cached file is used only
   when its size is the listed one, so an interrupted download is fetched again.
+- `--media-cache DIR` (default `media-cache/`): where `convert` downloaded the
+  records' [media](#media-links). Media files are sent from here and are
+  never downloaded at upload: one that is missing, or of another size than
+  the record says, stops its batch, and running `convert` again puts it right.
 - `--held-back DIR` (default `held-back-files/`): hidden files are **not sent
   to KC Works**. They are saved as `<DIR>/<collection>/<import-recid>/<name>`,
   and `<DIR>/index.csv` has one row per file: `collection`, `import_recid`,
@@ -538,6 +548,83 @@ memory. A batch one of whose files cannot be fetched is not sent (`NOT SENT`
 on its progress line); the other batches still go, and the run exits
 non-zero. `--dry-run` reports the number and size of the files it would send
 and downloads nothing.
+
+## Media links
+
+A profile can name the column that holds the link a work was played or
+embedded from (Bepress's `multimedia_url`):
+
+```toml
+[media]
+column = "multimedia_url"
+
+  # Optional. Recordings on these hosts are asked of Kaltura itself, by
+  # partner id and the entry id in the link (…/media/…/1_8es8iutm). This
+  # reaches recordings whose MediaSpace page now asks for a login.
+  [media.kaltura]
+  partner_id = "662741"
+  hosts = ["mediaspace.bucknell.edu", "watchbucknell.mediaspace.kaltura.com"]
+```
+
+`convert` then asks each link what it is, and the first of these that fits
+decides what becomes of it:
+
+| The link | What happens |
+| --- | --- |
+| is not a link (a date, a name, a sentence) | left out |
+| is a recording on a Kaltura host of the profile | downloaded with yt-dlp, attached |
+| answers 404 or 410 | left out |
+| answers with a file (a PDF, an image, a media file) | downloaded, attached |
+| is a recording on a site [yt-dlp](https://github.com/yt-dlp/yt-dlp) knows (YouTube, Kaltura, Vimeo, …) | downloaded with yt-dlp, attached |
+| is a web page | kept as a link |
+| cannot be reached, refuses the request, or fails in yt-dlp | kept as a link, and listed in the conversion issues with the reason |
+
+A downloaded file joins the record's `files.entries` beside its archive
+files, under the same `--size-limit` and unique-name rule; a name the record
+already uses gets `media_` in front. Every link that is not left out is also
+recorded in `metadata.identifiers` (scheme `url`), whether or not its media
+was attached, so the record still says where the work was shown. A page
+that merely embeds a player is a web page: only a link to the recording
+itself is downloaded. The best rendition on offer is taken, which for
+Kaltura is the file that was uploaded: a recorded talk can be several
+gigabytes, and the Bucknell workbooks come to about 150 GB.
+
+Unlike archive files, media is **downloaded during `convert`**, because a
+file's exact size goes into the record. It is downloaded once:
+
+- `--media-cache DIR` (default `media-cache/`): the downloads, and
+  `index.json`, which remembers what every link turned out to be. A link in
+  it is not asked about again, so a second run contacts nothing and writes
+  the same records. A file answer is trusted only while its file is there at
+  the recorded size. The index is written after every link, so an
+  interrupted run keeps what it has. Give `upload-client` the same directory.
+- `--recheck-media`: ask again about every link that did not end in a file
+  (pages, links that could not be reached, dead links). Use it after fixing
+  whatever stopped a download.
+- `--no-media-fetch`: contact nothing. Answers come from the cache; a link
+  not in it is kept as a link and reported as not checked.
+- `--no-files` leaves media alone as well: every link is kept as a link.
+- `--tools DIR` (default `tools/`): where yt-dlp is downloaded to the first
+  time a link needs it: the latest release's build for the machine running
+  the import (Linux, macOS or Windows; elsewhere the release's Python
+  application), checked against the release's checksums. Delete the file to
+  get the next release.
+
+yt-dlp joins separately served picture and sound (YouTube's better
+renditions) with **ffmpeg**. An `ffmpeg` on `PATH` is used; without one, a
+static build is downloaded into `--tools` (Linux and Windows). Where there
+is neither (macOS without ffmpeg installed), the best single file is taken
+instead, which on YouTube is a lower resolution, and the run says so.
+YouTube also warns that yt-dlp wants a JavaScript runtime (deno); downloads
+work without one today, and installing deno is the remedy if that changes.
+
+Only public addresses are contacted for media: a link (or a redirect) into
+the machine's own network is refused and kept as a link, and no environment
+proxy is used for direct file downloads. yt-dlp is run with its generic
+page reader switched off, so it contacts only sites it has a reader for.
+
+`convert` prints each link as it is fetched and a one-line total at the end;
+`conversion-log.txt` has a `Media:` section and one line for every link.
 
 ## Profiles
 
@@ -824,5 +911,10 @@ uv run ruff check
   record of a collection (`files = "restricted"`). A single record the
   client wants restricted for another reason, or one under embargo, would
   have its files public on import.
+- Media links: the first `convert` of a profile with a `[media]` column
+  downloads every recording it can (about 150 GB for the Bucknell workbooks),
+  and `upload-client` then sends them; `size_limit` leaves out any file above
+  a limit. A record that has a recording both in the archive and behind its
+  link (the Bucknell podcasts) gets both copies.
 - `access.files: "restricted"` is not in the Import API reference; confirm on
   staging that the server accepts it and hides the files.
