@@ -208,6 +208,86 @@ def _public_addresses(host: str) -> list[str]:
     return [info[4][0] for info in socket.getaddrinfo(host, None)]
 
 
+def _is_public(address: str) -> bool:
+    import ipaddress
+
+    try:
+        return ipaddress.ip_address(address.split("%", 1)[0]).is_global
+    except ValueError:
+        return False
+
+
+def _public_only_session():
+    """A `requests` session that connects only to public addresses.
+
+    A name is looked up once for each connection, every address it has must
+    be public, and the connection is made to one of exactly those addresses,
+    so a name cannot be public when checked and something else when
+    connected to. No proxy is used: a proxy looks names up itself.
+    """
+    import socket
+
+    import requests
+    from requests.adapters import HTTPAdapter
+    from urllib3.connection import HTTPConnection, HTTPSConnection
+    from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
+    from urllib3.exceptions import ConnectTimeoutError, NewConnectionError
+    from urllib3.util import connection
+
+    def connect(conn):
+        host = conn._dns_host
+        try:
+            found = socket.getaddrinfo(host, conn.port, type=socket.SOCK_STREAM)
+        except OSError as exc:
+            raise NewConnectionError(conn, f"{host} could not be found: {exc}") from exc
+        addresses = list(dict.fromkeys(str(info[4][0]) for info in found))
+        if not addresses or not all(_is_public(address) for address in addresses):
+            raise NewConnectionError(
+                conn, f"{host} is not a public address; it is not connected to"
+            )
+        failure: OSError | None = None
+        for address in addresses:
+            try:
+                return connection.create_connection(
+                    (address, conn.port), conn.timeout,
+                    source_address=conn.source_address, socket_options=conn.socket_options,
+                )
+            except OSError as exc:
+                failure = exc
+        if isinstance(failure, TimeoutError):
+            raise ConnectTimeoutError(conn, f"Connection to {host} timed out") from failure
+        raise NewConnectionError(
+            conn, f"Failed to establish a new connection: {failure}"
+        ) from failure
+
+    class PublicHTTP(HTTPConnection):
+        def _new_conn(self):
+            return connect(self)
+
+    class PublicHTTPS(HTTPSConnection):
+        def _new_conn(self):
+            return connect(self)
+
+    class PublicHTTPPool(HTTPConnectionPool):
+        ConnectionCls = PublicHTTP
+
+    class PublicHTTPSPool(HTTPSConnectionPool):
+        ConnectionCls = PublicHTTPS
+
+    class PublicOnly(HTTPAdapter):
+        def init_poolmanager(self, *args, **kwargs):
+            super().init_poolmanager(*args, **kwargs)
+            self.poolmanager.pool_classes_by_scheme = {
+                "http": PublicHTTPPool, "https": PublicHTTPSPool,
+            }
+
+    session = requests.Session()
+    session.trust_env = False
+    session.mount("http://", PublicOnly())
+    session.mount("https://", PublicOnly())
+    return session
+
+
 class RequestsWeb:
     """The web, through `requests`.
 
@@ -226,15 +306,6 @@ class RequestsWeb:
     def __init__(self, session=None, addresses: Callable[[str], list[str]] | None = None) -> None:
         self._session = session
         self._addresses = addresses or _public_addresses
-
-    @staticmethod
-    def _is_public(address: str) -> bool:
-        import ipaddress
-
-        try:
-            return ipaddress.ip_address(address.split("%", 1)[0]).is_global
-        except ValueError:
-            return False
 
     def _check_public(self, url: str) -> None:
         """Refuse an address that is not plainly one public host.
@@ -265,7 +336,7 @@ class RequestsWeb:
         if not addresses:
             raise WebError(f"{host} could not be found")
         for address in addresses:
-            if not self._is_public(address):
+            if not _is_public(address):
                 raise WebError(f"{host} is not a public address ({address}); it is not asked")
 
     def _check_peer(self, response, url: str, read: bool) -> None:
@@ -283,7 +354,7 @@ class RequestsWeb:
             peer = None
         if peer is None and not read:
             return
-        if peer is None or not self._is_public(peer):
+        if peer is None or not _is_public(peer):
             response.close()
             raise WebError(
                 f"{url} was answered from {peer or 'an address that cannot be seen'}, "
@@ -295,7 +366,7 @@ class RequestsWeb:
         import requests
 
         if self._session is None:
-            self._session = requests.Session()
+            self._session = _public_only_session()
         for _ in range(self.REDIRECTS + 1):
             self._check_public(url)
             try:

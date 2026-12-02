@@ -507,3 +507,73 @@ def test_a_fetched_file_is_never_outside_its_directory(tmp_path):
     recordings = Astray({LINK: {"extractor": "vimeo", "_type": "video"}})
     outcome = fetcher(TheWeb({LINK: html(LINK)}), recordings)(LINK, tmp_path / "d")
     assert outcome.kind == UNFETCHED
+
+
+class TestANameThatChangesItsAddress:
+    """A name can give a public address when it is checked and a private one
+    when it is connected to. A stand-in for the name service does exactly
+    that, pointing at a listener on this machine that must never be reached."""
+
+    @pytest.fixture
+    def inside(self):
+        import http.server
+        import threading
+
+        reached = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                reached.append(self.path)
+                self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        yield server.server_address[1], reached
+        server.shutdown()
+        server.server_close()
+
+    def changing_name(self, monkeypatch):
+        import socket
+
+        real = socket.getaddrinfo
+        asked = []
+
+        def lookup(host, port, *args, **kwargs):
+            if host != "rebind.example":
+                return real(host, port, *args, **kwargs)
+            asked.append(host)
+            address = "93.184.216.34" if len(asked) == 1 else "127.0.0.1"
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, port or 0))]
+
+        monkeypatch.setattr(socket, "getaddrinfo", lookup)
+
+    def test_the_private_address_is_never_connected_to(self, inside, monkeypatch):
+        port, reached = inside
+        self.changing_name(monkeypatch)
+        with pytest.raises(WebError):
+            RequestsWeb().look(f"http://rebind.example:{port}/secret")
+        assert reached == []
+
+    def test_nothing_is_saved_from_it(self, inside, monkeypatch, tmp_path):
+        port, reached = inside
+        self.changing_name(monkeypatch)
+        with pytest.raises(WebError):
+            RequestsWeb().save(f"http://rebind.example:{port}/secret", tmp_path / "f")
+        assert reached == []
+        assert list(tmp_path.iterdir()) == []
+
+    def test_a_proxy_named_by_the_environment_is_not_used(self, inside, monkeypatch):
+        # a proxy would look the name up itself, where it cannot be checked
+        port, reached = inside
+        self.changing_name(monkeypatch)
+        for name in ("HTTP_PROXY", "http_proxy"):
+            monkeypatch.setenv(name, f"http://127.0.0.1:{port}")
+        with pytest.raises(WebError):
+            RequestsWeb().look("http://rebind.example/secret")
+        assert reached == []
