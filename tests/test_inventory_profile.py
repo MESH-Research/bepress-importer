@@ -58,6 +58,7 @@ class TestProfileShape:
             "books": ("books",),
             "fac_books": ("fac_books",),
             "fac_conf": ("fac_conf",),
+            "fac_coll": ("fac_coll",),
             "fac_pubs": ("fac_pubs",),
             "bucknell-press": ("bucknell-press",),
             "bucknell_digital_scholarship": ("bucknell_digital_scholarship",),
@@ -1064,6 +1065,48 @@ class TestFacultyConferencePapers:
         assert record["custom_fields"]["kcr:user_defined_tags"] == ["a", "b"]
         assert record["metadata"]["description"] == "About."
         assert record["metadata"]["publisher"] == "Unspecified"
+
+
+class TestFacultyColloquia:
+    """`fac_coll`: talks given at the faculty colloquium. They are mapped as
+    the conference papers are, and every one is a presentation."""
+
+    @pytest.mark.parametrize(
+        "document_type", ["videoRecording", "presentation", "conference_paper", "article", ""]
+    )
+    def test_every_item_is_a_presentation(self, profile, document_type):
+        record, result = sourced(profile, "fac_coll", document_type=document_type)
+        assert record["metadata"]["resource_type"] == {"id": "presentation-other"}
+        assert result.issues == []
+
+    def test_its_columns_go_where_a_conference_papers_do(self, profile):
+        assert block(profile, "fac_coll").fields == block(profile, "fac_conf").fields
+
+    def test_a_talk_is_converted_as_a_conference_paper_would_be(self, profile):
+        row = {
+            "document_type": "videoRecording", "title": "<i>Positrons</i>",
+            "publication_date": "", "start_date": "2019-03-05", "abstract": "<p>About.</p>",
+            "keywords": "a; b", "disciplines": "Physics; Optics", "department": "Physics",
+            "source_publication": "Faculty Colloquium", "publisher": "",
+            "pub_link": "https://ezproxy.bucknell.edu/login?url=https://example.org/talk",
+            "comments": "Recorded in the Traditional Reading Room.",
+            "custom_citation": "https://example.org/cite", "acknowledgements": "With thanks.",
+        }
+        talk, _ = sourced(profile, "fac_coll", **row)
+        paper, _ = sourced(profile, "fac_conf", **row)
+        for record in (talk, paper):
+            record["metadata"].pop("resource_type")
+        assert talk == paper
+
+    def test_only_published_talks_are_imported(self, profile):
+        row = {column: "" for column in SOURCED_COLUMNS}
+        row.update(
+            state="withdrawn", publication="fac_coll", context_key="9", title="A talk",
+            author1_fname="Ada", author1_lname="Lovelace", publication_date="2020-01-01",
+        )
+        table = Table(name="Content Inventory", columns=SOURCED_COLUMNS, rows=(row,))
+        result = convert_workbook(Workbook(tables=(table,)), profile, as_of=AS_OF)
+        assert result.collections.get("fac_coll", []) == []
 
 
 class TestOtherFacultyPublications:

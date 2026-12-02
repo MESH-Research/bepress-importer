@@ -1205,6 +1205,150 @@ select = { column = "publication", values = ["fac_conf"] }
   target = "/access"
   transform = "embargo"
 
+# ------------------------------------------------------ faculty colloquia
+# `fac_coll`: talks given at the faculty colloquium, most of them recorded.
+# Mapped exactly as the conference papers above; every item is a
+# presentation, whatever type the export gives it (the recordings are typed
+# videoRecording).
+[[sheet]]
+match = "*"
+collection = "fac_coll"
+require_columns = ["context_key", "state", "document_type"]
+select = { column = "publication", values = ["fac_coll"] }
+
+  [sheet.filter]
+  column = "state"
+  keep = ["published"]
+
+  [sheet.resource_type]
+  constant = "presentation-other"
+
+  [[sheet.field]]
+  source = "title"
+  target = "/metadata/title"
+  transform = "plain_text"
+  required = true
+
+  [[sheet.field]]
+  source = "publication_date"
+  target = "/metadata/publication_date"
+  transform = "edtf_date"
+  args = { season_column = "season", fallback_columns = ["start_date", "date_posted"] }
+  required = true
+
+  [[sheet.field]]
+  source = "abstract"
+  target = "/metadata/description"
+  transform = "strip_html"
+
+  [[sheet.field]]
+  source = "keywords"
+  target = "/custom_fields/kcr:user_defined_tags"
+  transform = "split"
+  args = { sep = [",", ";"] }
+
+  [[sheet.field]]
+  source = "disciplines"
+  target = "/custom_fields/kcr:discipline"
+  transform = "split"
+  args = { sep = ";", join = ", " }
+
+  [[sheet.field]]
+  source = "department"
+  target = "/custom_fields/kcr:institution_department"
+
+  [[sheet.field]]
+  source = "source_publication"
+  target = "/custom_fields/meeting:meeting/title"
+  transform = "plain_text"
+  args = { unless_link = true }
+
+  [[sheet.field]]
+  source = "source_publication"
+  target = "/custom_fields/meeting:meeting/url"
+  transform = "bare_link"
+
+  # the export's own publisher where it names one, else inferred from a DOI
+  # or a link, else "Unspecified"
+  [[sheet.field]]
+  source = "publisher"
+  target = "/metadata/publisher"
+  transform = "publisher"
+  args = { doi_columns = ["doi"], link_columns = ["pub_link", "multimedia_url"], fallback = "Unspecified" }
+
+  [[sheet.field]]
+  source = "doi"
+  target = "/metadata/identifiers"
+  append = true
+  transform = "identifier"
+  args = { scheme = "doi", normalize = "doi" }
+
+  # odt convention: work-level URLs are identifiers. multimedia_url is the
+  # link Digital Commons played or embedded the work from.
+  [[sheet.field]]
+  source = "pub_link"
+  target = "/metadata/identifiers"
+  append = true
+  transform = "identifier"
+  args = { scheme = "url", doi_references = true, find_url = true, unproxy = ["ezproxy.bucknell.edu"] }
+
+  [[sheet.field]]
+  source = "multimedia_url"
+  target = "/metadata/identifiers"
+  append = true
+  transform = "identifier"
+  args = { scheme = "url", doi_references = true, find_url = true, unproxy = ["ezproxy.bucknell.edu"] }
+
+  # notes: one that is nothing but a link is recorded as a link
+  [[sheet.field]]
+  source = "comments"
+  target = "/metadata/identifiers"
+  append = true
+  transform = "bare_link"
+  args = { scheme = "url" }
+
+  [[sheet.field]]
+  source = "comments"
+  target = "/metadata/additional_descriptions"
+  transform = "additional_description"
+  append = true
+  otherwise = true
+
+  [[sheet.field]]
+  source = "custom_citation"
+  target = "/metadata/identifiers"
+  append = true
+  transform = "bare_link"
+  args = { scheme = "url" }
+
+  [[sheet.field]]
+  source = "custom_citation"
+  target = "/metadata/additional_descriptions"
+  transform = "additional_description"
+  append = true
+  otherwise = true
+
+  [[sheet.field]]
+  source = "acknowledgements"
+  target = "/metadata/additional_descriptions"
+  transform = "additional_description"
+  append = true
+
+  [[sheet.field]]
+  source = "language"
+  target = "/metadata/languages"
+  transform = "language_list"
+
+  [[sheet.field]]
+  source = "distribution_license"
+  target = "/metadata/rights"
+  transform = "license_url"
+
+  [[sheet.field]]
+  source = "embargo_date"
+  target = "/access"
+  transform = "embargo"
+
 # ------------------------------------------------ other faculty publications
 # `fac_pubs`: a mixed collection (book reviews, articles, exhibitions,
 # contributions to books, films, patents...). What the source publication
