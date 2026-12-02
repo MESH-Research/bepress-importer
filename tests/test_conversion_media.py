@@ -190,6 +190,22 @@ class TestTheCommand:
             assert option in text
 
 
+def ready(tmp_path, said=None, **parts):
+    """make_ytdlp with stand-ins for whatever the test does not name: yt-dlp,
+    ffmpeg and deno are all to be had, and nothing is downloaded."""
+    parts.setdefault("ensure_ytdlp", lambda tools: ["/tools/yt-dlp"])
+    parts.setdefault("ensure_ffmpeg", lambda tools: tmp_path / "tools" / "ffmpeg")
+    parts.setdefault("ensure_deno", lambda tools: tmp_path / "tools" / "deno")
+    return make_ytdlp(tmp_path / "tools", [].append if said is None else said.append, **parts)
+
+
+def unavailable(message):
+    def ensure(tools):
+        raise ToolError(message)
+
+    return ensure
+
+
 class TestGettingYtDlpReady:
     def test_it_is_made_from_the_tools_folder(self, tmp_path):
         asked = []
@@ -198,41 +214,47 @@ class TestGettingYtDlpReady:
             asked.append(tools)
             return ["/tools/yt-dlp"]
 
-        made = make_ytdlp(
-            tmp_path / "tools", [].append, ensure_ytdlp=ytdlp,
-            ensure_ffmpeg=lambda tools: tmp_path / "tools" / "ffmpeg",
-        )
+        made = ready(tmp_path, ensure_ytdlp=ytdlp)
         assert isinstance(made, YtDlp)
         assert asked == [tmp_path / "tools"]
 
+    def test_with_everything_to_hand_nothing_needs_saying(self, tmp_path):
+        said = []
+        made = ready(tmp_path, said)
+        assert (made.joins, made.deno) == (True, tmp_path / "tools" / "deno")
+        assert said == []
+
     def test_going_without_ffmpeg_is_said(self, tmp_path):
         said = []
-        made = make_ytdlp(
-            tmp_path, said.append, ensure_ytdlp=lambda tools: ["yt-dlp"],
-            ensure_ffmpeg=lambda tools: None,
-        )
+        made = ready(tmp_path, said, ensure_ffmpeg=lambda tools: None)
         assert isinstance(made, YtDlp)
         assert any("ffmpeg" in line for line in said)
         # a link that ended in a file is never asked about again by --recheck-media
         assert not any("--recheck-media" in line for line in said)
 
     def test_ffmpeg_that_cannot_be_had_does_not_stop_yt_dlp(self, tmp_path):
-        def no_ffmpeg(tools):
-            raise ToolError("the ffmpeg build could not be unpacked")
-
         said = []
-        made = make_ytdlp(
-            tmp_path, said.append, ensure_ytdlp=lambda tools: ["yt-dlp"],
-            ensure_ffmpeg=no_ffmpeg,
+        made = ready(
+            tmp_path, said, ensure_ffmpeg=unavailable("the ffmpeg build could not be unpacked")
         )
         assert isinstance(made, YtDlp)
         assert any("could not be unpacked" in line for line in said)
 
+    def test_going_without_deno_is_said(self, tmp_path):
+        said = []
+        made = ready(tmp_path, said, ensure_deno=lambda tools: None)
+        assert made.deno is None
+        assert any("deno" in line for line in said)
+
+    def test_deno_that_cannot_be_had_does_not_stop_yt_dlp(self, tmp_path):
+        said = []
+        made = ready(tmp_path, said, ensure_deno=unavailable("no build could be downloaded"))
+        assert isinstance(made, YtDlp)
+        assert made.deno is None
+        assert any("no build could be downloaded" in line for line in said)
+
     def test_yt_dlp_that_cannot_be_had_is_an_error(self, tmp_path):
         import pytest
 
-        def no_ytdlp(tools):
-            raise ToolError("no network")
-
         with pytest.raises(ToolError):
-            make_ytdlp(tmp_path, [].append, ensure_ytdlp=no_ytdlp, ensure_ffmpeg=lambda t: None)
+            ready(tmp_path, ensure_ytdlp=unavailable("no network"))

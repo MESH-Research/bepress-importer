@@ -227,3 +227,37 @@ class TestJoining:
 
     def test_without_ffmpeg_they_cannot(self):
         assert ytdlp(Program()).joins is False
+
+
+class TestTheJavaScriptRuntime:
+    """YouTube needs yt-dlp to run JavaScript, which it does with deno."""
+
+    DENO = Path("/tools/deno")
+
+    def given(self, arguments):
+        return [
+            value for option, value in itertools.pairwise(arguments)
+            if option == "--js-runtimes"
+        ]
+
+    def test_describing_uses_the_deno_it_is_given(self):
+        program = Program(stdout="{}")
+        YtDlp(["/tools/yt-dlp"], run=program, deno=self.DENO).describe("https://youtu.be/abc")
+        assert self.given(program.arguments) == ["deno:/tools/deno"]
+
+    def test_downloading_uses_it_too(self, tmp_path):
+        written = tmp_path / "Talk.mp4"
+        program = Program(stdout=f"{written}\n", writes={written: b"v"})
+        YtDlp(["/tools/yt-dlp"], run=program, deno=self.DENO).download(
+            "https://youtu.be/abc", tmp_path
+        )
+        assert self.given(program.arguments) == ["deno:/tools/deno"]
+
+    def test_without_one_yt_dlp_is_left_to_look_for_its_own(self):
+        program = Program(stdout="{}")
+        ytdlp(program).describe("https://youtu.be/abc")
+        assert self.given(program.arguments) == []
+
+    def test_it_says_which_it_has(self):
+        assert YtDlp(["/tools/yt-dlp"], deno=self.DENO).deno == self.DENO
+        assert ytdlp(Program()).deno is None

@@ -38,13 +38,21 @@ class YtDlpNotRun(YtDlpError):
 
 class YtDlp:
     """yt-dlp as a program: `command` starts it, `ffmpeg` is the ffmpeg it
-    may join separate picture and sound with (None when there is none)."""
+    may join separate picture and sound with (None when there is none), and
+    `deno` the JavaScript runtime it may use."""
 
     def __init__(self, command: list[str], ffmpeg: Path | None = None,
-                 run=subprocess.run) -> None:
+                 run=subprocess.run, deno: Path | None = None) -> None:
         self._command = list(command)
         self._ffmpeg = ffmpeg
         self._run = run
+        self._deno = deno
+
+    @property
+    def deno(self) -> Path | None:
+        """The deno it runs a site's JavaScript with (YouTube needs one);
+        None leaves yt-dlp to find one on the machine, or go without."""
+        return self._deno
 
     @property
     def joins(self) -> bool:
@@ -54,9 +62,11 @@ class YtDlp:
     def _call(self, arguments: list[str], timeout: int | None):
         # Callers end `arguments` with "--" and the link: a link comes from a
         # spreadsheet cell and must never be read as an option.
+        runtime = ["--js-runtimes", f"deno:{self._deno}"] if self._deno else []
         try:
             return self._run(
-                [*self._command, *arguments], capture_output=True, text=True, timeout=timeout
+                [*self._command, *runtime, *arguments],
+                capture_output=True, text=True, timeout=timeout,
             )
         except OSError as exc:
             raise YtDlpNotRun(f"yt-dlp could not be run: {exc}") from exc

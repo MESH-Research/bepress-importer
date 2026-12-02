@@ -617,11 +617,18 @@ file's exact size goes into the record. It is downloaded once:
 - `--no-media-fetch`: contact nothing. Answers come from the cache; a link
   not in it is kept as a link and reported as not checked.
 - `--no-files` leaves media alone as well: every link is kept as a link.
-- `--tools DIR` (default `tools/`): where yt-dlp is downloaded to the first
-  time a link needs it: the latest release's build for the machine running
-  the import (Linux, macOS or Windows; elsewhere the release's Python
-  application), checked against the release's checksums. Delete the file to
-  get the next release.
+- `--tools DIR` (default `tools/`): where yt-dlp, ffmpeg and deno are
+  downloaded to, for the machine running the import (Linux, macOS or
+  Windows; elsewhere yt-dlp is the release's Python application), each
+  checked against its release's checksums.
+
+The tools are **kept current**. Sites change and yt-dlp follows them, so in
+every run that has a link to fetch, each tool's release is asked for the
+checksum of its current build (three small requests): a tool that is that
+build is kept, and one that is not is downloaded again. When a release
+cannot be asked, or a newer build does not arrive whole, the build already
+in `--tools` is used and the run says so. A run that fetches nothing (every
+link already in the media cache, or `--no-media-fetch`) contacts no release.
 
 yt-dlp joins separately served picture and sound (YouTube's better
 renditions) with **ffmpeg**. An `ffmpeg` on `PATH` is used; without one, a
@@ -632,8 +639,13 @@ instead, which on YouTube is a lower resolution; the run says so, and
 rendition later, install ffmpeg, delete those recordings' folders and run
 `convert` again. yt-dlp is run without the machine's own yt-dlp
 configuration, so the same links give the same files everywhere.
-YouTube also warns that yt-dlp wants a JavaScript runtime (deno); downloads
-work without one today, and installing deno is the remedy if that changes.
+
+For YouTube, yt-dlp has to run the site's JavaScript, which it does with
+**deno**. A `deno` on `PATH` is used; without one, the current release is
+downloaded into `--tools` (Linux, macOS and Windows) and yt-dlp is pointed
+at it. Where there is none to be had, the run says so and YouTube may offer
+fewer renditions. The static ffmpeg builds are remade daily, so on a day
+with links to fetch the first run downloads ffmpeg again (about 130 MB).
 
 Only public addresses are contacted for media: a link (or a redirect) into
 the machine's own network is refused and kept as a link, and no environment

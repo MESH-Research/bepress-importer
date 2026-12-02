@@ -301,6 +301,7 @@ class TestADryRunAndMedia:
         monkeypatch.setattr(media.RequestsWeb, "look", look)
         monkeypatch.setattr(tools, "ensure_ytdlp", no_tools)
         monkeypatch.setattr(tools, "ensure_ffmpeg", no_tools)
+        monkeypatch.setattr(tools, "ensure_deno", no_tools)
         return asked
 
     def talks(self, tmp_path):

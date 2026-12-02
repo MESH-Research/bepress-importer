@@ -120,8 +120,9 @@ def _scaffold_profile(workbook: Workbook) -> str:
                    "(pages, links that could not be reached, dead links).")
 @click.option("--tools", "tools_dir", default="tools", show_default=True,
               type=click.Path(file_okay=False),
-              help="Where yt-dlp (and ffmpeg, if this machine has none) is downloaded "
-                   "to, the first time a media link needs it.")
+              help="Where yt-dlp (and ffmpeg and deno, if this machine has none) are "
+                   "downloaded to. Each is checked against its latest release in every "
+                   "run that has a media link to fetch, and replaced when it is older.")
 def convert(
     input_file: str, profile_path: str, output_dir: str, sheets: tuple[str, ...],
     as_of: str | None, ror_cache: str, no_ror_lookup: bool, files_listing: str | None,

@@ -126,21 +126,31 @@ def _file_options(profile, listing_path: str | None, *, no_files: bool,
 
 
 def make_ytdlp(tools_dir: str | Path, echo: Callable[[str], None],
-               ensure_ytdlp=None, ensure_ffmpeg=None):
-    """yt-dlp, ready to run: fetched into the tools directory if it is not
-    there, with ffmpeg where there is one. Raises ToolError when yt-dlp
-    itself cannot be had; goes without ffmpeg, and says so, when that cannot.
+               ensure_ytdlp=None, ensure_ffmpeg=None, ensure_deno=None):
+    """yt-dlp, ready to run, with the ffmpeg and deno it works with.
+
+    Each is in the tools directory at its release's current build (see
+    bepress_importer.tools), unless the machine has its own ffmpeg or deno.
+    Raises ToolError when yt-dlp itself cannot be had; goes without ffmpeg
+    or deno, and says so, when one of those cannot.
     """
+    from functools import partial
+
     from bepress_importer import tools
     from bepress_importer.ytdlp import YtDlp
 
     directory = Path(tools_dir)
-    command = (ensure_ytdlp or tools.ensure_ytdlp)(directory)
-    try:
-        ffmpeg = (ensure_ffmpeg or tools.ensure_ffmpeg)(directory)
-        missing = "there is no ffmpeg on this machine and no build of it to download"
-    except tools.ToolError as exc:
-        ffmpeg, missing = None, f"ffmpeg could not be had ({exc})"
+    command = (ensure_ytdlp or partial(tools.ensure_ytdlp, say=echo))(directory)
+
+    def helper(name: str, ensure) -> tuple[Path | None, str]:
+        try:
+            return ensure(directory), (
+                f"there is no {name} on this machine and no build of it to download"
+            )
+        except tools.ToolError as exc:
+            return None, f"{name} could not be had ({exc})"
+
+    ffmpeg, missing = helper("ffmpeg", ensure_ffmpeg or partial(tools.ensure_ffmpeg, say=echo))
     if ffmpeg is None:
         echo(
             f"media: {missing}. Recordings whose picture and sound come separately "
@@ -149,7 +159,14 @@ def make_ytdlp(tools_dir: str | Path, echo: Callable[[str], None],
             "recording's folder from the media cache (index.json there names each "
             "link's folder, and marks these recordings \"no ffmpeg\"), and convert again."
         )
-    return YtDlp(command, ffmpeg)
+    deno, missing = helper("deno", ensure_deno or partial(tools.ensure_deno, say=echo))
+    if deno is None:
+        echo(
+            f"media: {missing}. yt-dlp needs it to run YouTube's JavaScript: without "
+            "it YouTube may offer fewer renditions of a recording, or none. Installing "
+            "deno puts that right for links fetched from then on."
+        )
+    return YtDlp(command, ffmpeg, deno=deno)
 
 
 def _media_resolver(profile, cache_dir: str, *, fetch: bool, recheck: bool, tools_dir: str,
