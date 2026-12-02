@@ -1,3 +1,49 @@
+## 1.11.0 (2026-12-02)
+
+### Feat
+
+- **media**: give yt-dlp the deno it needs for YouTube
+- **tools**: fetch deno, and keep every tool at its release's current build
+- **profile**: download the media behind Bucknell's multimedia_url
+- **import**: media settings in the manifest
+- **upload-client**: send media from the media cache
+- **convert**: fetch media through a cache while converting
+- **convert**: attach downloaded media and keep its link
+- **media**: tell files, recordings, pages and dead links apart
+- **media**: remember what each media link turned out to be
+- **ytdlp**: describe and download a link with yt-dlp
+- **tools**: fetch yt-dlp and ffmpeg for the machine running the import
+- **profiles**: read the [media] settings
+- **profile**: map the faculty colloquium collection as presentations
+- **convert**: return the rows no section of the profile takes
+- **import**: add the import command
+- **collections**: confirm on the server that a sub-collection is under its parent
+- **import**: run a whole import from a manifest
+- **collections**: find, create and link collections on the server
+- **manifest**: read an institution's import manifest
+- **layout**: keep logs, payloads and receipts out of the conversion directory's root
+
+### Fix
+
+- **media**: remember only what was learnt about a link
+- **import**: fetch no media in a dry run
+- **media**: say plainly why a link could not be reached
+- **media**: let yt-dlp contact only the sites it knows
+- **media**: connect only to the addresses that were checked
+- **media**: read an answer only when it is seen to come from a public address
+- **media**: ask only plain public addresses, and check where an answer came from
+- **ytdlp**: never let a link be read as an option
+- **import**: report unconverted rows and stopped runs, and keep the key out of every report
+- **upload-client**: judge each record by its own batch and name the ones not imported
+- **collections**: create and link nothing below a sub-collection whose link failed
+- **convert**: say which records the import restricted, and group repeated notes
+- **import**: write formula-like cells of the failures list as text
+
+### Refactor
+
+- **upload-client**: make the upload a stage that reports every record
+- **convert**: make conversion a stage the manifest run can call
+
 ## 1.10.0 (2026-11-30)
 
 ### Feat
