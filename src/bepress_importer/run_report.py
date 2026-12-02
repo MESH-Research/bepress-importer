@@ -65,6 +65,10 @@ class TroubledBatch:
     collection: str
     file: str
     batch: BatchReport
+    # How many of its records the server was searched for afterwards, and how
+    # many of those are counted as imported on the strength of the search.
+    looked_for: int = 0
+    found: int = 0
 
 
 def _day(stamp: str) -> date:
@@ -129,11 +133,29 @@ def causes(report: RunReport) -> list[Cause]:
 def troubled_batches(report: RunReport) -> list[TroubledBatch]:
     """The batches answered by the gateway alone (HTTP 502, 503, 504) or not at all."""
     return [
-        TroubledBatch(entry.spec.slug, upload.metadata_file.name, batch)
+        TroubledBatch(
+            entry.spec.slug, upload.metadata_file.name, batch,
+            looked_for=sum(1 for o in upload.outcomes
+                           if o.batch == batch.number and o.looked_for),
+            found=sum(1 for o in upload.outcomes
+                      if o.batch == batch.number and o.found_on_server),
+        )
         for entry in report.collections
         for upload in entry.uploads
         for batch in upload.batch_reports
         if batch.sent and (batch.status_code is None or batch.status_code in GATEWAY_STATUSES)
+    ]
+
+
+def found_afterwards(report: RunReport) -> list[tuple[str, str, RecordOutcome]]:
+    """The records counted as imported because the server was searched and has
+    them, with the collection and file of each."""
+    return [
+        (entry.spec.slug, upload.metadata_file.name, outcome)
+        for entry in report.collections
+        for upload in entry.uploads
+        for outcome in upload.outcomes
+        if outcome.found_on_server
     ]
 
 
@@ -259,19 +281,41 @@ def render_report(report: RunReport, manifest_name: str, api_url: str, stamp: st
             "Works stops responding or takes too long while it is working on a request; "
             "“no answer” means the connection ended or timed out on this side first. In "
             "both cases the request had been sent in full, and KC Works may have imported "
-            "part of the batch before it failed, so the records of these batches should "
-            "be looked for on the server before they are sent again."), "",
+            "part of the batch before it failed. So once the file's upload was over, the "
+            "server was searched for every record of these batches: the last column says "
+            "how many were found there, changed since the upload began and with all "
+            "their files. Those are counted as imported and listed in the next section; "
+            "the rest are among the records left to fix."), "",
         ]
         out += _table(
             ["Collection", "File", "Batch", "Records", "Files sent with it", "Request took",
-             "What came back"],
+             "What came back", "Found on the server afterwards"],
             [[f"`{t.collection}`", f"`{t.file}`", f"{t.batch.number} of {t.batch.total}",
               f"{_span(t.batch)} ({t.batch.last - t.batch.first + 1})",
               f"{t.batch.files} ({format_size(t.batch.file_bytes)})" if t.batch.files else "none",
-              _took(t.batch.seconds), _answer(t.batch)] for t in troubled],
+              _took(t.batch.seconds), _answer(t.batch),
+              f"{t.found} of {t.batch.last - t.batch.first + 1}" if t.looked_for
+              else "not known: the server could not be searched"] for t in troubled],
         )
     else:
         out += ["None: every request that was sent got an answer from KC Works itself.", ""]
+
+    confirmed = found_afterwards(report)
+    if confirmed:
+        out += ["## Counted as imported after searching the server", "",
+                ("The server gave no answer of its own for these records: their batch got a "
+                 "gateway error or no answer, or its answer left them out. The upload then "
+                 "searched the server for each by its import-recid and found it, changed "
+                 "since the upload began and with every file that was sent. They are "
+                 "counted as imported in the tables above."), ""]
+        placed: dict[tuple[str, str], list[RecordOutcome]] = {}
+        for collection, file, outcome in confirmed:
+            placed.setdefault((collection, file), []).append(outcome)
+        for (collection, file), outcomes in placed.items():
+            out += [f"### `{collection}/{file}` ({_records(len(outcomes))})", ""]
+            out += [f"- **[{o.import_recid}]** {_line(o.title) or '(no title)'} — "
+                    f"{o.record_url}" for o in outcomes]
+            out += [""]
 
     if report.failures:
         out += ["## Steps that failed as a whole", "",

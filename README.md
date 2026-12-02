@@ -308,8 +308,11 @@ converted/bucknell/
   tables: what went in, collection by collection; what is left to fix, one
   line for each cause with where it struck and why; and the requests the
   gateway answered in place of KC Works (HTTP 502, 503, 504) or that got no
-  answer, with the file, the batch, its records, the files sent with it and
-  how long the request took. Then every record that did not get in is
+  answer, with the file, the batch, its records, the files sent with it,
+  how long the request took and how many of its records were found on the
+  server afterwards. The records counted as imported on the strength of
+  that search are listed with their addresses. Then every record that did
+  not get in is
   listed under its cause, with what is particular to it: the value the
   server rejected, the file it could not find and the name it looked for,
   the deleted record in the way. It is named for the day of the run; a
@@ -326,8 +329,18 @@ converted/bucknell/
   are rows too: `collection-failed`, `conversion-failed`, `upload-failed`,
   and `interrupted` for the file a stopped run was on. The file is written
   even when it has only its header.
-- A record the server's answer does not mention is listed as `failed` even
-  when its batch was accepted: nothing confirms it got in.
+- When an upload does not learn what became of a record (its batch got a
+  gateway error, HTTP 502, 503 or 504, or no answer at all, or the batch
+  was accepted and the answer leaves the record out), it searches the
+  server for the record by its `import-recid` once the file's upload is
+  over. A record that is there, changed since the upload began and with
+  every file that was sent, is counted as imported: it is in the receipts
+  (marked `found_by_search`), and its held-back files are matched to it.
+  One that is there from an earlier import, or without all its files, is
+  listed as not imported and says which record was found. One that is not
+  there, or could not be searched for, stays `failed` or `not-sent` and
+  says what the search came to. The search is made with the import key,
+  or without it if the server turns the key away.
 - The server's answer is matched to records by `import-recid`. Records that
   share one are named in the log and the summary (`duplicate_recids`); two
   sent in the same request cannot be told apart, and are listed as `failed`

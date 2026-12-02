@@ -6,8 +6,10 @@ this "server" afterwards.
 """
 
 import json
+import re
+from datetime import UTC, datetime
 from email import message_from_bytes
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 import requests
 from requests.adapters import BaseAdapter
@@ -38,6 +40,14 @@ class FakeKCWorks(BaseAdapter):
         self.import_status = None  # force this status on every import request
         self.import_message = "Refused."  # what the server says with a forced status
         self.error = None  # raise this on every request
+        self.records = {}  # KC Works id -> the record as the search shows it
+        self.searches = []  # the query of every search of the records
+        self.dropped = set()  # recids neither imported nor mentioned in the answer
+        self.gateway_after = None  # import this many records of a request, then HTTP 502
+        self.lose_files = set()  # recids imported without their files
+        self.search_status = None  # force this status on every search
+        self.search_refuses_key = False  # the search turns away a request with a key
+        self.search_error = None  # raise this on every search
         self._requests_made = 0
 
     # -- building the fixture -------------------------------------------------
@@ -52,6 +62,22 @@ class FakeKCWorks(BaseAdapter):
                 "members_visibility": "public",
             }),
             "children_allow": children_allow, "parent": parent, "revision": 1,
+        }
+        return self
+
+    def add_record(self, slug, recid, updated="2020-01-01T00:00:00+00:00", files=(),
+                   scheme="import-recid", title=None):
+        """A record that is on the server already; `files` are sizes in bytes."""
+        number = len(self.records) + 1
+        kc_id = f"kc-{recid}" if f"kc-{recid}" not in self.records else f"kc-{recid}-{number}"
+        self.records[kc_id] = {
+            "id": kc_id, "created": updated, "updated": updated,
+            "links": {"self_html": f"{HOST}/records/{kc_id}"},
+            "metadata": {"title": title or f"Record {recid}",
+                         "identifiers": [{"identifier": recid, "scheme": scheme}]},
+            "files": {"enabled": bool(files), "count": len(files),
+                      "total_bytes": sum(files)},
+            "parent": {"communities": {"default": f"uuid-{slug}"}},
         }
         return self
 
@@ -90,6 +116,8 @@ class FakeKCWorks(BaseAdapter):
                 status, payload = self._update(request, parts[2])
             elif request.method == "POST" and parts[3:] == ["actions", "join-request"]:
                 status, payload = self._join(request, parts[2])
+        elif request.method == "GET" and parts == ["api", "records"]:
+            status, payload = self._search(request)
         elif request.method == "POST" and parts[:2] == ["api", "import"] and len(parts) == 3:
             status, payload = self._import(request, parts[2])
         return self._respond(request, status, payload)
@@ -97,10 +125,35 @@ class FakeKCWorks(BaseAdapter):
     def close(self):
         pass
 
+    def _search(self, request):
+        """The records with one of the quoted values among their identifiers,
+        whatever the scheme, as the real search answers such a query."""
+        query = parse_qs(urlparse(request.url).query)
+        self.searches.append(query.get("q", [""])[0])
+        if self.search_error is not None:
+            raise self.search_error
+        if self.search_status is not None:
+            return self.search_status, {"status": self.search_status, "message": "No."}
+        if self.search_refuses_key and request.headers.get("Authorization"):
+            return 403, {"status": 403, "message": "Permission denied."}
+        wanted = set(re.findall(r'"([^"]*)"', self.searches[-1]))
+        size = int(query.get("size", ["10"])[0])
+        hits = [
+            record for record in self.records.values()
+            if wanted & {i["identifier"] for i in record["metadata"]["identifiers"]}
+        ]
+        return 200, {"hits": {"total": len(hits), "hits": hits[:size]}}
+
     def _respond(self, request, status, payload):
         response = requests.Response()
         response.status_code = status
         response.headers["Content-Type"] = "application/json"
+        if isinstance(payload, str):
+            response.headers["Content-Type"] = "text/html"
+            response._content = payload.encode("utf-8")
+            response.request = request
+            response.url = request.url
+            return response
         response._content = json.dumps(payload).encode("utf-8")
         response.request = request
         response.url = request.url
@@ -230,6 +283,10 @@ class FakeKCWorks(BaseAdapter):
         none_go_in = bool(bad) and form.get("all_or_none") == "true"
         data, errors = [], []
         for index, (recid, record) in enumerate(zip(recids, records, strict=True)):
+            if self.gateway_after is not None and index >= self.gateway_after:
+                return 502, "<html><head><title>502 Bad Gateway</title></head></html>"
+            if recid in self.dropped:
+                continue
             if recid in self.reject or none_go_in:
                 errors.append({
                     "item_index": index, "record_id": None, "source_id": recid,
@@ -237,14 +294,29 @@ class FakeKCWorks(BaseAdapter):
                 })
                 continue
             self.imported.setdefault(slug, []).append(record)
-            for key in (record.get("files") or {}).get("entries") or {}:
+            entries = (record.get("files") or {}).get("entries") or {}
+            for key in entries:
                 self.files.setdefault(slug, {})[key] = files.get(key)
+            kept = [] if recid in self.lose_files else [
+                len(files.get(key) or b"") for key in entries
+            ]
+            now = datetime.now(UTC).isoformat()
+            self.records[f"kc-{recid}"] = {
+                "id": f"kc-{recid}", "created": now, "updated": now,
+                "links": {"self_html": f"{HOST}/records/kc-{recid}"},
+                "metadata": {"title": record.get("metadata", {}).get("title", ""),
+                             "identifiers": record.get("metadata", {}).get("identifiers", [])},
+                "files": {"enabled": bool(kept), "count": len(kept), "total_bytes": sum(kept)},
+                "parent": {"communities": {"default": f"uuid-{slug}"}},
+            }
             if recid in self.silent_about:
                 continue
             data.append({
                 "item_index": index, "record_id": f"kc-{recid}", "source_id": recid,
                 "record_url": f"{HOST}/records/kc-{recid}", "errors": [],
             })
+        if self.gateway_after is not None:
+            return 502, "<html><head><title>502 Bad Gateway</title></head></html>"
         status = 201 if not errors else 400 if not data else 207
         return status, {
             "status": "success" if status == 201 else "error",

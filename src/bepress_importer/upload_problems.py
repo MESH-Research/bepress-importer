@@ -10,7 +10,7 @@ from __future__ import annotations
 import difflib
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from bepress_importer.upload_client import BatchReport
 
@@ -29,10 +29,22 @@ class Problem:
     detail: str = ""
     # The fate of a whole batch rather than a fault found in this record.
     whole_batch: bool = False
+    # The upload did not learn what became of the record: the server may have it.
+    look_on_server: bool = False
 
 
 # Statuses that come from the gateway in front of KC Works, not from KC Works.
 GATEWAY_STATUSES = (502, 503, 504)
+
+# What the upload does about a record whose fate it did not learn.
+_SEARCHED = (
+    "When an upload does not learn what became of a record, it searches the server "
+    "for it afterwards. A record it finds there, changed since the upload began and "
+    "with all the files that were sent, is counted as imported and is not in this "
+    "list. The records listed here were not found, or could not be looked for: what "
+    "the search came to is said beside each. Those that are not there need sending "
+    "again."
+)
 
 _DELETED = re.compile(r"\(id=([^)\s]+)\).*?removal date:\s*(\d{4}-\d{2}-\d{2})", re.DOTALL)
 
@@ -239,12 +251,12 @@ def batch_problem(report: BatchReport) -> Problem:
             why=(
                 "The request was sent, but the connection ended or timed out before "
                 "any answer arrived. That says nothing about what the server did with "
-                "the records: it may have imported all of them, some, or none. They "
-                "are counted as not imported because nothing confirms otherwise. Look "
-                "for them on the server before sending them again."
+                "the records: it may have imported all of them, some, or none. "
+                + _SEARCHED
             ),
             detail=f"What happened to the request: {_one_line(report.message, 300)}",
             whole_batch=True,
+            look_on_server=True,
         )
     if report.status_code in GATEWAY_STATUSES:
         return Problem(
@@ -254,13 +266,13 @@ def batch_problem(report: BatchReport) -> Problem:
                 f"HTTP {report.status_code} is not an answer from KC Works. It comes "
                 "from the web server (nginx) that stands in front of it, and means KC "
                 "Works stopped answering, or took too long, while it was still working "
-                "on the request. No word came back about any record, so every record "
-                "of the batch is counted as not imported. KC Works may nonetheless "
-                "have created some of them before it failed, the earlier records of "
-                "the batch first. Look for them on the server before sending the batch "
-                "again. Each such request is in this report's table of gateway errors."
+                "on the request. No word came back about any record, though KC Works "
+                "may have created some of them before it failed, the earlier records "
+                "of the batch first. " + _SEARCHED + " Each such request is in this "
+                "report's table of gateway errors."
             ),
             whole_batch=True,
+            look_on_server=True,
         )
     said = _one_line(report.message, 500)
     return Problem(
@@ -303,8 +315,7 @@ def unanswered_problem(report: BatchReport, record: dict) -> Problem:
     why = (
         f"The server accepted the batch (HTTP {report.status_code}), but its answer "
         "lists these records neither among those it imported nor among those it "
-        "refused. Nothing confirms that they were created, so they are counted as not "
-        "imported; look for them on the server."
+        "refused. " + _SEARCHED
     )
     if embargoed:
         # Seen on staging in December 2026: every embargoed record, and no other,
@@ -312,7 +323,9 @@ def unanswered_problem(report: BatchReport, record: dict) -> Problem:
         why += (
             " Every record in this group carries an active embargo, and the server "
             "has been seen to leave out exactly the embargoed records of a batch "
-            "without creating them or saying why. The embargo, as it is sent (an "
+            "without creating them or saying why. (An embargoed record may also be "
+            "hidden from a search made without the right to see it.) The embargo, as "
+            "it is sent (an "
             "`access.embargo` with no `access.record` or `access.files` setting beside "
             "it), is the most likely cause."
         )
@@ -324,6 +337,7 @@ def unanswered_problem(report: BatchReport, record: dict) -> Problem:
         ),
         why=why,
         detail=f"Embargoed until {embargo.get('until')}." if embargoed else "",
+        look_on_server=True,
     )
 
 
@@ -340,4 +354,45 @@ def shared_id_problem(recid: str, count: int) -> Problem:
             "for what is there under that id, and give the records ids of their own."
         ),
         detail=f"{count} records of the batch carry the import-recid `{recid}`.",
+    )
+
+
+def with_note(problem: Problem, note: str) -> Problem:
+    """The problem with something more said of this record."""
+    return replace(problem, detail=f"{problem.detail} {note}".strip())
+
+
+def found_older_problem(record_id: str, record_url: str, changed: str) -> Problem:
+    """The problem of a record that is on the server, but from before this upload."""
+    return Problem(
+        key="found-older",
+        title="On the server already, but not changed by this upload",
+        why=(
+            "The upload did not learn what became of these records (their batch got a "
+            "gateway error or no answer, or the server's answer left them out), so it "
+            "searched the server for each. A record with the same import-recid is "
+            "there, but the server last changed it before this upload began. It is "
+            "therefore the work of an earlier import, and nothing shows that what was "
+            "sent this time was applied to it, so these are counted as not imported. "
+            "If the record already there is what is wanted, nothing more needs doing; "
+            "otherwise send these again."
+        ),
+        detail=f"On the server as `{record_id}` ({record_url}), last changed {changed}.",
+    )
+
+
+def found_incomplete_problem(record_id: str, record_url: str, files: str) -> Problem:
+    """The problem of a record that is on the server without all its files."""
+    return Problem(
+        key="found-incomplete",
+        title="On the server, but without all of its files",
+        why=(
+            "The upload did not learn what became of these records, so it searched the "
+            "server for each. The record was created by this upload, but the server "
+            "does not show all the files that were sent with it: most likely the "
+            "server failed while it was still storing them. A record without its files "
+            "is not counted as imported. Each needs its files adding on the server, or "
+            "removing there and sending again."
+        ),
+        detail=f"On the server as `{record_id}` ({record_url}): {files}.",
     )

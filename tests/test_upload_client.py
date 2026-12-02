@@ -393,6 +393,15 @@ class BatchTransport(BaseAdapter):
         self.requests = []
 
     def send(self, request, **kwargs):
+        if request.method == "GET":
+            # A search of the records, made after a batch got no answer: none are there.
+            response = requests.Response()
+            response.status_code = 200
+            response.headers["Content-Type"] = "application/json"
+            response._content = b'{"hits": {"hits": [], "total": 0}}'
+            response.request = request
+            response.url = request.url
+            return response
         self.requests.append(request)
         outcome = self.replies.get(len(self.requests), 201)
         if isinstance(outcome, Exception):

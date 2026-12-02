@@ -374,7 +374,7 @@ class TestTheUploadClientCommand:
 
         from bepress_importer.cli import cli
 
-        server.silent_about = {"2"}
+        server.dropped = {"2"}
         path = write(tmp_path, [a_record("1"), a_record("2", "The Quiet One")])
         result = CliRunner().invoke(
             cli, ["upload-client", str(path), "--collection-id", "coll", "--api-url", HOST],
@@ -534,3 +534,212 @@ class TestARecordRefusedOnlyBecauseOfItsBatch:
             [BatchReport(1, 1, 1, 1, 400, "Some records could not be imported.")], {},
         )
         assert companion.problems[0].key != wholesale.problems[0].key
+
+
+def with_files(recid, *names, held_back=()):
+    """A record whose files (each of seven bytes) are in the archive."""
+    files = {"enabled": bool(names), "entries": {
+        name: {"key": name, "size": 7, "source": f"s3://bkt/{recid}/{name}"} for name in names
+    }}
+    if held_back:
+        files["held_back"] = [{"key": name, "size": 7, "source": f"s3://bkt/{recid}/0-{name}"}
+                              for name in held_back]
+    return a_record(recid, files=files)
+
+
+@pytest.fixture
+def archive(server, monkeypatch):
+    """A server, and an archive every file can be fetched from."""
+    def download(source, destination, client=None):
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(b"content")
+
+    monkeypatch.setattr(s3, "download", download)
+    return server
+
+
+def said_of(outcome):
+    return " ".join(f"{p.title} {p.why} {p.detail}" for p in outcome.problems)
+
+
+class TestLookingOnTheServerAfterAGatewayError:
+    def test_records_that_got_in_before_the_gateway_failed_are_imported(self, server, tmp_path):
+        server.gateway_after = 2
+        result = upload(write(tmp_path, FIVE))
+        assert states(result.outcomes) == [
+            ("1", "imported"), ("2", "imported"), ("3", "failed"), ("4", "failed"),
+            ("5", "failed"),
+        ]
+        assert (result.imported, result.failed) == (2, 3)
+        assert not result.success
+
+    def test_a_record_found_there_has_its_address(self, server, tmp_path):
+        server.gateway_after = 2
+        result = upload(write(tmp_path, FIVE))
+        assert result.outcomes[0].record_url == f"{HOST}/records/kc-1"
+
+    def test_it_is_marked_as_found_rather_than_answered_for(self, server, tmp_path):
+        server.gateway_after = 2
+        result = upload(write(tmp_path, FIVE))
+        assert [o.found_on_server for o in result.outcomes] == [True, True, False, False, False]
+        assert result.outcomes[0].problems == []
+
+    def test_an_upload_the_server_answered_for_has_nothing_found_afterwards(
+        self, server, tmp_path
+    ):
+        result = upload(write(tmp_path, FIVE))
+        assert not any(o.found_on_server or o.looked_for for o in result.outcomes)
+
+    def test_a_whole_batch_that_got_in_makes_the_upload_a_success_of_records(
+        self, server, tmp_path
+    ):
+        server.gateway_after = 5
+        result = upload(write(tmp_path, FIVE))
+        assert (result.imported, result.failed, result.not_sent) == (5, 0, 0)
+
+    def test_each_batch_is_looked_into(self, server, tmp_path):
+        server.gateway_after = 1
+        result = upload(write(tmp_path, FIVE), batch_size=2)
+        assert [o.import_recid for o in result.outcomes if o.state == "imported"] == [
+            "1", "3", "5",
+        ]
+
+    def test_the_receipts_have_the_records_found(self, server, tmp_path):
+        server.gateway_after = 1
+        result = upload(write(tmp_path, FIVE))
+        receipts = json.loads(result.receipts_path.read_text())
+        assert receipts["1"]["record_id"] == "kc-1"
+        assert receipts["1"]["record_url"] == f"{HOST}/records/kc-1"
+        assert "2" not in receipts
+
+    def test_a_record_that_is_not_there_says_it_was_looked_for(self, server, tmp_path):
+        server.gateway_after = 1
+        result = upload(write(tmp_path, FIVE))
+        missing = result.outcomes[1]
+        assert missing.looked_for
+        before = record_outcomes(
+            [a_record("2")], [BatchReport(1, 1, 1, 1, 502, "Bad Gateway")], {}
+        )[0]
+        assert said_of(missing) != said_of(before)
+
+    def test_a_batch_with_no_response_is_looked_into_too(self, server, tmp_path):
+        server.add_record("coll", "3", updated="2999-01-01T00:00:00+00:00")
+        server.no_response_for = {"3"}
+        result = upload(write(tmp_path, FIVE), batch_size=2)
+        assert states(result.outcomes)[2:4] == [("3", "imported"), ("4", "not-sent")]
+
+
+class TestARecordThatWasThereAlready:
+    def test_it_is_not_counted_as_imported_by_this_run(self, server, tmp_path):
+        server.add_record("coll", "3", updated="2020-01-01T00:00:00+00:00")
+        server.import_status = 502
+        result = upload(write(tmp_path, FIVE))
+        assert result.imported == 0
+        third = result.outcomes[2]
+        assert third.state == "failed"
+        assert not third.found_on_server
+
+    def test_it_says_which_record_is_there(self, server, tmp_path):
+        server.add_record("coll", "3", updated="2020-01-01T00:00:00+00:00")
+        server.import_status = 502
+        result = upload(write(tmp_path, FIVE))
+        assert "kc-3" in said_of(result.outcomes[2])
+        assert "kc-3" not in said_of(result.outcomes[1])
+
+    def test_it_has_a_cause_of_its_own(self, server, tmp_path):
+        server.add_record("coll", "3", updated="2020-01-01T00:00:00+00:00")
+        server.import_status = 502
+        result = upload(write(tmp_path, FIVE))
+        assert result.outcomes[2].problems[0].key != result.outcomes[1].problems[0].key
+
+
+class TestARecordFoundWithoutItsFiles:
+    def test_a_record_with_all_its_files_is_imported(self, archive, tmp_path):
+        archive.gateway_after = 1
+        result = upload(write(tmp_path, [with_files("1", "Paper.pdf", "Data.csv"),
+                                         with_files("2", "Essay.pdf")]))
+        assert states(result.outcomes) == [("1", "imported"), ("2", "failed")]
+
+    def test_a_record_that_lost_its_files_is_not(self, archive, tmp_path):
+        archive.gateway_after = 1
+        archive.lose_files = {"1"}
+        result = upload(write(tmp_path, [with_files("1", "Paper.pdf"), with_files("2")]))
+        first = result.outcomes[0]
+        assert first.state == "failed"
+        assert not first.found_on_server
+        assert "kc-1" in said_of(first)
+
+    def test_it_has_a_cause_of_its_own(self, archive, tmp_path):
+        archive.gateway_after = 1
+        archive.lose_files = {"1"}
+        result = upload(write(tmp_path, [with_files("1", "Paper.pdf"), with_files("2")]))
+        assert result.outcomes[0].problems[0].key != result.outcomes[1].problems[0].key
+
+
+class TestARecordTheAnswerLeftOut:
+    def test_one_that_is_on_the_server_is_imported(self, server, tmp_path):
+        server.silent_about = {"2"}
+        result = upload(write(tmp_path, FIVE))
+        assert result.imported == 5
+        assert result.outcomes[1].found_on_server
+        assert result.outcomes[1].record_url == f"{HOST}/records/kc-2"
+
+    def test_one_that_is_not_there_stays_failed_and_says_it_was_looked_for(
+        self, server, tmp_path
+    ):
+        server.dropped = {"2"}
+        result = upload(write(tmp_path, FIVE))
+        assert states(result.outcomes)[1] == ("2", "failed")
+        assert result.outcomes[1].looked_for
+
+
+class TestRecordsThatAreNotLookedFor:
+    def test_a_batch_the_server_refused_is_taken_at_its_word(self, server, tmp_path):
+        server.add_record("coll", "3", updated="2999-01-01T00:00:00+00:00")
+        server.import_status = 400
+        result = upload(write(tmp_path, FIVE))
+        assert result.imported == 0
+        assert not any(o.looked_for for o in result.outcomes)
+
+    def test_a_record_the_server_refused_is_taken_at_its_word(self, server, tmp_path):
+        server.add_record("coll", "3", updated="2999-01-01T00:00:00+00:00")
+        server.reject = {"3": TITLE_MISSING}
+        result = upload(write(tmp_path, FIVE), all_or_none=False)
+        assert states(result.outcomes)[2] == ("3", "failed")
+        assert not result.outcomes[2].looked_for
+
+
+class TestAServerThatCannotBeSearchedAfterwards:
+    def test_the_records_stay_as_they_were_and_say_they_could_not_be_looked_for(
+        self, server, tmp_path
+    ):
+        server.gateway_after = 2
+        server.search_status = 500
+        result = upload(write(tmp_path, FIVE))
+        assert result.imported == 0
+        assert not any(o.looked_for for o in result.outcomes)
+        server.search_status = None
+        looked = upload(write(tmp_path, FIVE, name="again.json"))
+        assert said_of(result.outcomes[4]) != said_of(looked.outcomes[4])
+
+    def test_the_upload_still_finishes_with_its_receipts(self, server, tmp_path):
+        import requests
+
+        server.gateway_after = 2
+        server.search_error = requests.ConnectionError("no route to host")
+        result = upload(write(tmp_path, FIVE))
+        assert result.receipts_path.is_file()
+        assert result.failed == 5
+
+
+class TestHeldBackFilesOfARecordFoundAfterwards:
+    def test_they_are_matched_to_the_record_that_was_found(self, archive, tmp_path):
+        import csv
+
+        archive.gateway_after = 1
+        upload(write(tmp_path, [with_files("1", "Paper.pdf", held_back=["Permission.pdf"])]),
+               held_back_dir=str(tmp_path / "held"), file_cache=str(tmp_path / "cache"))
+        with open(tmp_path / "held" / "index.csv", newline="", encoding="utf-8") as handle:
+            (row,) = list(csv.DictReader(handle))
+        assert row["kcworks_record_id"] == "kc-1"
+        assert row["kcworks_record_url"] == f"{HOST}/records/kc-1"

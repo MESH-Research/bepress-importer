@@ -11,6 +11,7 @@ import time
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import click
@@ -18,6 +19,7 @@ import click
 from bepress_importer.layout import receipts_path as default_receipts_path
 from bepress_importer.record_files import format_size, parse_size
 from bepress_importer.serialize import backup_existing, write_json
+from bepress_importer.server_check import LookupFailed, ServerRecord, find_records
 from bepress_importer.upload import UploadResult
 from bepress_importer.upload_client import BatchReport
 from bepress_importer.upload_files import record_bytes, skipped_files
@@ -25,9 +27,12 @@ from bepress_importer.upload_problems import (
     Problem,
     batch_problem,
     companion_problem,
+    found_incomplete_problem,
+    found_older_problem,
     record_problems,
     shared_id_problem,
     unanswered_problem,
+    with_note,
 )
 
 IMPORTED, FAILED, NOT_SENT = "imported", "failed", "not-sent"
@@ -48,6 +53,10 @@ class RecordOutcome:
     problems: list[Problem] = field(default_factory=list)
     # The number of the batch it travelled in.
     batch: int = 0
+    # The server was searched for it after the upload, its fate being unknown.
+    looked_for: bool = False
+    # It is imported on the strength of that search, not of the server's answer.
+    found_on_server: bool = False
 
 
 @dataclass
@@ -173,6 +182,87 @@ def record_outcomes(records: list[dict], reports: list[BatchReport],
     return outcomes
 
 
+# How far the server's clock and this one may disagree about "since the upload began".
+CLOCK_SLACK = timedelta(minutes=5)
+
+
+def _not_as_sent(there: ServerRecord, record: dict, started: datetime) -> Problem | None:
+    """Why a record found on the server does not count as imported by this
+    upload; None when it does."""
+    if there.updated is None or there.updated < started - CLOCK_SLACK:
+        changed = f"{there.updated:%Y-%m-%d %H:%M} UTC" if there.updated else "at a time unknown"
+        return found_older_problem(there.record_id, there.record_url, changed)
+    block = record.get("files") if isinstance(record.get("files"), dict) else {}
+    entries = (block.get("entries") or {}) if block.get("enabled") else {}
+    if not entries:
+        return None
+    sizes = [entry.get("size") for entry in entries.values()]
+    sent_bytes = sum(sizes) if all(isinstance(size, int) for size in sizes) else None
+    if there.files is None:
+        files = f"the server does not show its files ({len(entries)} were sent)"
+    elif there.files != len(entries):
+        files = f"it has {there.files} of the {len(entries)} file(s) that were sent"
+    elif None not in (sent_bytes, there.file_bytes) and there.file_bytes != sent_bytes:
+        files = (f"its files come to {format_size(there.file_bytes)}, where "
+                 f"{format_size(sent_bytes)} were sent")
+    else:
+        return None
+    return found_incomplete_problem(there.record_id, there.record_url, files)
+
+
+def look_on_server(upload: FileUpload, records: list[dict], receipts: dict[str, dict],
+                   api_url: str, api_key: str | None, started: datetime,
+                   session=None) -> dict[str, dict]:
+    """Search the server for the records whose fate the upload did not learn.
+
+    A record found there, changed since `started` and with the files that
+    were sent, becomes imported, and a receipt for it is added to `receipts`
+    and returned. Every other record says what the search came to.
+    """
+    counted = Counter(_recid(record) for record in records)
+    doubtful = [
+        (outcome, record) for outcome, record in zip(upload.outcomes, records, strict=True)
+        if outcome.state != IMPORTED and outcome.problems
+        and outcome.problems[0].look_on_server
+        # Records that share an id cannot be told apart on the server either.
+        and outcome.import_recid and counted[outcome.import_recid] == 1
+    ]
+    if not doubtful:
+        return {}
+    try:
+        on_server = find_records([outcome.import_recid for outcome, _ in doubtful],
+                                 api_url, api_key, session=session)
+    except LookupFailed as exc:
+        for outcome, _ in doubtful:
+            outcome.problems[0] = with_note(
+                outcome.problems[0],
+                f"The server could not be searched for it afterwards ({exc}), so "
+                "whether it is there is not known.",
+            )
+        return {}
+    confirmed: dict[str, dict] = {}
+    for outcome, record in doubtful:
+        outcome.looked_for = True
+        there = on_server.get(outcome.import_recid)
+        if there is None:
+            outcome.problems[0] = with_note(
+                outcome.problems[0], "Searched for on the server afterwards: it is not there."
+            )
+            continue
+        problem = _not_as_sent(there, record, started)
+        if problem is not None:
+            outcome.problems.insert(0, problem)
+            continue
+        outcome.state, outcome.reason, outcome.problems = IMPORTED, "", []
+        outcome.record_url, outcome.found_on_server = there.record_url, True
+        confirmed[outcome.import_recid] = {
+            "record_id": there.record_id, "record_url": there.record_url, "errors": [],
+            "found_by_search": True,
+        }
+    receipts.update(confirmed)
+    return confirmed
+
+
 def load_records(metadata_file: str | Path, reporter=None) -> list[dict]:
     """The records of a metadata file, which must be a JSON array."""
     import json
@@ -275,12 +365,14 @@ def upload_file(
     from bepress_importer import s3
     from bepress_importer.media import MediaCache
     from bepress_importer.upload_client import (
+        make_session,
         split_batches,
         upload_batches_via_client,
         upload_collection_via_client,
     )
     from bepress_importer.upload_files import FileCache, HeldBackStore
 
+    began = datetime.now(UTC)
     byte_limit = parse_size(batch_bytes)
     if records is None:
         records = load_records(metadata_file, reporter)
@@ -332,7 +424,16 @@ def upload_file(
         echo(outcome.message)
         return outcome
 
+    def search(receipts: dict[str, dict]) -> dict[str, dict]:
+        found = look_on_server(outcome, records, receipts, api_url, api_key, began,
+                               session=make_session())
+        if found:
+            echo(f"found on the server after the upload, and counted as imported: "
+                 f"{len(found)} record(s) whose batch got no answer of its own")
+        return found
+
     reports: list[BatchReport] = []
+    store = HeldBackStore(Path(held_back_dir)) if holding else None
     if batched:
         def on_batch(report: BatchReport) -> None:
             reports.append(report)
@@ -354,7 +455,7 @@ def upload_file(
                 FileCache(Path(file_cache), s3.download, MediaCache(Path(media_cache)))
                 if has_files else None
             ),
-            held_back=HeldBackStore(Path(held_back_dir)) if holding else None,
+            held_back=store,
             collection=metadata_file.stem,
         )
         if holding:
@@ -379,6 +480,7 @@ def upload_file(
             outcome.batch_reports = [BatchReport(1, 1, 1, len(records), None, str(exc),
                                                  seconds=time.monotonic() - started)]
             outcome.outcomes = record_outcomes(records, outcome.batch_reports, {})
+            search({})
             return outcome
         reports.append(
             BatchReport(1, 1, 1, len(records), result.status_code, result.message,
@@ -390,7 +492,13 @@ def upload_file(
     outcome.status_code = result.status_code
     outcome.message = result.message
     outcome.outcomes = record_outcomes(records, reports, result.receipts)
-    outcome.success = result.success and outcome.imported == len(records)
+    found = search(result.receipts)
+    if found and store:
+        store.note_receipts(found)
+        store.write_index()
+    # An upload whose batches were not all answered for is still a success
+    # when every record turned out to be on the server.
+    outcome.success = (result.success or bool(found)) and outcome.imported == len(records)
     outcome.receipts_path, outcome.receipts_backup = finish_upload(
         result, metadata_file, receipts, reporter, batched=batched, echo=echo
     )

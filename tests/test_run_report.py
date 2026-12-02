@@ -245,7 +245,7 @@ class TestTroubledBatches:
 class TestTheReport:
     def test_the_summary_table_has_each_collection_and_a_total(self, server, tmp_path):
         server.reject = {"2404131": TITLE_MISSING}
-        server.silent_about = {"2404130"}
+        server.dropped = {"2404130"}
         text = text_of(run(tmp_path, TOP, replace(JOURNAL, upload=PARTIAL), MINI))
         # The journal takes its records one by one; mini is sent all-or-none.
         assert row_for(text, "inst-journal")[1:] == ["2", "0", "2"]
@@ -329,3 +329,38 @@ class TestTheReport:
         server.import_message = f"Bad token {KEY}"
         text = text_of(run(tmp_path, TOP, JOURNAL))
         assert KEY not in text
+
+
+class TestRecordsFoundOnTheServerAfterwards:
+    def test_they_are_counted_as_imported(self, server, tmp_path):
+        server.gateway_after = 1
+        report = run(tmp_path, TOP, JOURNAL)
+        (journal,) = [t for t in collection_totals(report) if t.slug == "inst-journal"]
+        assert (journal.converted, journal.imported, journal.not_imported) == (2, 1, 1)
+
+    def test_the_batch_says_how_many_of_its_records_were_found(self, server, tmp_path):
+        server.gateway_after = 1
+        (batch,) = troubled_batches(run(tmp_path, TOP, JOURNAL))
+        assert (batch.looked_for, batch.found) == (2, 1)
+
+    def test_a_batch_that_could_not_be_looked_into_says_so(self, server, tmp_path):
+        server.gateway_after = 1
+        server.search_status = 500
+        (batch,) = troubled_batches(run(tmp_path, TOP, JOURNAL))
+        assert (batch.looked_for, batch.found) == (0, 0)
+
+    def test_only_the_ones_that_are_not_there_are_left_to_fix(self, server, tmp_path):
+        server.gateway_after = 1
+        (cause,) = causes(run(tmp_path, TOP, JOURNAL))
+        assert [o.import_recid for place in cause.places for o in place.outcomes] == ["2404131"]
+
+    def test_the_report_lists_them_with_where_they_are(self, server, tmp_path):
+        server.gateway_after = 1
+        text = text_of(run(tmp_path, TOP, JOURNAL))
+        assert "Giving It Away" in text
+        assert f"{HOST}/records/kc-2404130" in text
+
+    def test_the_summary_table_counts_them_in(self, server, tmp_path):
+        server.gateway_after = 1
+        text = text_of(run(tmp_path, TOP, JOURNAL))
+        assert row_for(text, "inst-journal")[1:] == ["2", "1", "1"]
