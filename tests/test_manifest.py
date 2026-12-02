@@ -465,3 +465,41 @@ files_listing = "{root}/listing.txt"
         for name in ("key.txt", "profile.toml", "listing.txt"):
             (tmp_path / name).write_text("x")
         assert len(missing_paths(self.manifest(tmp_path))) == 1
+
+
+class TestMediaSettings:
+    def test_media_is_fetched_into_media_cache_unless_told_otherwise(self, tmp_path):
+        convert = load(tmp_path, MINIMAL).collections[0].convert
+        assert convert.media_cache == "media-cache"
+        assert convert.media_fetch is True
+        assert convert.media_recheck is False
+        assert convert.tools == "tools"
+
+    def test_every_media_setting_can_be_given(self, tmp_path):
+        manifest = load(tmp_path, minimal_with('''
+[convert]
+media_cache = "/big/disk/media"
+media_fetch = false
+media_recheck = true
+tools = "bin"
+'''))
+        convert = manifest.collections[0].convert
+        assert convert.media_cache == "/big/disk/media"
+        assert convert.media_fetch is False
+        assert convert.media_recheck is True
+        assert convert.tools == "bin"
+
+    def test_a_collection_can_have_media_settings_of_its_own(self, tmp_path):
+        manifest = load(tmp_path, minimal_with(
+            '\n[convert]\nmedia_cache = "media"\n',
+            collection_extra='\n  [collection.convert]\n  media_fetch = false\n',
+        ))
+        convert = manifest.collections[0].convert
+        assert (convert.media_cache, convert.media_fetch) == ("media", False)
+
+    @pytest.mark.parametrize(
+        "line", ['media_fetch = "no"', "media_recheck = 1", "media_cache = true", "tools = 3"]
+    )
+    def test_a_setting_of_the_wrong_kind_is_a_problem(self, tmp_path, line):
+        found = problems(tmp_path, minimal_with(f"\n[convert]\n{line}\n"))
+        assert any(line.split(" ")[0] in problem for problem in found)

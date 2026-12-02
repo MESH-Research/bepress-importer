@@ -288,6 +288,10 @@ def _conversion_stage(report: RunReport, output: Path, only: tuple[str, ...],
                 cover_page_pdfs=settings.cover_page_pdfs,
                 size_limit=settings.size_limit,
                 restrict_files=spec.access.files == "restricted",
+                media_cache=str(expand(settings.media_cache)),
+                media_fetch=settings.media_fetch,
+                media_recheck=settings.media_recheck,
+                tools_dir=str(expand(settings.tools)),
                 echo=log.indented,
             )
         except Exception as exc:  # noqa: BLE001 - one failure must not stop the rest
@@ -380,6 +384,7 @@ def _upload_one(path: Path, spec: CollectionSpec, api_url: str, api_key: str | N
             batch_size=settings.batch,
             batch_bytes=settings.batch_bytes,
             file_cache=str(expand(settings.file_cache)),
+            media_cache=str(expand(spec.convert.media_cache)),
             held_back_dir=str(expand(settings.held_back)),
             dry_run=dry_run,
             reporter=reporter,

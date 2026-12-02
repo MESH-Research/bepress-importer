@@ -224,6 +224,65 @@ class TestSettingsReachTheStages:
         assert report["as_of"] == "2026-07-28"
 
 
+MEDIA_LINK = "https://media.example.org/media/talk/1_abcdefgh"
+
+
+def a_talk_with_media(tmp_path, **convert):
+    """A collection whose one row links to a recording, the profile that
+    says so, and a media cache that already holds the recording."""
+    from bepress_importer.media import FILE, MediaCache, MediaOutcome
+
+    (tmp_path / "talks.csv").write_text(
+        "context_key,title,multimedia_url,author1_fname,author1_lname\n"
+        f"77,A talk,{MEDIA_LINK},Ada,Lovelace\n"
+    )
+    (tmp_path / "talks.toml").write_text('''
+[profile]
+name = "talks"
+[media]
+column = "multimedia_url"
+[defaults]
+record_id.column = "context_key"
+[[sheet]]
+match = "*"
+collection = "talks"
+[sheet.resource_type]
+constant = "presentation-other"
+[[sheet.field]]
+source = "title"
+target = "/metadata/title"
+''')
+    cache = MediaCache(tmp_path / "my-media")
+    cache.directory(MEDIA_LINK).mkdir(parents=True)
+    (cache.directory(MEDIA_LINK) / "Talk.mp4").write_bytes(b"the recording")
+    cache.put(MEDIA_LINK, MediaOutcome(FILE, name="Talk.mp4", size=13, via="yt-dlp (Kaltura)"))
+    settings = ConvertSettings(
+        profile=str(tmp_path / "talks.toml"), as_of="2026-07-28",
+        media_cache=str(tmp_path / "my-media"), tools=str(tmp_path / "tools"), **convert,
+    )
+    return CollectionSpec(
+        name="Talks", slug="inst-talks", parent="inst-top",
+        file=str(tmp_path / "talks.csv"), convert=settings,
+    )
+
+
+class TestMedia:
+    def test_a_recording_in_the_media_cache_is_uploaded_with_its_record(self, server, tmp_path):
+        run(tmp_path, TOP, a_talk_with_media(tmp_path, media_fetch=False))
+        assert server.files["inst-talks"] == {"Talk.mp4": b"the recording"}
+        (record,) = server.imported["inst-talks"]
+        assert {"identifier": MEDIA_LINK, "scheme": "url"} in record["metadata"]["identifiers"]
+
+    def test_with_fetching_off_an_unknown_link_is_kept_as_a_link(self, server, tmp_path):
+        talks = a_talk_with_media(tmp_path, media_fetch=False)
+        talks = replace(talks, convert=replace(talks.convert, media_cache=str(tmp_path / "empty")))
+        run(tmp_path, TOP, talks)
+        (record,) = server.imported["inst-talks"]
+        assert {"identifier": MEDIA_LINK, "scheme": "url"} in record["metadata"]["identifiers"]
+        assert "inst-talks" not in server.files
+        assert not (tmp_path / "tools").exists()
+
+
 class TestDryRun:
     def test_nothing_on_the_server_changes(self, server, tmp_path):
         report = run(tmp_path, dry_run=True)

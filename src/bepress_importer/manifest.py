@@ -45,6 +45,13 @@ class ConvertSettings:
     sheets: tuple[str, ...] = ()
     ror_cache: str = "ror-cache.sqlite3"
     ror_lookup: bool = True
+    # Media behind the profile's media column: where it is downloaded to,
+    # whether anything is fetched, whether links without a file are asked
+    # about again, and where yt-dlp is kept.
+    media_cache: str = "media-cache"
+    media_fetch: bool = True
+    media_recheck: bool = False
+    tools: str = "tools"
 
 
 @dataclass(frozen=True)
