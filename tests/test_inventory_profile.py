@@ -678,6 +678,75 @@ class TestDoiStrandedInAVolumeCell:
         assert record["pids"]["doi"]["identifier"] == "10.1016/J.JMPS.2018.02.012"
 
 
+BOOK_COLUMNS = (*IMPORT_COLUMNS, "identifier")
+
+
+def convert_book(profile, identifier):
+    row = import_row(
+        context_key="16231008", publication="books", document_type="book",
+        publisher="Ohio State University Press", identifier=identifier,
+    )
+    table = Table(name="Content Inventory", columns=BOOK_COLUMNS, rows=(row,))
+    return convert_workbook(Workbook(tables=(table,)), profile, as_of=AS_OF)
+
+
+def book_isbns(result):
+    (record,) = result.collections["books"]
+    return [
+        entry["identifier"] for entry in record["metadata"]["identifiers"]
+        if entry["scheme"] == "isbn"
+    ]
+
+
+class TestIsbnsOfBooks:
+    """KC Works refuses a book whose isbn identifier is not a valid ISBN, so
+    only the ISBNs written in the cell are sent."""
+
+    def test_a_plain_isbn(self, profile):
+        result = convert_book(profile, "9780814212851")
+        assert book_isbns(result) == ["9780814212851"]
+        assert result.issues == []
+
+    def test_every_isbn_of_a_cell_listing_several(self, profile):
+        result = convert_book(profile, "9780814212851 ; 9780814252161 ; 9780814275184")
+        assert book_isbns(result) == ["9780814212851", "9780814252161", "9780814275184"]
+        assert result.issues == []
+
+    def test_an_isbn_labelled_with_its_length(self, profile):
+        result = convert_book(profile, "13: 978-9004748293")
+        assert book_isbns(result) == ["978-9004748293"]
+        assert result.issues == []
+
+    @pytest.mark.parametrize("cell", ["978956396075", "9788449269126"])
+    def test_a_number_that_is_not_a_valid_isbn_is_left_out_and_reported(self, profile, cell):
+        result = convert_book(profile, cell)
+        assert book_isbns(result) == []
+        assert [issue.record_id for issue in result.issues] == ["16231008"]
+
+    def test_an_asin_is_left_out_and_reported_as_one(self, profile):
+        cell = "ASIN: \u200e B07YX45DT9"
+        result = convert_book(profile, cell)
+        assert book_isbns(result) == []
+        (issue,) = result.issues
+        assert issue.record_id == "16231008"
+        # said of the cell, beyond quoting it
+        assert "ASIN" in issue.message.replace(repr(cell), "")
+
+    def test_the_conversion_log_records_what_was_read_out_of_the_cell(self, profile):
+        result = convert_book(profile, "13: 978-9004748293")
+        (change,) = [c for c in result.value_changes if c.source == "identifier"]
+        assert (change.action, change.raw, change.result) == (
+            "transformed", "13: 978-9004748293",
+            {"identifier": "978-9004748293", "scheme": "isbn"},
+        )
+
+    def test_the_conversion_log_records_a_cell_left_out(self, profile):
+        result = convert_book(profile, "978956396075")
+        (change,) = [c for c in result.value_changes if c.source == "identifier"]
+        assert (change.action, change.result) == ("dropped", None)
+        assert "isbn identifier" not in change.reason  # it was not recorded as one
+
+
 class TestAffiliationRorIds:
     @pytest.mark.parametrize(
         "institution",

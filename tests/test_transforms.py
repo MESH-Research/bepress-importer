@@ -221,6 +221,87 @@ class TestIdentifier:
         ) == {"identifier": "9781684480166", "scheme": "isbn"}
 
 
+def isbn_identifiers(raw, **extra):
+    """The ISBNs the cell yields as identifiers, in the order recorded."""
+    result = apply("identifier", raw, args={"scheme": "isbn", **extra})
+    entries = [] if result is None else result if isinstance(result, list) else [result]
+    assert all(entry["scheme"] == "isbn" for entry in entries)
+    return [entry["identifier"] for entry in entries]
+
+
+class TestIsbnIdentifier:
+    """A cell mapped to the isbn scheme is read for the ISBNs written in it:
+    KC Works refuses a record carrying anything else under that scheme."""
+
+    def test_each_of_several_isbns_is_its_own_identifier(self):
+        assert isbn_identifiers("9780814212851 ; 9780814252161 ; 9780814275184") == [
+            "9780814212851", "9780814252161", "9780814275184",
+        ]
+
+    @pytest.mark.parametrize(
+        "raw, expected",
+        [
+            ("13: 978-9004748293", "978-9004748293"),
+            ("ISBN-13: 978-84-697-0762-3", "978-84-697-0762-3"),
+            ("ISBN 10: 0826437524", "0826437524"),
+            ("13\t978-0300135510", "978-0300135510"),
+            ("ISBN 080442957X", "080442957X"),
+            ("\u200d9780841296893", "9780841296893"),
+            ("978-9949-19-623-4.", "978-9949-19-623-4"),
+            ("9781501358715 (print)", "9781501358715"),
+        ],
+    )
+    def test_a_label_or_stray_character_around_the_isbn_is_dropped(self, raw, expected):
+        assert isbn_identifiers(raw) == [expected]
+
+    def test_an_isbn_written_with_spaces_is_one_isbn(self):
+        assert isbn_identifiers("978 1 85196 284 6") == ["978 1 85196 284 6"]
+
+    @pytest.mark.parametrize(
+        "raw, expected",
+        [
+            ("978\u20110\u2011415\u201169423\u20110", "978-0-415-69423-0"),  # non-breaking hyphens
+            ("978\u20130\u2013415\u201369423\u20130", "978-0-415-69423-0"),  # en dashes
+            ("978\u00a00\u00a0415\u00a069423\u00a00", "978 0 415 69423 0"),  # no-break spaces
+            ("080442957x", "080442957X"),
+        ],
+    )
+    def test_an_isbn_is_recorded_in_the_characters_kc_works_reads(self, raw, expected):
+        assert isbn_identifiers(raw) == [expected]
+
+    def test_isbns_separated_only_by_spaces_are_told_apart(self):
+        assert isbn_identifiers("0761949623 9780761949626 0761949631 9780761949633") == [
+            "0761949623", "9780761949626", "0761949631", "9780761949633",
+        ]
+
+    @pytest.mark.parametrize("raw", ["978-684-480003-7", "978 684 480003 7"])
+    def test_the_tail_of_an_isbn_is_not_read_as_a_second_isbn(self, raw):
+        # 6844800037 happens to be a valid ISBN-10 in its own right
+        assert isbn_identifiers(raw) == [raw]
+
+    def test_the_tail_of_a_number_that_fails_its_check_digit_is_not_an_isbn(self):
+        assert isbn_identifiers("979-684-480003-7") == []
+
+    def test_an_isbn_written_twice_is_recorded_once(self):
+        assert isbn_identifiers("9780367231705; 978-0-367-23170-5") == ["9780367231705"]
+
+    def test_only_the_valid_isbns_of_a_cell_are_recorded(self):
+        assert isbn_identifiers("9780814212851 ; 978956396075") == ["9780814212851"]
+
+    @pytest.mark.parametrize(
+        "raw",
+        ["ASIN: \u200e B07YX45DT9", "ASIN: B07YX45DT9", "978956396075", "9788449269126",
+         "forthcoming"],
+    )
+    def test_a_cell_with_no_valid_isbn_is_omitted(self, raw):
+        assert apply("identifier", raw, args={"scheme": "isbn"}) is None
+
+    def test_a_split_still_narrows_the_cell_to_its_first_segment(self):
+        assert isbn_identifiers(
+            "9781501358715 (print); 9781501358692 (epub)", split=";"
+        ) == ["9781501358715"]
+
+
 class TestSplit:
     def test_splits_and_strips_and_drops_empties(self):
         assert apply("split", "alpha, beta,, gamma ", args={"sep": ","}) == [

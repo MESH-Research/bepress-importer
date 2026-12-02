@@ -43,6 +43,7 @@ from bepress_importer.transforms import (
     derives_value,
     is_opportunistic,
     names_a_series,
+    names_an_asin,
     publisher_evidence,
 )
 
@@ -639,6 +640,13 @@ def _collection_slug(table: Table, sheet_profile: SheetProfile) -> str:
     return _slugify(table.name)
 
 
+def _no_isbn(raw: str) -> str:
+    """Why a cell meant to hold an ISBN was left out."""
+    if names_an_asin(raw):
+        return "an ASIN, not an ISBN — value omitted"
+    return "no valid ISBN in this cell — value omitted"
+
+
 def _needs_review(
     source: str, transform: str, args: dict, raw: str, value: object, row: dict[str, str]
 ) -> str | None:
@@ -646,7 +654,9 @@ def _needs_review(
     person should look at (as opposed to routine normalization)."""
     if not raw or value is not None:
         return None
-    if transform == "isbn":
+    if transform == "isbn" or (transform == "identifier" and args.get("scheme") == "isbn"):
+        if names_an_asin(raw):
+            return f"{source} value {raw!r} is an ASIN, not an ISBN — omitted"
         return f"{source} value {raw!r} holds no valid ISBN — omitted"
     if transform == "book_series":
         return f"{source} value {raw!r} is a number, not the title of a series — omitted"
@@ -694,6 +704,16 @@ def _describe_change(
                 return "a link, not a DOI — kept as a url identifier"
             if value.get("identifier") != raw:
                 return f"DOI normalized to bare form and recorded as a {scheme} identifier"
+        if scheme == "isbn":
+            if value is None:
+                return _no_isbn(raw)
+            if isinstance(value, list):
+                return (
+                    f"{len(value)} ISBNs read out of the cell, each recorded as an "
+                    "isbn identifier"
+                )
+            if value.get("identifier") != raw:
+                return "the ISBN read out of the cell and recorded as an isbn identifier"
         if scheme == "url":
             if value is None:
                 if args.get("doi_references") and is_resolver_address(raw):
@@ -772,7 +792,7 @@ def _describe_change(
         return f"names read out of the cell and recorded with the role {args.get('role')!r}"
     if transform == "isbn":
         if value is None:
-            return "no valid ISBN in this cell — value omitted"
+            return _no_isbn(raw)
         return "the ISBN read out of the cell"
     if transform == "page_range":
         last = args.get("last_column", "")

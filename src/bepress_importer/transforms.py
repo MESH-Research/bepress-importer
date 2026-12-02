@@ -139,6 +139,10 @@ def _unproxy(link: str, proxies: list[str]) -> str:
 def identifier(value: str, row: dict[str, str], args: dict) -> object | None:
     """Value → {"identifier": ..., "scheme": args["scheme"]}.
 
+    args.scheme = "isbn": the ISBNs written in the cell are read out of it,
+    each its own identifier (a list when there are several). KC Works refuses
+    a record whose isbn identifier is anything but a valid ISBN, so a cell
+    without one is omitted.
     args.normalize = "doi": the cell is meant to hold a DOI, which is reduced
     to its bare form. A cell with no readable DOI is not passed off as one: a
     PubMed id or a plain link is kept as a url identifier, anything else is
@@ -153,6 +157,9 @@ def identifier(value: str, row: dict[str, str], args: dict) -> object | None:
         value = value.split(args["split"])[0].strip()
         if not value:
             return None
+    if args.get("scheme") == "isbn":
+        found = [{"identifier": number, "scheme": "isbn"} for number in _isbns(value)]
+        return (found[0] if len(found) == 1 else found) or None
     if args.get("normalize") == "doi":
         doi = extract_doi(value)
         if doi:
@@ -416,7 +423,16 @@ def name_list(value: str, row: dict[str, str], args: dict) -> object | None:
     ] or None
 
 
-_ISBN_RE = re.compile(r"(?=((?:97[89][- ]?)?(?:\d[- ]?){9}[\dXx]))")
+_ISBN_FORMS = (
+    re.compile(r"97[89](?:[- ]?\d){10}"),
+    re.compile(r"\d(?:[- ]?\d){8}[- ]?[\dXx]"),
+)
+# the hyphens, dashes and spaces a cell may hold in place of "-" and " "
+_ISBN_PUNCTUATION = {
+    **dict.fromkeys(map(ord, "\u2010\u2011\u2012\u2013\u2014\u2212"), "-"),
+    **dict.fromkeys(map(ord, "\u00a0\u2007\u2009\u202f"), " "),
+}
+_ASIN_RE = re.compile(r"\bASIN\b\W*[A-Z0-9]{10}\b", re.IGNORECASE)
 
 
 def _valid_isbn(candidate: str) -> bool:
@@ -429,19 +445,43 @@ def _valid_isbn(candidate: str) -> bool:
     return False
 
 
+def _isbns(value: str) -> list[str]:
+    """Every valid ISBN written in the cell, in the order written and each
+    once, whatever stands around it: a label ("ISBN-13:", "13:"), a note
+    ("(print)"), other ISBNs. A number that fails its check digit is not one,
+    and neither is a stretch of a longer number."""
+    text = value.translate(_ISBN_PUNCTUATION)
+    found: dict[str, str] = {}
+    position = 0
+    while position < len(text):
+        for form in _ISBN_FORMS:
+            match = form.match(text, position)
+            if (
+                match
+                and not re.search(r"\d-?$", text[:position])
+                and not re.match(r"-?\d", text[match.end():])
+                and _valid_isbn(match.group())
+            ):
+                written = match.group().upper()
+                found.setdefault(re.sub(r"[- ]", "", written), written)
+                position = match.end()
+                break
+        else:
+            position += 1
+    return list(found.values())
+
+
+def names_an_asin(value: str) -> bool:
+    """True for a cell that gives an Amazon ASIN ("ASIN: B07YX45DT9")."""
+    return bool(_ASIN_RE.search(value))
+
+
 @transform("isbn")
 def isbn(value: str, row: dict[str, str], args: dict) -> object | None:
     """The first valid ISBN written in the cell (a 13-digit one in preference
     to a 10-digit one), or None when the cell holds none. KC Works refuses a
     record whose ISBN fails its check digit."""
-    found = []
-    for match in _ISBN_RE.finditer(value):
-        candidate = match.group(1)
-        before = value[match.start() - 1] if match.start() else " "
-        after = value[match.start() + len(candidate):][:1]
-        if before.isdigit() or after.isdigit() or not _valid_isbn(candidate):
-            continue  # part of a longer number, or a check digit that fails
-        found.append(candidate.strip())
+    found = _isbns(value)
     found.sort(key=lambda candidate: len(re.sub(r"[- ]", "", candidate)) != 13)
     return found[0] if found else None
 

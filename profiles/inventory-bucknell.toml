@@ -535,6 +535,8 @@ select = { column = "publication", values = ["books"] }
   transform = "publisher"
   args = { fallback = "Unspecified" }
 
+  # every valid ISBN in the cell is its own identifier; a cell without one
+  # (an ASIN, a number that fails its check digit) is reported
   [[sheet.field]]
   source = "identifier"
   target = "/metadata/identifiers"
