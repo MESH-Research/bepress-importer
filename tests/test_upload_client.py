@@ -34,7 +34,7 @@ RECORDS = [
 SUCCESS_RESPONSE = {
     "status": "success",
     "message": "All records were successfully imported.",
-    "data": [
+    "imported_records": [
         {
             "item_index": 0,
             "record_id": "abc123",
@@ -49,7 +49,7 @@ SUCCESS_RESPONSE = {
 ERROR_RESPONSE = {
     "status": "error",
     "message": "Validation failed.",
-    "data": [],
+    "imported_records": [],
     "errors": [
         {
             "item_index": 0,
@@ -421,7 +421,7 @@ class BatchTransport(BaseAdapter):
         response._content = json.dumps({
             "status": "success" if outcome == 201 else "error",
             "message": "Imported." if outcome == 201 else "Validation failed.",
-            "data": imported,
+            "imported_records": imported,
             "errors": failed,
         }).encode("utf-8")
         response.request = request

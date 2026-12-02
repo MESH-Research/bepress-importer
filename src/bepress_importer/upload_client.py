@@ -19,7 +19,7 @@ from requests_toolbelt import MultipartEncoder
 
 from bepress_importer.layout import payload_path
 from bepress_importer.s3 import S3Unavailable
-from bepress_importer.upload import DEFAULT_API_URL, UploadResult, build_receipts
+from bepress_importer.upload import DEFAULT_API_URL, UploadResult, response_receipts
 from bepress_importer.upload_files import (
     FileCache,
     FileFetchError,
@@ -339,10 +339,12 @@ def upload_collection_via_client(
         debug.say("Server replied; full response follows:")
         debug.show_response(response)
 
-    receipts = build_receipts(result.data, result.errors)
+    # Read from the body itself: the library's own `data` looks for a key the
+    # server does not send, so it never holds the records that were imported.
+    receipts = response_receipts(result.body)
     if debug:
         debug.say(f"Parsed {len(receipts)} per-record receipt(s) from the response's "
-                  "data/errors arrays")
+                  "imported_records/errors arrays")
     message = result.message
     if not message and isinstance(result.body, str):
         message = result.body[:500]

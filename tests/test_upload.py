@@ -7,7 +7,7 @@ from click.testing import CliRunner
 
 from bepress_importer.cli import cli
 from bepress_importer.debug import DebugReporter
-from bepress_importer.upload import PostResponse, upload_collection
+from bepress_importer.upload import PostResponse, response_receipts, upload_collection
 
 RECORDS = [
     {
@@ -22,7 +22,7 @@ RECORDS = [
 SUCCESS_RESPONSE = {
     "status": "success",
     "message": "All records were successfully imported.",
-    "data": [
+    "imported_records": [
         {
             "item_index": 0,
             "record_id": "abc123",
@@ -37,7 +37,7 @@ SUCCESS_RESPONSE = {
 ERROR_RESPONSE = {
     "status": "error",
     "message": "Validation failed.",
-    "data": [],
+    "imported_records": [],
     "errors": [
         {
             "item_index": 0,
@@ -387,3 +387,63 @@ def test_receipts_path_defaults_next_to_metadata(tmp_path, monkeypatch):
     )
     assert result.exit_code == 0, result.output
     assert Path(tmp_path / "receipts" / "coll.receipts.json").exists()
+
+
+# The answer of the staging server to a batch it took part of, cut down: the
+# records it took are under `imported_records`, the ones it refused under `errors`.
+PARTLY_IMPORTED_BODY = {
+    "status": "multi_status",
+    "message": "Some records were successfully imported, but some failed",
+    "imported_records": [
+        {
+            "item_index": 0,
+            "record_id": "nznh1-cfh78",
+            "source_id": "2526418",
+            "record_url": "https://works.example.org/records/nznh1-cfh78",
+            "files": {"thesis.pdf": {"status": "uploaded", "messages": []}},
+            "collection_id": "782e3f92",
+            "errors": [],
+            "metadata": {"id": "nznh1-cfh78"},
+        }
+    ],
+    "errors": [
+        {
+            "item_index": 1,
+            "record_id": "",
+            "source_id": "29290694",
+            "record_url": "",
+            "files": {},
+            "collection_id": "",
+            "errors": [{"file_upload_error": {"thesis2.pdf": {"status": "failed"}}}],
+            "metadata": {},
+        }
+    ],
+}
+
+
+class TestResponseReceipts:
+    def test_a_record_the_server_took_has_its_id_and_address(self):
+        receipts = response_receipts(PARTLY_IMPORTED_BODY)
+        assert receipts["2526418"] == {
+            "record_id": "nznh1-cfh78",
+            "record_url": "https://works.example.org/records/nznh1-cfh78",
+            "errors": [],
+        }
+
+    def test_a_record_the_server_refused_has_its_errors(self):
+        receipts = response_receipts(PARTLY_IMPORTED_BODY)
+        assert receipts["29290694"]["errors"] == [
+            {"file_upload_error": {"thesis2.pdf": {"status": "failed"}}}
+        ]
+        assert not receipts["29290694"]["record_id"]
+
+    def test_every_record_of_the_answer_has_a_receipt(self):
+        assert set(response_receipts(PARTLY_IMPORTED_BODY)) == {"2526418", "29290694"}
+
+    def test_an_answer_about_the_whole_request_has_no_receipts(self):
+        body = {"status": 400, "message": "400 Bad Request: Zip archive contains subfolders."}
+        assert response_receipts(body) == {}
+
+    def test_an_answer_that_is_not_json_has_no_receipts(self):
+        assert response_receipts("<html><title>502 Bad Gateway</title></html>") == {}
+        assert response_receipts(None) == {}

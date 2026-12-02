@@ -247,5 +247,5 @@ class FakeKCWorks(BaseAdapter):
         return status, {
             "status": "success" if status == 201 else "error",
             "message": "Imported." if status == 201 else "Some records could not be imported.",
-            "data": data, "errors": errors,
+            "imported_records": data, "errors": errors,
         }

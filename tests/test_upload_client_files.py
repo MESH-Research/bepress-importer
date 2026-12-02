@@ -132,7 +132,7 @@ class ServerTransport(BaseAdapter):
         response._content = json.dumps({
             "status": "success" if status == 201 else "error",
             "message": "Imported." if status == 201 else "Rejected.",
-            "data": rows if status == 201 else [],
+            "imported_records": rows if status == 201 else [],
             "errors": [] if status == 201 else [
                 {**row, "record_id": None, "record_url": None,
                  "errors": [{"field": "title", "message": "Rejected."}]}

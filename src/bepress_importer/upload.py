@@ -7,7 +7,7 @@ Mirrors MESH's kcworks_api_importer.py request shape: multipart form with a
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 DEFAULT_API_URL = "https://works.hcommons.org"
@@ -76,10 +76,10 @@ def upload_collection(
         debug.show_response(response)
 
     payload = response.payload
-    receipts = build_receipts(payload.get("data", []), payload.get("errors", []))
+    receipts = response_receipts(payload)
     if debug:
         debug.say(f"Parsed {len(receipts)} per-record receipt(s) from the response's "
-                  "data/errors arrays")
+                  "imported_records/errors arrays")
     return UploadResult(
         status_code=response.status_code,
         success=response.status_code == 201,
@@ -88,10 +88,22 @@ def upload_collection(
     )
 
 
-def build_receipts(data: list[dict], errors: list[dict]) -> dict[str, dict]:
-    """Per-record receipts keyed by import-recid, from a response's data/errors arrays."""
+def response_receipts(body) -> dict[str, dict]:
+    """Per-record receipts keyed by import-recid, from an Import API response body.
+
+    The server lists the records it took under `imported_records` and the
+    ones it refused under `errors`. An answer about the request as a whole
+    (a 400 with only a message, a gateway's HTML) has neither, and no receipts.
+    """
+    if not isinstance(body, Mapping):
+        return {}
+    return build_receipts(body.get("imported_records") or [], body.get("errors") or [])
+
+
+def build_receipts(imported: list[dict], errors: list[dict]) -> dict[str, dict]:
+    """Per-record receipts keyed by import-recid, from the two lists of an answer."""
     receipts: dict[str, dict] = {}
-    for item in list(data) + list(errors):
+    for item in list(imported) + list(errors):
         source_id = item.get("source_id")
         if source_id:
             receipts[source_id] = {

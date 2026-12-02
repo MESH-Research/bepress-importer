@@ -87,7 +87,7 @@ class Server(BaseAdapter):
         response.headers["Content-Type"] = "application/json"
         response._content = json.dumps({
             "status": "success", "message": "Imported.", "errors": [],
-            "data": [
+            "imported_records": [
                 {"item_index": index, "record_id": f"kc-{recid}", "source_id": recid,
                  "record_url": f"https://works.example.org/records/kc-{recid}", "errors": []}
                 for index, recid in enumerate(recids)
@@ -251,7 +251,7 @@ class TestUploadRefusesFiles:
 
         def post(url, headers, data):
             calls.append(data)
-            payload = {"status": "success", "message": "ok", "data": [], "errors": []}
+            payload = {"status": "success", "message": "ok", "imported_records": [], "errors": []}
             return PostResponse(status_code=201, payload=payload, headers={},
                                 text=json.dumps(payload))
 

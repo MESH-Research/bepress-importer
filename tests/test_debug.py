@@ -64,7 +64,7 @@ class TestDebugReporter:
         assert "redacted" in text
 
     def test_show_response_pretty_prints_json_body(self):
-        payload = {"status": "success", "message": "ok", "data": []}
+        payload = {"status": "success", "message": "ok", "imported_records": []}
         response = PostResponse(
             status_code=201,
             payload=payload,
