@@ -227,25 +227,62 @@ class RequestsWeb:
         self._session = session
         self._addresses = addresses or _public_addresses
 
-    def _check_public(self, url: str) -> None:
+    @staticmethod
+    def _is_public(address: str) -> bool:
         import ipaddress
 
-        host = urllib.parse.urlsplit(url).hostname
-        if not host:
-            raise WebError(f"{url} has no host")
+        try:
+            return ipaddress.ip_address(address.split("%", 1)[0]).is_global
+        except ValueError:
+            return False
+
+    def _check_public(self, url: str) -> None:
+        """Refuse an address that is not plainly one public host.
+
+        The host checked is the one `requests` would connect to (urllib3
+        reads the address for both), and an address that could be read two
+        ways (a login before the host, a backslash, a control character) is
+        refused outright.
+        """
+        from urllib3.exceptions import LocationParseError
+        from urllib3.util import parse_url
+
+        if "\\" in url or any(
+            ord(character) < 33 or ord(character) == 127 for character in url
+        ):
+            raise WebError(f"{url!r} is not a plain web address; it is not asked")
+        try:
+            parsed = parse_url(url)
+        except LocationParseError as exc:
+            raise WebError(f"{url!r} is not a web address: {exc}") from exc
+        host = (parsed.host or "").strip("[]")
+        if not host or parsed.auth:
+            raise WebError(f"{url!r} is not a plain web address; it is not asked")
         try:
             addresses = self._addresses(host)
         except OSError as exc:
             raise WebError(f"{host} could not be found: {exc}") from exc
-        for address in addresses:
-            try:
-                public = ipaddress.ip_address(address.split("%", 1)[0]).is_global
-            except ValueError:
-                public = False
-            if not public:
-                raise WebError(f"{host} is not a public address ({address}); it is not asked")
         if not addresses:
             raise WebError(f"{host} could not be found")
+        for address in addresses:
+            if not self._is_public(address):
+                raise WebError(f"{host} is not a public address ({address}); it is not asked")
+
+    def _check_peer(self, response, url: str) -> None:
+        """Refuse an answer that came from a private address after all: a
+        name can be public when looked up and something else when connected
+        to. Checked before any of the answer is read, where the connection
+        can still be seen."""
+        try:
+            peer = response.raw.connection.sock.getpeername()[0]
+        except (AttributeError, IndexError, OSError, TypeError):
+            return
+        if not self._is_public(str(peer)):
+            response.close()
+            raise WebError(
+                f"{url} was answered from {peer}, which is not a public address; "
+                "the answer is not read"
+            )
 
     def _open(self, url: str):
         """The answer of an address, redirects followed; (response, final url)."""
@@ -262,6 +299,7 @@ class RequestsWeb:
                 )
             except requests.RequestException as exc:
                 raise WebError(f"{type(exc).__name__}: {exc}") from exc
+            self._check_peer(response, url)
             location = response.headers.get("Location")
             if response.status_code in (301, 302, 303, 307, 308) and location:
                 response.close()

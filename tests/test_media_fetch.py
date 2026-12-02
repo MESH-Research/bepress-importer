@@ -2,6 +2,7 @@
 can take, a web page, a dead link. The web and yt-dlp are faked."""
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import requests
@@ -291,12 +292,23 @@ class TestKalturaHosts:
         assert outcome.kind == GONE
 
 
+class Socket:
+    def __init__(self, peer):
+        self._peer = peer
+
+    def getpeername(self):
+        return (self._peer, 443)
+
+
 class Answer:
-    def __init__(self, status=200, headers=None, chunks=(b"",), fail=None):
+    def __init__(self, status=200, headers=None, chunks=(b"",), fail=None, peer=None):
         self.status_code = status
         self.headers = headers or {}
         self._chunks, self._fail = chunks, fail
         self.closed = False
+        if peer is not None:
+            # where `requests` keeps the connection an answer came over
+            self.raw = SimpleNamespace(connection=SimpleNamespace(sock=Socket(peer)))
 
     def iter_content(self, chunk_size=None):
         yield from self._chunks
@@ -389,6 +401,38 @@ class TestTheRealWeb:
         }
         with pytest.raises(WebError, match="public"):
             web(answers, {"inside.example": ["169.254.169.254"]}).look("https://a.example/go")
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://a.example@inside.example/secrets",
+            "https://user:pw@a.example/x",
+            "https://a.example\\@inside.example/secrets",
+            "https://a.example/x\x00y",
+            "https://a.example/x\x7fy",
+        ],
+    )
+    def test_an_address_that_can_be_read_two_ways_is_never_asked(self, url):
+        answers = {url: Answer(200, {"Content-Type": "text/plain"})}
+        with pytest.raises(WebError):
+            web(answers, {"inside.example": ["93.184.216.36"]}).look(url)
+
+    def test_an_answer_that_came_from_inside_the_network_is_not_read(self):
+        # the name was public when looked up, and something else when connected to
+        answer = Answer(200, {"Content-Type": "text/plain"}, peer="169.254.169.254")
+        with pytest.raises(WebError, match="public"):
+            web({"https://a.example/x": answer}).look("https://a.example/x")
+        assert answer.closed
+
+    def test_an_answer_that_came_from_a_public_address_is_read(self):
+        answer = Answer(200, {"Content-Type": "application/pdf"}, peer="93.184.216.34")
+        assert web({"https://a.example/x": answer}).look("https://a.example/x").status == 200
+
+    def test_a_file_from_inside_the_network_is_not_saved(self, tmp_path):
+        answer = Answer(200, chunks=(b"secret",), peer="10.0.0.5")
+        with pytest.raises(WebError, match="public"):
+            web({"https://a.example/f": answer}).save("https://a.example/f", tmp_path / "f")
+        assert list(tmp_path.iterdir()) == []
 
     def test_a_file_is_saved_whole(self, tmp_path):
         answers = {"https://a.example/f.pdf": Answer(200, chunks=(b"ab", b"cd"))}
