@@ -203,7 +203,7 @@ def run_manifest(
 
     try:
         _collections_stage(report, api_url, api_key, dry_run, log)
-        _conversion_stage(report, output, only, log)
+        _conversion_stage(report, output, only, log, dry_run)
         _upload_stage(report, api_url, api_key, dry_run, log)
     except BaseException as exc:
         # Stopped (Ctrl-C, a kill, or a crash outside a stage): what was done
@@ -255,7 +255,7 @@ def _collections_stage(report: RunReport, api_url: str, api_key: str | None,
 
 
 def _conversion_stage(report: RunReport, output: Path, only: tuple[str, ...],
-                      log: _RunLog) -> None:
+                      log: _RunLog, dry_run: bool = False) -> None:
     log.heading("Conversion")
     for entry in report.collections:
         spec = entry.spec
@@ -272,6 +272,9 @@ def _conversion_stage(report: RunReport, output: Path, only: tuple[str, ...],
         report.at = (spec.slug, Path(spec.file).name)
         log(f"Converting {spec.file} → {entry.output_dir} (collection {spec.slug})")
         settings = spec.convert
+        if dry_run and settings.media_fetch:
+            log("    dry run: no media is fetched; a media link that is not in "
+                f"{settings.media_cache} yet is kept as a link")
         try:
             entry.conversion = run_conversion(
                 expand(spec.file),
@@ -289,7 +292,7 @@ def _conversion_stage(report: RunReport, output: Path, only: tuple[str, ...],
                 size_limit=settings.size_limit,
                 restrict_files=spec.access.files == "restricted",
                 media_cache=str(expand(settings.media_cache)),
-                media_fetch=settings.media_fetch,
+                media_fetch=settings.media_fetch and not dry_run,
                 media_recheck=settings.media_recheck,
                 tools_dir=str(expand(settings.tools)),
                 echo=log.indented,

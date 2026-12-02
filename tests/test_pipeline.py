@@ -283,6 +283,49 @@ class TestMedia:
         assert not (tmp_path / "tools").exists()
 
 
+class TestADryRunAndMedia:
+    @pytest.fixture
+    def asked(self, monkeypatch):
+        """The addresses the importer tries to look at, none of which answers."""
+        from bepress_importer import media, tools
+
+        asked = []
+
+        def look(self, url):
+            asked.append(url)
+            raise media.WebError("this test has no network")
+
+        def no_tools(directory, **kwargs):
+            raise tools.ToolError("this test has no network")
+
+        monkeypatch.setattr(media.RequestsWeb, "look", look)
+        monkeypatch.setattr(tools, "ensure_ytdlp", no_tools)
+        monkeypatch.setattr(tools, "ensure_ffmpeg", no_tools)
+        return asked
+
+    def talks(self, tmp_path):
+        talks = a_talk_with_media(tmp_path)  # media_fetch as the manifest defaults it: on
+        return replace(talks, convert=replace(talks.convert, media_cache=str(tmp_path / "empty")))
+
+    def test_a_dry_run_fetches_no_media(self, server, tmp_path, asked):
+        run(tmp_path, TOP, self.talks(tmp_path), dry_run=True)
+        assert asked == []
+        assert not (tmp_path / "tools").exists()
+
+    def test_a_dry_run_uses_media_already_in_the_cache(self, server, tmp_path, asked):
+        report = run(tmp_path, TOP, a_talk_with_media(tmp_path), dry_run=True)
+        (talks,) = [e for e in summary(report)["collections"] if e["slug"] == "inst-talks"]
+        records = json.loads(
+            (tmp_path / "out" / "inst-talks" / "talks.json").read_text(encoding="utf-8")
+        )
+        assert list(records[0]["files"]["entries"]) == ["Talk.mp4"]
+        assert asked == [] and talks
+
+    def test_a_real_run_does_fetch(self, server, tmp_path, asked):
+        run(tmp_path, TOP, self.talks(tmp_path))
+        assert asked == [MEDIA_LINK]
+
+
 class TestDryRun:
     def test_nothing_on_the_server_changes(self, server, tmp_path):
         report = run(tmp_path, dry_run=True)
