@@ -35,6 +35,8 @@ class YtDlp:
         self._run = run
 
     def _call(self, arguments: list[str], timeout: int | None):
+        # Callers end `arguments` with "--" and the link: a link comes from a
+        # spreadsheet cell and must never be read as an option.
         try:
             return self._run(
                 [*self._command, *arguments], capture_output=True, text=True, timeout=timeout
@@ -47,7 +49,8 @@ class YtDlp:
         is of no site it knows. Raises YtDlpError when it knows the site and
         fails all the same (a removed video, a login it does not have)."""
         result = self._call(
-            ["--dump-single-json", "--no-playlist", "--no-warnings", target], DESCRIBE_TIMEOUT
+            ["--dump-single-json", "--no-playlist", "--no-warnings", "--", target],
+            DESCRIBE_TIMEOUT,
         )
         if result.returncode != 0:
             message = _error_line(result.stderr)
@@ -76,7 +79,7 @@ class YtDlp:
             [
                 "--no-playlist", "--no-progress", "--no-warnings", "--restrict-filenames",
                 "-P", str(directory), "-o", "%(title).120B.%(ext)s",
-                "--print", "after_move:filepath", *quality, target,
+                "--print", "after_move:filepath", *quality, "--", target,
             ],
             None,
         )

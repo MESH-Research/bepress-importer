@@ -145,3 +145,19 @@ class TestDownload:
         at = program.arguments.index("--ffmpeg-location")
         assert program.arguments[at + 1] == "/tools/ffmpeg"
         assert "-f" not in program.arguments
+
+
+class TestALinkIsNeverAnOption:
+    """A link comes from a spreadsheet cell. Whatever it holds, yt-dlp must
+    take it as the thing to fetch, not as one of its own options."""
+
+    def test_when_describing(self):
+        program = Program(stdout="{}")
+        ytdlp(program).describe("--exec=rm")
+        assert program.arguments[-2:] == ["--", "--exec=rm"]
+
+    def test_when_downloading(self, tmp_path):
+        written = tmp_path / "A_talk.mp4"
+        program = Program(stdout=f"{written}\n", writes={written: b"v"})
+        ytdlp(program).download("--exec=rm", tmp_path)
+        assert program.arguments[-2:] == ["--", "--exec=rm"]
