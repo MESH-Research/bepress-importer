@@ -269,3 +269,65 @@ class TestFileSettings:
         body = FILES_PROFILE.replace('s3 = "s3://bucket/a/b/"', line)
         with pytest.raises(ProfileError, match=r"\[files\]"):
             load_profile(write_profile(tmp_path, body))
+
+
+MEDIA_PROFILE = """
+[profile]
+name = "p"
+
+[media]
+column = "multimedia_url"
+
+[[sheet]]
+match = "x"
+"""
+
+KALTURA = """
+  [media.kaltura]
+  partner_id = "662741"
+  hosts = ["MediaSpace.bucknell.edu", "watch.example.org"]
+"""
+
+
+def with_kaltura(table: str = KALTURA) -> str:
+    return MEDIA_PROFILE.replace("[[sheet]]", table + "\n[[sheet]]")
+
+
+class TestMediaSettings:
+    def test_the_column_holding_media_links_is_read(self, tmp_path):
+        media = load_profile(write_profile(tmp_path, MEDIA_PROFILE)).media
+        assert media.column == "multimedia_url"
+        assert media.kaltura is None
+
+    def test_a_profile_that_says_nothing_about_media_has_no_settings(self, tmp_path):
+        path = write_profile(tmp_path, '[profile]\nname = "p"\n[[sheet]]\nmatch = "x"\n')
+        assert load_profile(path).media is None
+
+    def test_kaltura_hosts_are_read_with_the_partner_they_belong_to(self, tmp_path):
+        kaltura = load_profile(write_profile(tmp_path, with_kaltura())).media.kaltura
+        assert kaltura.partner_id == "662741"
+        assert kaltura.hosts == ("mediaspace.bucknell.edu", "watch.example.org")
+
+    def test_a_partner_id_written_as_a_number_is_accepted(self, tmp_path):
+        body = with_kaltura(KALTURA.replace('"662741"', "662741"))
+        assert load_profile(write_profile(tmp_path, body)).media.kaltura.partner_id == "662741"
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            MEDIA_PROFILE.replace('column = "multimedia_url"', ""),
+            MEDIA_PROFILE.replace('"multimedia_url"', "3"),
+            MEDIA_PROFILE.replace('"multimedia_url"', '""'),
+            with_kaltura(KALTURA.replace('partner_id = "662741"', "")),
+            with_kaltura(KALTURA.replace('"662741"', "true")),
+            with_kaltura(KALTURA.replace('["MediaSpace.bucknell.edu", "watch.example.org"]',
+                                         '"mediaspace.bucknell.edu"')),
+            with_kaltura(KALTURA.replace('["MediaSpace.bucknell.edu", "watch.example.org"]',
+                                         "[1, 2]")),
+            with_kaltura(KALTURA.replace('["MediaSpace.bucknell.edu", "watch.example.org"]',
+                                         "[]")),
+        ],
+    )
+    def test_settings_that_cannot_be_used_are_refused(self, tmp_path, body):
+        with pytest.raises(ProfileError, match=r"\[media"):
+            load_profile(write_profile(tmp_path, body))

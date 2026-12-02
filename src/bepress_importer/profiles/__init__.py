@@ -154,6 +154,23 @@ class FileSettings:
 
 
 @dataclass(frozen=True)
+class KalturaSettings:
+    """Hosts whose recordings are asked of Kaltura itself, by the partner id
+    and the entry id in the link."""
+
+    partner_id: str
+    hosts: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class MediaSettings:
+    """The column holding the link a record's media was played from."""
+
+    column: str
+    kaltura: KalturaSettings | None = None
+
+
+@dataclass(frozen=True)
 class SheetProfile:
     match: str
     resource_type: ResourceTypeMapping | None = None
@@ -178,6 +195,7 @@ class Profile:
     sheets: tuple[SheetProfile, ...]
     signature_columns: tuple[str, ...] = ()
     files: FileSettings | None = None
+    media: MediaSettings | None = None
 
     def match_sheet(
         self, sheet_name: str, columns: tuple[str, ...] | None = None
@@ -255,6 +273,42 @@ def load_profile(path: str | Path, known_transforms: set[str] | None = None) -> 
         sheets=sheets,
         signature_columns=tuple(head.get("signature_columns", [])),
         files=_parse_files(data.get("files"), path),
+        media=_parse_media(data.get("media"), path),
+    )
+
+
+def _parse_media(raw: dict | None, path: Path) -> MediaSettings | None:
+    if raw is None:
+        return None
+    column = raw.get("column")
+    if not isinstance(column, str) or not column.strip():
+        raise ProfileError(
+            f"{path}: [media] needs column = \"…\", the column holding the link each "
+            f"record's media was played from (got {column!r})"
+        )
+    kaltura = raw.get("kaltura")
+    if kaltura is None:
+        return MediaSettings(column=column)
+    partner = kaltura.get("partner_id")
+    if isinstance(partner, bool) or not isinstance(partner, (str, int)) or not str(partner):
+        raise ProfileError(
+            f"{path}: [media.kaltura] needs partner_id, the institution's Kaltura "
+            f"partner number (got {partner!r})"
+        )
+    hosts = kaltura.get("hosts")
+    if (
+        not isinstance(hosts, list) or not hosts
+        or not all(isinstance(host, str) and host.strip() for host in hosts)
+    ):
+        raise ProfileError(
+            f"{path}: [media.kaltura] needs hosts, the list of sites whose recordings "
+            f"are asked of Kaltura (got {hosts!r})"
+        )
+    return MediaSettings(
+        column=column,
+        kaltura=KalturaSettings(
+            partner_id=str(partner), hosts=tuple(host.strip().lower() for host in hosts)
+        ),
     )
 
 
