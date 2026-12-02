@@ -301,7 +301,8 @@ class Socket:
 
 
 class Answer:
-    def __init__(self, status=200, headers=None, chunks=(b"",), fail=None, peer=None):
+    def __init__(self, status=200, headers=None, chunks=(b"",), fail=None,
+                 peer="93.184.216.34"):
         self.status_code = status
         self.headers = headers or {}
         self._chunks, self._fail = chunks, fail
@@ -423,6 +424,30 @@ class TestTheRealWeb:
         with pytest.raises(WebError, match="public"):
             web({"https://a.example/x": answer}).look("https://a.example/x")
         assert answer.closed
+
+    def test_an_answer_whose_origin_cannot_be_seen_is_not_read(self):
+        answer = Answer(200, {"Content-Type": "text/plain"}, peer=None)
+        with pytest.raises(WebError, match="public"):
+            web({"https://a.example/x": answer}).look("https://a.example/x")
+        assert answer.closed
+
+    def test_a_file_whose_origin_cannot_be_seen_is_not_saved(self, tmp_path):
+        answer = Answer(200, chunks=(b"secret",), peer=None)
+        with pytest.raises(WebError, match="public"):
+            web({"https://a.example/f": answer}).save("https://a.example/f", tmp_path / "f")
+        assert list(tmp_path.iterdir()) == []
+
+    def test_a_refusal_is_an_answer_wherever_it_came_from(self):
+        # nothing of it is read, so a dead link is still known to be dead
+        answers = {"https://a.example/x": Answer(404, peer=None)}
+        assert web(answers).look("https://a.example/x").status == 404
+
+    def test_a_redirect_is_followed_wherever_it_came_from(self):
+        answers = {
+            "https://a.example/go": Answer(302, {"Location": "/file.pdf"}, peer=None),
+            "https://a.example/file.pdf": Answer(200, {"Content-Type": "application/pdf"}),
+        }
+        assert web(answers).look("https://a.example/go").url == "https://a.example/file.pdf"
 
     def test_an_answer_that_came_from_a_public_address_is_read(self):
         answer = Answer(200, {"Content-Type": "application/pdf"}, peer="93.184.216.34")

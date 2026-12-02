@@ -268,20 +268,26 @@ class RequestsWeb:
             if not self._is_public(address):
                 raise WebError(f"{host} is not a public address ({address}); it is not asked")
 
-    def _check_peer(self, response, url: str) -> None:
-        """Refuse an answer that came from a private address after all: a
-        name can be public when looked up and something else when connected
-        to. Checked before any of the answer is read, where the connection
-        can still be seen."""
+    def _check_peer(self, response, url: str, read: bool) -> None:
+        """Refuse an answer that did not come from a public address: a name
+        can be public when looked up and something else when connected to.
+
+        Checked before any of the answer is read. An answer that will be
+        read (`read`) must be seen to come from a public address; one that
+        is only a refusal or a redirect is let through when its connection
+        can no longer be seen, since nothing of it is used.
+        """
         try:
-            peer = response.raw.connection.sock.getpeername()[0]
+            peer = str(response.raw.connection.sock.getpeername()[0])
         except (AttributeError, IndexError, OSError, TypeError):
+            peer = None
+        if peer is None and not read:
             return
-        if not self._is_public(str(peer)):
+        if peer is None or not self._is_public(peer):
             response.close()
             raise WebError(
-                f"{url} was answered from {peer}, which is not a public address; "
-                "the answer is not read"
+                f"{url} was answered from {peer or 'an address that cannot be seen'}, "
+                "not from a public address for certain; the answer is not read"
             )
 
     def _open(self, url: str):
@@ -299,9 +305,12 @@ class RequestsWeb:
                 )
             except requests.RequestException as exc:
                 raise WebError(f"{type(exc).__name__}: {exc}") from exc
-            self._check_peer(response, url)
             location = response.headers.get("Location")
-            if response.status_code in (301, 302, 303, 307, 308) and location:
+            redirect = response.status_code in (301, 302, 303, 307, 308) and bool(location)
+            self._check_peer(
+                response, url, read=not redirect and 200 <= response.status_code < 300
+            )
+            if redirect:
                 response.close()
                 url = urllib.parse.urljoin(url, location)
                 if not is_link(url):
