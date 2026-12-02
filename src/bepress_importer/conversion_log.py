@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 
-from bepress_importer.profiles import Defaults, FileSettings, SheetProfile
+from bepress_importer.profiles import Defaults, FileSettings, MediaSettings, SheetProfile
 from bepress_importer.readers import Table
 from bepress_importer.record_files import format_size
 
@@ -17,10 +17,13 @@ AUTHOR_PARTS = ("fname", "mname", "lname", "suffix", "email", "institution", "is
 
 
 def mapped_columns(
-    sheet: SheetProfile, defaults: Defaults, files: FileSettings | None = None
+    sheet: SheetProfile, defaults: Defaults, files: FileSettings | None = None,
+    media: MediaSettings | None = None,
 ) -> set[str]:
     """Every source column consumed by a sheet's mapping rules."""
     mapped = {f.source for f in sheet.fields}
+    if media is not None:
+        mapped.add(media.column)
     if files is not None:
         mapped |= {
             files.url_column, files.fulltext_column, files.original_column,
@@ -94,11 +97,12 @@ _TRANSFORM_NOTES = {
 
 def describe_sheet(
     table: Table, sheet: SheetProfile, defaults: Defaults, collection: str,
-    files: FileSettings | None = None,
+    files: FileSettings | None = None, media: MediaSettings | None = None,
 ) -> dict:
     """A client-inspectable description of every mapping rule applied to a sheet.
 
     files: the archive settings, when the records' files are being attached.
+    media: the media settings, when the profile names a media column.
     """
     mappings = []
     for f in sheet.fields:
@@ -221,7 +225,10 @@ def describe_sheet(
             "download_column": files.download_column,
         }
 
-    mapped = mapped_columns(sheet, defaults, files)
+    if media is not None:
+        doc["media"] = {"column": media.column}
+
+    mapped = mapped_columns(sheet, defaults, files, media)
     doc["unmapped_columns"] = [
         c for c in table.columns if c not in mapped and not column_is_empty(table, c)
     ]
@@ -394,6 +401,30 @@ def render_text(payload: dict) -> str:
                 (
                     f"    why: {fl['fulltext_column']} says whether a row has a full "
                     f"text; {fl['original_column']} names it"
+                ),
+            ]
+        if "media" in doc:
+            column = doc["media"]["column"]
+            lines += [
+                "Media:",
+                (
+                    f"  {column} is the link the work was played or shown from. "
+                    "Each link is asked once what it is:"
+                ),
+                (
+                    "  a file, or a recording of a site yt-dlp can download from, is "
+                    "downloaded and attached to the record as a file"
+                ),
+                (
+                    "  a web page, or a link that could not be reached or downloaded, is "
+                    "not attached; one that could not be fetched is a conversion issue"
+                ),
+                (
+                    "  every link that is not dead is recorded on the record "
+                    "(metadata.identifiers, scheme url), whether or not it was downloaded"
+                ),
+                (
+                    "  a link that answers 404, or a cell that holds no link, is left out"
                 ),
             ]
         lines.append("Field mappings:")

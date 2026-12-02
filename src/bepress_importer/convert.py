@@ -16,11 +16,22 @@ from bepress_importer.builders import (
     implausible_journal_values,
 )
 from bepress_importer.doi import is_resolver_address
+from bepress_importer.media import FILE, GONE, INVALID, PAGE, UNFETCHED, MediaOutcome, is_link
 from bepress_importer.pids import doi_claim, keep_doi_as_link, promote_doi_pid
-from bepress_importer.profiles import Defaults, DoiPid, FileSettings, Profile, SheetProfile
+from bepress_importer.profiles import (
+    Defaults,
+    DoiPid,
+    FileSettings,
+    MediaSettings,
+    Profile,
+    SheetProfile,
+)
 from bepress_importer.readers import Table, Workbook
 from bepress_importer.record_files import (
     FileOptions,
+    FileRef,
+    RecordFiles,
+    add_media,
     files_block,
     make_keys_unique,
     plan_record_files,
@@ -83,6 +94,8 @@ class ConversionResult:
     # Rows no section of the profile takes: they are in no collection. Each
     # is also among `issues`.
     dropped_rows: list[Issue] = field(default_factory=list)
+    # What became of the media links: kind of outcome -> number of cells.
+    media: dict[str, int] = field(default_factory=dict)
 
 
 def set_pointer(obj: dict, pointer: str, value: object) -> None:
@@ -134,7 +147,7 @@ def _sort_key(record_id: str) -> tuple:
 
 def convert_workbook(
     workbook: Workbook, profile: Profile, as_of: str, ror: RorResolver | None = None,
-    files: FileOptions | None = None,
+    files: FileOptions | None = None, media=None,
 ) -> ConversionResult:
     """Convert every profile-matched sheet to a per-collection list of KC Works records.
 
@@ -142,6 +155,8 @@ def convert_workbook(
     output is reproducible.
     ror: resolves affiliation text to ROR ids when the profile asks for them;
     left out, only the ids the profile itself fixes are used (no lookups).
+    media: says what each media link is (a MediaResolver) when the profile
+    names a media column; left out, every link is kept as a link.
     """
     result = ConversionResult()
     origin: dict[int, str] = {}  # record → the sheet it came from, for late issues
@@ -178,42 +193,130 @@ def convert_workbook(
             doc = conversion_log.describe_sheet(
                 block_table, block, profile.defaults, slug,
                 files=profile.files if files is not None else None,
+                media=profile.media,
             )
             if filter_doc:
                 doc["row_filter"] = filter_doc
             result.sheet_docs.append(doc)
     if profile.defaults.doi_pid is not None:
         _register_doi_pids(result, profile.defaults.doi_pid, origin)
-    if profile.files is not None and files is not None:
-        _attach_files(result, rows_of, origin, profile.files, files)
+    media_files: dict[int, list[FileRef]] = {}
+    if profile.media is not None:
+        media_files = _apply_media(result, rows_of, origin, profile.media, media)
+    archive = profile.files if files is not None else None
+    if archive is not None or media_files:
+        _attach_files(result, rows_of, origin, archive, files, profile.media, media_files)
     return result
+
+
+_MEDIA_REASONS = {
+    PAGE: "a web page, not a file that can be downloaded — kept as a link to the work",
+    UNFETCHED: "the media could not be fetched ({detail}) — kept as a link to the work",
+    GONE: "the link is dead ({detail}) — left out",
+    INVALID: "the cell does not hold a link — left out",
+}
+
+
+def _apply_media(
+    result: ConversionResult, rows_of: dict[int, dict[str, str]], origin: dict[int, str],
+    settings: MediaSettings, resolver,
+) -> dict[int, list[FileRef]]:
+    """Put each record's media link where it belongs, and return the files
+    downloaded for it (record → files), which join the record's other files.
+
+    A link that is not dead is recorded as a link to the work whether or not
+    its media was downloaded; a dead link, or a cell that holds no link, is
+    left out.
+    """
+    downloaded: dict[int, list[FileRef]] = {}
+    for collection, records in result.collections.items():
+        for record in records:
+            cell = rows_of[id(record)].get(settings.column, "").strip()
+            if not cell:
+                continue
+            record_id = _record_id(record)
+            if resolver is not None:
+                outcome = resolver.resolve(cell)
+            elif is_link(cell):
+                outcome = None  # nobody to ask: the link is kept as it is
+            else:
+                outcome = MediaOutcome(INVALID)
+            if outcome is not None:
+                result.media[outcome.kind] = result.media.get(outcome.kind, 0) + 1
+            if outcome is None or outcome.kind in (FILE, PAGE, UNFETCHED):
+                link = {"identifier": cell, "scheme": "url"}
+                if link not in record["metadata"]["identifiers"]:
+                    record["metadata"]["identifiers"].append(link)
+            if outcome is None:
+                continue
+            if outcome.kind == FILE:
+                downloaded.setdefault(id(record), []).append(
+                    FileRef(outcome.name, outcome.size, cell, "media")
+                )
+                continue
+            reason = _MEDIA_REASONS[outcome.kind].format(detail=outcome.detail or "no reason given")
+            kept = outcome.kind in (PAGE, UNFETCHED)
+            result.value_changes.append(
+                ValueChange(
+                    collection=collection,
+                    record_id=record_id,
+                    source=settings.column,
+                    target="/metadata/identifiers",
+                    raw=cell,
+                    result={"identifier": cell, "scheme": "url"} if kept else None,
+                    action="transformed" if kept else "dropped",
+                    reason=reason,
+                )
+            )
+            if outcome.kind == UNFETCHED:
+                result.issues.append(
+                    Issue(
+                        origin[id(record)], record_id,
+                        f"the media at {cell} could not be fetched "
+                        f"({outcome.detail or 'no reason given'}); kept as a link",
+                    )
+                )
+    return downloaded
 
 
 def _attach_files(
     result: ConversionResult, rows_of: dict[int, dict[str, str]], origin: dict[int, str],
-    settings: FileSettings, options: FileOptions,
+    settings: FileSettings | None, options: FileOptions | None,
+    media: MediaSettings | None = None,
+    media_files: dict[int, list[FileRef]] | None = None,
 ) -> None:
-    """Write each record's archive files into its `files` field.
+    """Write each record's files into its `files` field: those the archive
+    holds for it (when `settings` names an archive) and the media downloaded
+    for it.
 
     Runs once every collection is complete: a file name is told apart from
     the others of its collection, and a folder two rows share is divided
     between them by the file each names.
     """
+    media_files = media_files or {}
     folders = Counter(
-        folder for row in rows_of.values() if (folder := record_folder(row, settings))
+        folder for row in rows_of.values()
+        if settings is not None and (folder := record_folder(row, settings))
     )
+    limit = options.size_limit if options is not None else None
     for collection, records in result.collections.items():
         plans = [
             plan_record_files(
                 rows_of[id(record)], settings, options,
                 shared_folder=folders[record_folder(rows_of[id(record)], settings)] > 1,
             )
+            if settings is not None and options is not None
+            else RecordFiles()
             for record in records
         ]
         for record, plan in zip(records, plans, strict=True):
             plan.record_id = _record_id(record)
+            for ref in media_files.get(id(record), []):
+                add_media(plan, ref, limit)
         make_keys_unique(plans)
         for record, plan in zip(records, plans, strict=True):
+            if settings is None and id(record) not in media_files:
+                continue  # no archive, no media: the record's files are as they were
             record_id = _record_id(record)
             record["files"] = files_block(plan)
             result.issues.extend(
@@ -230,7 +333,7 @@ def _attach_files(
                     ValueChange(
                         collection=collection,
                         record_id=record_id,
-                        source=settings.download_column,
+                        source=settings.download_column if settings else "",
                         target="/access/files",
                         raw="",
                         result="restricted",
@@ -244,7 +347,10 @@ def _attach_files(
                 ValueChange(
                     collection=collection,
                     record_id=record_id,
-                    source=settings.url_column,
+                    source=(
+                        media.column if ref.kind == "media" and media is not None
+                        else settings.url_column if settings is not None else ""
+                    ),
                     target=f"/files/{where}/{ref.key}",
                     raw=ref.source,
                     result={"key": ref.key, "size": ref.size},
@@ -281,6 +387,7 @@ _FILE_REASONS = {
         "the archive's cover-page PDF (stamped.pdf), in place of the original file"
     ),
     ("entries", "supplemental"): "a supplemental file the inventory lists as public",
+    ("entries", "media"): "the media the record links to, downloaded and attached",
     ("held_back", "hidden supplemental"): (
         f"a supplemental file the inventory marks as hidden — {_HELD_BACK}"
     ),

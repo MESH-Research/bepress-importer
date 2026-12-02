@@ -25,7 +25,8 @@ from bepress_importer.profiles import FileSettings
 class FileRef:
     """One file: the name it will have, its size, where it is in S3, and
     what it is to the record ("original", "cover page", "supplemental",
-    "hidden supplemental", "unnamed supplemental")."""
+    "hidden supplemental", "unnamed supplemental", or "media": downloaded
+    from the record's media link, which is then its source)."""
 
     key: str
     size: int
@@ -219,8 +220,21 @@ def _place(plan: RecordFiles, ref: FileRef, where: list[FileRef], limit: int | N
         where.append(ref)
 
 
+def add_media(plan: RecordFiles, ref: FileRef, limit: int | None = None) -> None:
+    """Add a file downloaded from the record's media link to its files. A
+    name the record already uses gets "media_" in front."""
+    taken = {
+        other.key.casefold()
+        for other in plan.entries + plan.held_back + [skipped for skipped, _ in plan.skipped]
+    }
+    key = ref.key
+    while key.casefold() in taken:
+        key = f"media_{key}"
+    _place(plan, replace(ref, key=key), plan.entries, limit)
+
+
 def _uploadable(kind: str) -> bool:
-    return kind in ("original", "cover page", "supplemental")
+    return kind in ("original", "cover page", "supplemental", "media")
 
 
 def make_keys_unique(plans: list[RecordFiles]) -> None:
@@ -248,8 +262,8 @@ def make_keys_unique(plans: list[RecordFiles]) -> None:
         for number, plan in enumerate(plans):
 
             def renamed(ref: FileRef, start: str = prefix(number, plan)) -> FileRef:
-                if ref.key.casefold() not in clashing or not _uploadable(ref.kind):
-                    return ref
+                if ref.key.casefold() not in clashing or not _uploadable(ref.kind) or not start:
+                    return ref  # (a record with no folder is told apart by its id)
                 return replace(ref, key=f"{start}_{ref.key}")
 
             plan.entries = [renamed(ref) for ref in plan.entries]
