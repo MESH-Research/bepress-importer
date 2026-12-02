@@ -145,7 +145,9 @@ def make_ytdlp(tools_dir: str | Path, echo: Callable[[str], None],
         echo(
             f"media: {missing}. Recordings whose picture and sound come separately "
             "(YouTube) are downloaded as the best single file instead, at a lower "
-            "resolution. Install ffmpeg and run with --recheck-media to improve on it."
+            "resolution. To take a better one later: install ffmpeg, delete the "
+            "recording's folder from the media cache (index.json there names each "
+            "link's folder, and marks these recordings \"no ffmpeg\"), and convert again."
         )
     return YtDlp(command, ffmpeg)
 
@@ -192,6 +194,11 @@ def _echo_media(counts: dict[str, int], echo: Callable[[str], None]) -> None:
         f"media: {counts.get(media.FILE, 0)} link(s) downloaded and attached; {kept} kept "
         f"as links only ({counts.get(media.UNFETCHED, 0)} of them could not be fetched: see "
         f"the conversion issues); {left_out} left out (dead, or not a link)"
+        + (
+            ". To ask again about the links that gave no file, run with --recheck-media "
+            "(media_recheck in a manifest)"
+            if counts.get(media.UNFETCHED, 0) else ""
+        )
     )
 
 

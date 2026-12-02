@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from bepress_importer.ytdlp import YtDlp, YtDlpError
+from bepress_importer.ytdlp import YtDlp, YtDlpError, YtDlpNotRun
 
 
 class Program:
@@ -90,6 +90,17 @@ class TestDescribe:
         program = Program(error=OSError("Exec format error"))
         with pytest.raises(YtDlpError, match="Exec format error"):
             ytdlp(program).describe("https://youtu.be/abc")
+
+    def test_a_program_that_cannot_be_started_is_this_machines_fault_not_the_links(self):
+        program = Program(error=OSError("Exec format error"))
+        with pytest.raises(YtDlpNotRun):
+            ytdlp(program).describe("https://youtu.be/abc")
+
+    def test_a_failure_yt_dlp_reports_is_not_this_machines_fault(self):
+        program = Program(returncode=1, stderr="ERROR: [youtube] abc: Video unavailable\n")
+        with pytest.raises(YtDlpError) as raised:
+            ytdlp(program).describe("https://youtu.be/abc")
+        assert not isinstance(raised.value, YtDlpNotRun)
 
     def test_a_program_that_never_answers_is_a_failure(self):
         program = Program(error=subprocess.TimeoutExpired("yt-dlp", 180))
@@ -192,3 +203,27 @@ class TestOnlySitesYtDlpKnows:
         program = Program(stdout=f"{written}\n", writes={written: b"v"})
         ytdlp(program).download("https://youtu.be/abc", tmp_path)
         assert self.switched_off(program.arguments)
+
+
+class TestTheOperatorsOwnSettingsAreLeftOut:
+    """A yt-dlp configuration file on the machine (a format cap, an archive
+    of what was downloaded before) would change what is fetched."""
+
+    def test_describing(self):
+        program = Program(stdout="{}")
+        ytdlp(program).describe("https://youtu.be/abc")
+        assert "--ignore-config" in program.arguments
+
+    def test_downloading(self, tmp_path):
+        written = tmp_path / "Talk.mp4"
+        program = Program(stdout=f"{written}\n", writes={written: b"v"})
+        ytdlp(program).download("https://youtu.be/abc", tmp_path)
+        assert "--ignore-config" in program.arguments
+
+
+class TestJoining:
+    def test_with_ffmpeg_separate_picture_and_sound_can_be_joined(self):
+        assert ytdlp(Program(), ffmpeg=Path("/tools/ffmpeg")).joins is True
+
+    def test_without_ffmpeg_they_cannot(self):
+        assert ytdlp(Program()).joins is False

@@ -210,3 +210,41 @@ class TestTheCache:
         cache.put(TALK, MediaOutcome(FILE, name="../../secret.txt", size=5))
         assert cache.file_of(TALK) is None
         assert cache.get(TALK) is None
+
+
+class TestAFileCutShort:
+    """yt-dlp leaves a file that is already there alone, so a file that was
+    cut short must be out of the way before the link is fetched again."""
+
+    @staticmethod
+    def keeps_what_is_there(link, directory):
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / "Talk.mp4"
+        if not path.exists():
+            path.write_bytes(b"v" * 1000)
+        return MediaOutcome(FILE, name="Talk.mp4", size=path.stat().st_size, via="yt-dlp")
+
+    def test_it_is_downloaded_afresh_and_not_taken_at_its_short_size(self, tmp_path):
+        cache = MediaCache(tmp_path)
+        assert MediaResolver(cache, self.keeps_what_is_there).resolve(TALK).size == 1000
+        (cache.directory(TALK) / "Talk.mp4").write_bytes(b"v" * 10)
+        again = MediaResolver(MediaCache(tmp_path), self.keeps_what_is_there).resolve(TALK)
+        assert again.size == 1000
+        assert (cache.directory(TALK) / "Talk.mp4").stat().st_size == 1000
+
+    def test_a_download_still_under_way_is_left_to_be_resumed(self, tmp_path):
+        cache = MediaCache(tmp_path)
+        MediaResolver(cache, self.keeps_what_is_there).resolve(TALK)
+        (cache.directory(TALK) / "Talk.mp4").write_bytes(b"v" * 10)
+        (cache.directory(TALK) / "Other.mp4.part").write_bytes(b"half")
+        MediaResolver(MediaCache(tmp_path), self.keeps_what_is_there).resolve(TALK)
+        assert (cache.directory(TALK) / "Other.mp4.part").read_bytes() == b"half"
+
+
+def test_the_index_says_which_folder_holds_a_links_file(tmp_path):
+    import json
+
+    cache = MediaCache(tmp_path)
+    cache.put(TALK, MediaOutcome(FILE, name="Talk.mp4", size=5, via="yt-dlp"))
+    entry = json.loads((tmp_path / "index.json").read_text())["links"][TALK]
+    assert tmp_path / entry["folder"] == cache.directory(TALK)

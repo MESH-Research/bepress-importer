@@ -335,7 +335,10 @@ converted/bucknell/
   its user; without one, anonymously, so a restricted collection that
   exists looks missing (the log says the lookup was made without a key);
 - conversion runs in full and writes its output, which is the only way to
-  see what would be sent;
+  see what would be sent. It fetches no [media](#media-links), though: a
+  media link whose file is already in the media cache is attached, and any
+  other is kept as a link, so before the first real run a dry run shows
+  fewer files than that run will send;
 - for each record file the log says how many records, batches and files
   would be sent and how many held back. Nothing is downloaded.
 
@@ -579,6 +582,10 @@ decides what becomes of it:
 | is a web page | kept as a link |
 | cannot be reached, refuses the request, or fails in yt-dlp | kept as a link, and listed in the conversion issues with the reason |
 
+A site that refuses a plain request (403, 429) or cannot be reached by one
+is still put to yt-dlp, which may have a reader for it; only when it has
+none is the link kept for that reason.
+
 A downloaded file joins the record's `files.entries` beside its archive
 files, under the same `--size-limit` and unique-name rule; a name the record
 already uses gets `media_` in front. Every link that is not left out is also
@@ -600,7 +607,13 @@ file's exact size goes into the record. It is downloaded once:
   interrupted run keeps what it has. Give `upload-client` the same directory.
 - `--recheck-media`: ask again about every link that did not end in a file
   (pages, links that could not be reached, dead links). Use it after fixing
-  whatever stopped a download.
+  whatever stopped a download. What is remembered is what was learnt about
+  the link: a failure of the machine itself (yt-dlp could not be downloaded
+  or started, the disk filled up) is reported but not remembered, so the
+  next ordinary run asks again.
+- To download one file again, delete its folder from the media cache
+  (`index.json` names it as the link's `folder`) and run `convert` again. A
+  file found at another size than was recorded is replaced by itself.
 - `--no-media-fetch`: contact nothing. Answers come from the cache; a link
   not in it is kept as a link and reported as not checked.
 - `--no-files` leaves media alone as well: every link is kept as a link.
@@ -614,7 +627,11 @@ yt-dlp joins separately served picture and sound (YouTube's better
 renditions) with **ffmpeg**. An `ffmpeg` on `PATH` is used; without one, a
 static build is downloaded into `--tools` (Linux and Windows). Where there
 is neither (macOS without ffmpeg installed), the best single file is taken
-instead, which on YouTube is a lower resolution, and the run says so.
+instead, which on YouTube is a lower resolution; the run says so, and
+`index.json` marks those recordings `no ffmpeg`. To take the better
+rendition later, install ffmpeg, delete those recordings' folders and run
+`convert` again. yt-dlp is run without the machine's own yt-dlp
+configuration, so the same links give the same files everywhere.
 YouTube also warns that yt-dlp wants a JavaScript runtime (deno); downloads
 work without one today, and installing deno is the remedy if that changes.
 

@@ -6,6 +6,7 @@ See docs/superpowers/specs/2026-12-02-multimedia-links-design.md.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import mimetypes
@@ -17,7 +18,7 @@ from pathlib import Path
 
 from bepress_importer.profiles import KalturaSettings
 from bepress_importer.tools import ToolError
-from bepress_importer.ytdlp import YtDlpError
+from bepress_importer.ytdlp import YtDlpError, YtDlpNotRun
 
 # What a link can turn out to be.
 FILE = "file"            # downloaded: a file to attach
@@ -102,6 +103,19 @@ class MediaCache:
             return None  # a name that is not a plain file name is not ours
         return path if path.stat().st_size == outcome.size else None
 
+    def drop_broken_file(self, link: str) -> None:
+        """Remove a link's file if it is no longer the size that was
+        recorded. yt-dlp leaves a file that is already there alone, so one
+        that was cut short would otherwise be taken as it is. (A download
+        still under way has another name and is left to be resumed.)"""
+        outcome = self._outcome(link)
+        if outcome is None or outcome.kind != FILE or self.file_of(link) is not None:
+            return
+        directory = self.directory(link)
+        path = directory / outcome.name
+        if path.parent == directory and path.is_file():
+            path.unlink()
+
     def get(self, link: str) -> MediaOutcome | None:
         """What a link turned out to be, if it has been asked about. A file
         answer counts only while the file is there, at its recorded size."""
@@ -115,6 +129,8 @@ class MediaCache:
         entry = {name: value for name, value in vars(outcome).items() if value or name == "kind"}
         if checked:
             entry["checked"] = checked
+        if outcome.kind == FILE:
+            entry["folder"] = self.directory(link).name  # for a person looking for it
         self._index()[link] = entry
         self._root.mkdir(parents=True, exist_ok=True)
         path = self._root / "index.json"
@@ -144,7 +160,12 @@ class MediaResolver:
 
     def resolve(self, text: str) -> MediaOutcome:
         """What the link in a cell is. Never raises: a link that cannot be
-        sorted out is UNFETCHED, with the reason."""
+        sorted out is UNFETCHED, with the reason.
+
+        What the fetcher answers is remembered. What it raises is not: that
+        is a failure of this machine (yt-dlp could not be had or started,
+        the disk is full), which says nothing about the link, so the link is
+        asked about again on the next run."""
         link = text.strip()
         if not is_link(link):
             return MediaOutcome(INVALID, detail="not a link")
@@ -159,6 +180,8 @@ class MediaResolver:
         if self._fetch is None:
             return MediaOutcome(UNFETCHED, detail="not checked yet: media fetching is off")
         try:
+            if known is None:
+                self._cache.drop_broken_file(link)
             outcome = self._fetch(link, self._cache.directory(link))
             self._cache.put(link, outcome, checked=self._today)
         except Exception as exc:  # noqa: BLE001 - one link must not stop a conversion
@@ -169,6 +192,10 @@ class MediaResolver:
 
 class WebError(Exception):
     """An address could not be reached, or may not be asked."""
+
+
+class WebRefused(WebError):
+    """An address may not be asked: it is not a plain public address."""
 
 
 @dataclass(frozen=True)
@@ -341,14 +368,14 @@ class RequestsWeb:
         if "\\" in url or any(
             ord(character) < 33 or ord(character) == 127 for character in url
         ):
-            raise WebError(f"{url!r} is not a plain web address; it is not asked")
+            raise WebRefused(f"{url!r} is not a plain web address; it is not asked")
         try:
             parsed = parse_url(url)
         except LocationParseError as exc:
-            raise WebError(f"{url!r} is not a web address: {exc}") from exc
+            raise WebRefused(f"{url!r} is not a web address: {exc}") from exc
         host = (parsed.host or "").strip("[]")
         if not host or parsed.auth:
-            raise WebError(f"{url!r} is not a plain web address; it is not asked")
+            raise WebRefused(f"{url!r} is not a plain web address; it is not asked")
         try:
             addresses = self._addresses(host)
         except OSError as exc:
@@ -357,7 +384,9 @@ class RequestsWeb:
             raise WebError(f"{host} could not be found")
         for address in addresses:
             if not _is_public(address):
-                raise WebError(f"{host} is not a public address ({address}); it is not asked")
+                raise WebRefused(
+                    f"{host} is not a public address ({address}); it is not asked"
+                )
 
     def _check_peer(self, response, url: str, read: bool) -> None:
         """Refuse an answer that did not come from a public address: a name
@@ -376,7 +405,7 @@ class RequestsWeb:
             return
         if peer is None or not _is_public(peer):
             response.close()
-            raise WebError(
+            raise WebRefused(
                 f"{url} was answered from {peer or 'an address that cannot be seen'}, "
                 "not from a public address for certain; the answer is not read"
             )
@@ -428,7 +457,9 @@ class RequestsWeb:
 
     def save(self, url: str, destination: Path) -> None:
         """Download an address to a path. The bytes go to a ".part" file
-        first, so a failed download leaves nothing under the real name."""
+        first, so a failed download leaves nothing under the real name.
+        Raises WebError when the address fails, and OSError when the file
+        cannot be written here."""
         import requests
 
         response, _ = self._open(url)
@@ -443,11 +474,10 @@ class RequestsWeb:
             part.replace(destination)
         except requests.RequestException as exc:
             raise WebError(_why(exc)) from exc
-        except OSError as exc:
-            raise WebError(f"{type(exc).__name__}: {exc}") from exc
         finally:
             response.close()
-            part.unlink(missing_ok=True)
+            with contextlib.suppress(OSError):
+                part.unlink(missing_ok=True)
 
 
 class MediaFetcher:
@@ -479,20 +509,21 @@ class MediaFetcher:
 
     def _record(self, target: str, directory: Path) -> MediaOutcome:
         """Put a link to yt-dlp: a FILE when it is one recording of a site
-        yt-dlp knows, a PAGE when it is not, UNFETCHED when yt-dlp fails."""
+        yt-dlp knows, a PAGE when it is not, UNFETCHED when yt-dlp fails on
+        it. Raises when yt-dlp cannot be had or started, or the recording
+        cannot be written: those say nothing about the link."""
+        if self._unavailable is not None:
+            raise self._unavailable
+        if self._ytdlp is None:
+            try:
+                self._ytdlp = self._make_ytdlp()
+            except ToolError as exc:
+                self._unavailable = exc
+                raise
         try:
-            if self._unavailable is not None:
-                raise self._unavailable
-            if self._ytdlp is None:
-                try:
-                    self._ytdlp = self._make_ytdlp()
-                except ToolError as exc:
-                    self._unavailable = exc
-                    raise
             info = self._ytdlp.describe(target)
             extractor = str((info or {}).get("extractor") or "")
-            # The generic reader reports ordinary articles as videos, and of
-            # several recordings on a page none can be called the work.
+            # Of several recordings on a page none can be called the work.
             if (
                 info is None or extractor.lower() in ("", "generic")
                 or info.get("_type", "video") != "video"
@@ -501,14 +532,22 @@ class MediaFetcher:
             written = Path(self._ytdlp.download(target, directory))
             if written.parent.resolve() != Path(directory).resolve():
                 raise YtDlpError(f"yt-dlp wrote {written}, outside the media cache")
-            return MediaOutcome(
-                FILE, name=written.name, size=written.stat().st_size,
-                via=f"yt-dlp ({extractor})",
-            )
-        except ToolError as exc:
-            return MediaOutcome(UNFETCHED, detail=f"yt-dlp could not be had: {exc}")
-        except (YtDlpError, OSError) as exc:
+            via = f"yt-dlp ({extractor})"
+            if not getattr(self._ytdlp, "joins", True):
+                via += ", best single file: no ffmpeg"
+            return MediaOutcome(FILE, name=written.name, size=written.stat().st_size, via=via)
+        except YtDlpNotRun:
+            raise
+        except YtDlpError as exc:
             return MediaOutcome(UNFETCHED, detail=f"yt-dlp could not download it: {exc}")
+
+    def _despite(self, reason: str, link: str, directory: Path) -> MediaOutcome:
+        """A link whose page refused a plain request or could not be reached:
+        a site may still give its recording to the reader yt-dlp has for it.
+        (yt-dlp contacts only sites it knows, so any other link costs
+        nothing.) When it is of no such site, `reason` is why it is kept."""
+        outcome = self._record(link, directory)
+        return MediaOutcome(UNFETCHED, detail=reason) if outcome.kind == PAGE else outcome
 
     def __call__(self, link: str, directory: Path) -> MediaOutcome:
         target = self._kaltura_target(link)
@@ -516,19 +555,21 @@ class MediaFetcher:
             return self._record(target, directory)
         try:
             page = self._web.look(link)
+        except WebRefused as exc:
+            return MediaOutcome(UNFETCHED, detail=f"not asked: {exc}")
         except WebError as exc:
-            return MediaOutcome(UNFETCHED, detail=f"could not be reached: {exc}")
+            return self._despite(f"could not be reached: {exc}", link, directory)
         if page.status in (404, 410):
             return MediaOutcome(GONE, detail=f"the address answers {page.status}")
         if not 200 <= page.status < 300:
-            return MediaOutcome(UNFETCHED, detail=f"the address answers {page.status}")
+            return self._despite(f"the address answers {page.status}", link, directory)
         if page.content_type not in _WEB_PAGE_TYPES:
             name = file_name(page, link)
             try:
                 self._web.save(page.url or link, Path(directory) / name)
-                size = (Path(directory) / name).stat().st_size
-            except (WebError, OSError) as exc:
+            except WebError as exc:
                 return MediaOutcome(UNFETCHED, detail=f"could not be downloaded: {exc}")
+            size = (Path(directory) / name).stat().st_size
             return MediaOutcome(FILE, name=name, size=size, via="direct download")
         outcome = self._record(link, directory)
         if outcome.kind == PAGE and page.url and page.url != link:

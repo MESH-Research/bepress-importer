@@ -13,7 +13,9 @@ DESCRIBE_TIMEOUT = 180
 # yt-dlp's generic reader fetches whatever address it is given and looks for
 # a player in it. Without it, an address is contacted only by the reader of
 # the site it belongs to, so a link to somewhere else is never fetched here.
-KNOWN_SITES_ONLY = ("--use-extractors", "default,-generic")
+# --ignore-config: a yt-dlp configuration file on the machine (a format cap,
+# an archive of earlier downloads) must not change what is fetched.
+KNOWN_SITES_ONLY = ("--ignore-config", "--use-extractors", "default,-generic")
 
 
 class YtDlpError(Exception):
@@ -29,6 +31,11 @@ def _error_line(stderr: str) -> str:
     return last.removeprefix("ERROR:").strip()
 
 
+class YtDlpNotRun(YtDlpError):
+    """yt-dlp could not be started on this machine: nothing was learnt about
+    the link."""
+
+
 class YtDlp:
     """yt-dlp as a program: `command` starts it, `ffmpeg` is the ffmpeg it
     may join separate picture and sound with (None when there is none)."""
@@ -39,6 +46,11 @@ class YtDlp:
         self._ffmpeg = ffmpeg
         self._run = run
 
+    @property
+    def joins(self) -> bool:
+        """Whether separately served picture and sound can be joined."""
+        return self._ffmpeg is not None
+
     def _call(self, arguments: list[str], timeout: int | None):
         # Callers end `arguments` with "--" and the link: a link comes from a
         # spreadsheet cell and must never be read as an option.
@@ -46,8 +58,10 @@ class YtDlp:
             return self._run(
                 [*self._command, *arguments], capture_output=True, text=True, timeout=timeout
             )
-        except (OSError, subprocess.SubprocessError) as exc:
-            raise YtDlpError(f"yt-dlp could not be run: {exc}") from exc
+        except OSError as exc:
+            raise YtDlpNotRun(f"yt-dlp could not be run: {exc}") from exc
+        except subprocess.SubprocessError as exc:
+            raise YtDlpError(f"yt-dlp did not finish: {exc}") from exc
 
     def describe(self, target: str) -> dict | None:
         """What yt-dlp makes of a link, as its own JSON; None when the link

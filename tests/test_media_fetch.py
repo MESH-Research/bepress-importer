@@ -16,11 +16,12 @@ from bepress_importer.media import (
     Page,
     RequestsWeb,
     WebError,
+    WebRefused,
     file_name,
 )
 from bepress_importer.profiles import KalturaSettings
 from bepress_importer.tools import ToolError
-from bepress_importer.ytdlp import YtDlpError
+from bepress_importer.ytdlp import YtDlpError, YtDlpNotRun
 
 HTML = "text/html"
 BUCKNELL = KalturaSettings(partner_id="662741", hosts=("mediaspace.bucknell.edu",))
@@ -103,18 +104,62 @@ class TestDeadAndUnreachableLinks:
 
     @pytest.mark.parametrize("status", [401, 403, 429, 500, 503])
     def test_an_address_that_refuses_is_kept_with_the_reason(self, tmp_path, status):
-        outcome = fetcher(TheWeb({LINK: Page(status, HTML)}))(LINK, tmp_path)
+        web = TheWeb({LINK: Page(status, HTML)})
+        outcome = fetcher(web, Recordings({LINK: None}))(LINK, tmp_path)
         assert outcome.kind == UNFETCHED
         assert str(status) in outcome.detail
 
     def test_an_address_that_cannot_be_reached_is_kept_with_the_reason(self, tmp_path):
-        outcome = fetcher(TheWeb({LINK: WebError("timed out")}))(LINK, tmp_path)
+        web = TheWeb({LINK: WebError("timed out")})
+        outcome = fetcher(web, Recordings({LINK: None}))(LINK, tmp_path)
         assert outcome.kind == UNFETCHED
         assert "timed out" in outcome.detail
+
+    def test_an_address_that_may_not_be_asked_is_not_put_to_yt_dlp_either(self, tmp_path):
+        refused = WebRefused("10.0.0.5 is not a public address")
+        outcome = fetcher(TheWeb({LINK: refused}))(LINK, tmp_path)  # yt-dlp would raise
+        assert outcome.kind == UNFETCHED
+        assert "public" in outcome.detail
+
+
+class TestARecordingWhosePageRefusesUs:
+    """A site may refuse a plain request, or be out of reach of one, and
+    still give its recording to the reader yt-dlp has for it."""
+
+    KNOWN = Recordings(
+        {LINK: {"extractor": "vimeo", "_type": "video"}}, {LINK: ("Clip.mp4", b"clip")}
+    )
+
+    @pytest.mark.parametrize("status", [401, 403, 429, 503])
+    def test_it_is_downloaded_all_the_same(self, tmp_path, status):
+        outcome = fetcher(TheWeb({LINK: Page(status, HTML)}), self.KNOWN)(LINK, tmp_path)
+        assert (outcome.kind, outcome.name, outcome.via) == (FILE, "Clip.mp4", "yt-dlp (vimeo)")
+
+    def test_so_is_one_whose_page_cannot_be_reached(self, tmp_path):
+        outcome = fetcher(TheWeb({LINK: WebError("timed out")}), self.KNOWN)(LINK, tmp_path)
+        assert outcome.kind == FILE
+
+    def test_when_yt_dlp_fails_on_it_too_its_reason_is_the_one_given(self, tmp_path):
+        failing = Recordings({LINK: YtDlpError("[vimeo] 1: This video needs a login")})
+        outcome = fetcher(TheWeb({LINK: Page(403, HTML)}), failing)(LINK, tmp_path)
+        assert outcome.kind == UNFETCHED
+        assert "needs a login" in outcome.detail
+
+    def test_a_dead_link_is_dead_without_asking_yt_dlp(self, tmp_path):
+        outcome = fetcher(TheWeb({LINK: Page(404, HTML)}))(LINK, tmp_path)  # yt-dlp would raise
+        assert outcome.kind == GONE
 
 
 class TestPlainFiles:
     PDF = "https://www.example.com/_files/ugd/a366c5_3174.pdf"
+
+    def test_a_disk_that_cannot_take_the_file_is_not_an_answer_about_the_link(self, tmp_path):
+        web = TheWeb(
+            {self.PDF: Page(200, "application/pdf", url=self.PDF)},
+            {self.PDF: OSError(28, "No space left on device")},
+        )
+        with pytest.raises(OSError, match="No space left"):
+            fetcher(web)(self.PDF, tmp_path)
 
     def test_a_file_is_downloaded_as_it_is(self, tmp_path):
         web = TheWeb({self.PDF: Page(200, "application/pdf", url=self.PDF)}, {self.PDF: b"%PDF-1"})
@@ -228,13 +273,35 @@ class TestRecordings:
         outcome = fetcher(TheWeb({LINK: Page(200, "", url=LINK)}), recordings)(LINK, tmp_path)
         assert outcome.kind == FILE
 
-    def test_without_yt_dlp_the_link_is_kept_with_the_reason(self, tmp_path):
+    def test_yt_dlp_that_cannot_be_had_is_not_an_answer_about_the_link(self, tmp_path):
+        # it is raised, so that it is not remembered against the link
         def broken():
             raise ToolError("yt-dlp_linux does not match the release's checksum")
 
-        outcome = MediaFetcher(TheWeb({LINK: html(LINK)}), broken)(LINK, tmp_path)
-        assert outcome.kind == UNFETCHED
-        assert "checksum" in outcome.detail
+        with pytest.raises(ToolError, match="checksum"):
+            MediaFetcher(TheWeb({LINK: html(LINK)}), broken)(LINK, tmp_path)
+
+    def test_nor_is_yt_dlp_that_will_not_start(self, tmp_path):
+        recordings = Recordings({LINK: YtDlpNotRun("yt-dlp could not be run: Exec format error")})
+        with pytest.raises(YtDlpNotRun):
+            fetcher(TheWeb({LINK: html(LINK)}), recordings)(LINK, tmp_path)
+
+    def test_nor_is_a_disk_that_cannot_take_the_recording(self, tmp_path):
+        recordings = Recordings(
+            {LINK: {"extractor": "youtube", "_type": "video"}},
+            {LINK: OSError(28, "No space left on device")},
+        )
+        with pytest.raises(OSError, match="No space left"):
+            fetcher(TheWeb({LINK: html(LINK)}), recordings)(LINK, tmp_path)
+
+    def test_a_recording_taken_without_ffmpeg_says_so(self, tmp_path):
+        recordings = Recordings(
+            {LINK: {"extractor": "youtube", "_type": "video"}}, {LINK: ("Talk.mp4", b"video")}
+        )
+        recordings.joins = False
+        outcome = fetcher(TheWeb({LINK: html(LINK)}), recordings)(LINK, tmp_path)
+        assert outcome.kind == FILE
+        assert "ffmpeg" in outcome.via
 
     def test_a_short_link_is_followed_to_the_recording_it_leads_to(self, tmp_path):
         short, full = "https://media.example.org/tiny/l64mz", "https://media.example.org/entry/1"
@@ -259,8 +326,9 @@ class TestRecordings:
 
         other = "https://site.example.org/other"
         fetch = MediaFetcher(TheWeb({LINK: html(LINK), other: html(other)}), broken)
-        assert fetch(LINK, tmp_path).kind == UNFETCHED
-        assert fetch(other, tmp_path).kind == UNFETCHED
+        for link in (LINK, other):
+            with pytest.raises(ToolError):
+                fetch(link, tmp_path)
         assert len(tried) == 1
 
     def test_yt_dlp_is_made_ready_once(self, tmp_path):
@@ -526,6 +594,28 @@ class TestTheRealWeb:
         with pytest.raises(WebError, match="public"):
             web({"https://a.example/f": answer}).save("https://a.example/f", tmp_path / "f")
         assert list(tmp_path.iterdir()) == []
+
+    @pytest.mark.parametrize(
+        "url, addresses",
+        [
+            ("https://inside.example/x", {"inside.example": ["10.0.0.5"]}),
+            ("https://user:pw@a.example/x", None),
+        ],
+    )
+    def test_an_address_that_may_not_be_asked_is_refused_as_such(self, url, addresses):
+        with pytest.raises(WebRefused):
+            web({}, addresses).look(url)
+
+    def test_an_address_that_only_cannot_be_reached_is_not_a_refusal(self):
+        with pytest.raises(WebError) as raised:
+            web({"https://a.example/x": requests.Timeout("timed out")}).look("https://a.example/x")
+        assert not isinstance(raised.value, WebRefused)
+
+    def test_a_file_that_cannot_be_written_is_the_disks_fault(self, tmp_path):
+        (tmp_path / "taken").write_bytes(b"a file where the folder should be")
+        answers = {"https://a.example/f.pdf": Answer(200, chunks=(b"ab",))}
+        with pytest.raises(OSError):
+            web(answers).save("https://a.example/f.pdf", tmp_path / "taken" / "f.pdf")
 
     def test_a_file_is_saved_whole(self, tmp_path):
         answers = {"https://a.example/f.pdf": Answer(200, chunks=(b"ab", b"cd"))}

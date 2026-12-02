@@ -213,6 +213,8 @@ class TestGettingYtDlpReady:
         )
         assert isinstance(made, YtDlp)
         assert any("ffmpeg" in line for line in said)
+        # a link that ended in a file is never asked about again by --recheck-media
+        assert not any("--recheck-media" in line for line in said)
 
     def test_ffmpeg_that_cannot_be_had_does_not_stop_yt_dlp(self, tmp_path):
         def no_ffmpeg(tools):
