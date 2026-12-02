@@ -231,7 +231,7 @@ def look_on_server(upload: FileUpload, records: list[dict], receipts: dict[str, 
         return {}
     try:
         on_server = find_records([outcome.import_recid for outcome, _ in doubtful],
-                                 api_url, api_key, session=session)
+                                 api_url, upload.collection_id, api_key, session=session)
     except LookupFailed as exc:
         for outcome, _ in doubtful:
             outcome.problems[0] = with_note(

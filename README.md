@@ -332,8 +332,8 @@ converted/bucknell/
 - When an upload does not learn what became of a record (its batch got a
   gateway error, HTTP 502, 503 or 504, or no answer at all, or the batch
   was accepted and the answer leaves the record out), it searches the
-  server for the record by its `import-recid` once the file's upload is
-  over. A record that is there, changed since the upload began and with
+  server for the record by its `import-recid`, within the collection it
+  was sent to, once the file's upload is over. A record that is there, changed since the upload began and with
   every file that was sent, is counted as imported: it is in the receipts
   (marked `found_by_search`), and its held-back files are matched to it.
   One that is there from an earlier import, or without all its files, is

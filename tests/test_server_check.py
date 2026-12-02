@@ -14,8 +14,8 @@ def server():
     return FakeKCWorks().add_collection("coll")
 
 
-def find(server, recids, key=KEY):
-    return find_records(recids, HOST, key, session=server.session())
+def find(server, recids, key=KEY, collection="coll"):
+    return find_records(recids, HOST, collection, key, session=server.session())
 
 
 class TestFindingRecords:
@@ -45,6 +45,21 @@ class TestFindingRecords:
     def test_the_same_value_under_another_scheme_is_not_the_record(self, server):
         server.add_record("coll", "101", scheme="isbn")
         assert find(server, ["101"]) == {}
+
+    def test_a_record_with_that_id_in_another_collection_is_not_the_record(self, server):
+        server.add_collection("other").add_record("other", "101")
+        assert find(server, ["101"]) == {}
+
+    def test_of_the_same_id_in_two_collections_the_one_asked_about_is_given(self, server):
+        server.add_collection("other")
+        server.add_record("other", "101", updated="2026-12-01T00:00:00+00:00")
+        server.add_record("coll", "101", updated="2026-11-01T00:00:00+00:00")
+        assert find(server, ["101"])["101"].updated.month == 11
+        assert find(server, ["101"], collection="other")["101"].updated.month == 12
+
+    def test_a_collection_that_is_not_there_is_a_failed_lookup(self, server):
+        with pytest.raises(LookupFailed):
+            find(server, ["101"], collection="nowhere")
 
     def test_many_records_are_all_found(self, server):
         recids = [str(n) for n in range(1000, 1130)]

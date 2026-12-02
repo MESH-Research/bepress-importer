@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from urllib.parse import quote
 
 import requests
 
@@ -58,8 +59,11 @@ def _record(hit: dict, api_url: str) -> ServerRecord:
 class _Search:
     """The server's search of its records, with the key while it is welcome."""
 
-    def __init__(self, api_url: str, api_key: str | None, session: requests.Session) -> None:
-        self._url = f"{api_url.rstrip('/')}/api/records"
+    def __init__(self, api_url: str, collection_id: str, api_key: str | None,
+                 session: requests.Session) -> None:
+        # Within the one collection: a record with the same id elsewhere on
+        # the server is not the record that was sent.
+        self._url = f"{api_url.rstrip('/')}/api/communities/{quote(collection_id, safe='')}/records"
         self._key = api_key
         self._secret = api_key
         self._session = session
@@ -72,8 +76,9 @@ class _Search:
         try:
             response = self._get(params)
             if response.status_code in (401, 403) and self._key:
-                # A key made for importing may not be let into the search:
-                # what the public can see is still worth having.
+                # A key made for importing may not be let into the search.
+                # Without it only public records of the collection show, so
+                # fewer may be found, never one that should not be.
                 self._key = None
                 response = self._get(params)
         except requests.RequestException as exc:
@@ -97,15 +102,16 @@ class _Search:
         return text.replace(self._secret, "[the API key]") if self._secret else text
 
 
-def find_records(recids: list[str], api_url: str, api_key: str | None = None,
+def find_records(recids: list[str], api_url: str, collection_id: str,
+                 api_key: str | None = None,
                  session: requests.Session | None = None) -> dict[str, ServerRecord]:
-    """The records on the server that carry one of these import-recids, by recid.
+    """The records of one collection that carry one of these import-recids, by recid.
 
-    A recid with no record on the server is not in the answer; of several
+    A recid with no record in the collection is not in the answer; of several
     records with one recid, the one the server changed last is given. Raises
-    LookupFailed when the server cannot be searched.
+    LookupFailed when the collection cannot be searched.
     """
-    search = _Search(api_url, api_key, session or requests.Session())
+    search = _Search(api_url, collection_id, api_key, session or requests.Session())
     wanted = list(dict.fromkeys(recid for recid in recids if recid))
     found: dict[str, ServerRecord] = {}
 

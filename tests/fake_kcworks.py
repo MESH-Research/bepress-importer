@@ -108,7 +108,9 @@ class FakeKCWorks(BaseAdapter):
         parts = path.strip("/").split("/")
         status, payload = 404, {"status": 404, "message": "Not found."}
         if parts[:2] == ["api", "communities"]:
-            if request.method == "POST" and len(parts) == 2:
+            if request.method == "GET" and len(parts) == 4 and parts[3] == "records":
+                status, payload = self._search(request, parts[2])
+            elif request.method == "POST" and len(parts) == 2:
                 status, payload = self._create(request)
             elif request.method == "GET" and len(parts) == 3:
                 status, payload = self._get(parts[2])
@@ -116,8 +118,6 @@ class FakeKCWorks(BaseAdapter):
                 status, payload = self._update(request, parts[2])
             elif request.method == "POST" and parts[3:] == ["actions", "join-request"]:
                 status, payload = self._join(request, parts[2])
-        elif request.method == "GET" and parts == ["api", "records"]:
-            status, payload = self._search(request)
         elif request.method == "POST" and parts[:2] == ["api", "import"] and len(parts) == 3:
             status, payload = self._import(request, parts[2])
         return self._respond(request, status, payload)
@@ -125,9 +125,9 @@ class FakeKCWorks(BaseAdapter):
     def close(self):
         pass
 
-    def _search(self, request):
-        """The records with one of the quoted values among their identifiers,
-        whatever the scheme, as the real search answers such a query."""
+    def _search(self, request, slug_or_id):
+        """The records of one collection with one of the quoted values among
+        their identifiers, whatever the scheme, as the real search answers."""
         query = parse_qs(urlparse(request.url).query)
         self.searches.append(query.get("q", [""])[0])
         if self.search_error is not None:
@@ -136,11 +136,15 @@ class FakeKCWorks(BaseAdapter):
             return self.search_status, {"status": self.search_status, "message": "No."}
         if self.search_refuses_key and request.headers.get("Authorization"):
             return 403, {"status": 403, "message": "Permission denied."}
+        collection = self._find(slug_or_id)
+        if collection is None:
+            return 404, {"status": 404, "message": "The persistent identifier does not exist."}
         wanted = set(re.findall(r'"([^"]*)"', self.searches[-1]))
         size = int(query.get("size", ["10"])[0])
         hits = [
             record for record in self.records.values()
             if wanted & {i["identifier"] for i in record["metadata"]["identifiers"]}
+            and record["parent"]["communities"]["default"] == collection["id"]
         ]
         return 200, {"hits": {"total": len(hits), "hits": hits[:size]}}
 

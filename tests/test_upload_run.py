@@ -653,6 +653,16 @@ class TestARecordThatWasThereAlready:
         assert result.outcomes[2].problems[0].key != result.outcomes[1].problems[0].key
 
 
+class TestARecordOfThatIdInAnotherCollection:
+    def test_it_is_not_taken_for_the_one_that_was_sent(self, server, tmp_path):
+        server.add_collection("other").add_record(
+            "other", "3", updated="2999-01-01T00:00:00+00:00")
+        server.import_status = 502
+        result = upload(write(tmp_path, FIVE))
+        assert result.imported == 0
+        assert "kc-3" not in said_of(result.outcomes[2])
+
+
 class TestARecordFoundWithoutItsFiles:
     def test_a_record_with_all_its_files_is_imported(self, archive, tmp_path):
         archive.gateway_after = 1
