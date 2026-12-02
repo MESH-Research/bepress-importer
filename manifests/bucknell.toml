@@ -35,19 +35,22 @@ as_of = "2026-11-26"
 # media_fetch = true           # false: use only what the media cache already holds
 # media_recheck = false        # true: ask again about links that did not end in a file
 # tools = "tools"              # where yt-dlp, ffmpeg and deno are downloaded to and kept current
-# ror_cache = "ror-cache.sqlite3"
-# ror_lookup = true
-# sheets = ["Cleaned data"]
+ror_cache = "ror-cache.sqlite3"
+ror_lookup = true
+# sheets is not needed: each workbook has one sheet and the profile takes it.
+# To limit one workbook to named sheets, give that collection its own table:
+#   [collection.subcollection.convert]
+#   sheets = ["Cleaned data"]
 
 # Settings of `upload-client`, for every collection.
 [upload]
 all_or_none = false           # import the records that pass; list the rest
 batch = 100                   # records per request (the server takes 10 MiB of metadata)
 # batch_bytes = "1GB"         # file content per request; a larger file travels alone
-# file_cache = "file-cache"
-# held_back = "held-back-files"
+file_cache = "file-cache"
+held_back = "held-back-files"
 # notify_record_owners = false
-# debug = false               # full transcript in <collection>/logs/<file>.debug.log
+debug = true               # full transcript in <collection>/logs/<file>.debug.log
 
 [[collection]]
 name = "BisonWorks"
