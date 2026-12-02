@@ -408,6 +408,47 @@ class TestTheRealWeb:
         with pytest.raises(WebError):
             web({"https://a.example/x": error}).look("https://a.example/x")
 
+    def as_requests_words_it(self, kind, cause):
+        """A failure worded the way `requests` words one: the pool, the
+        retries, and the connection object with its address in memory."""
+        return kind(
+            "HTTPSConnectionPool(host='a.example', port=443): Max retries exceeded with "
+            f"url: /x (Caused by {cause})"
+        )
+
+    @pytest.mark.parametrize(
+        "kind, cause, said",
+        [
+            (requests.ConnectTimeout,
+             ("ConnectTimeoutError(<HTTPSConnection(host='a.example', port=443) at "
+             "0x7f1c2a3b4c50>, 'Connection to a.example timed out. (connect timeout=15)')"),
+             "in time"),
+            (requests.ReadTimeout, "ReadTimeoutError('Read timed out.')", "in time"),
+            (requests.exceptions.SSLError,
+             ("SSLError(SSLCertVerificationError(1, '[SSL: CERTIFICATE_VERIFY_FAILED] "
+             "certificate verify failed'))"),
+             "certificate"),
+            (requests.ConnectionError,
+             ("NewConnectionError('<HTTPSConnection(host='a.example', port=443) at "
+             "0x7f1c2a3b4c50>: Failed to establish a new connection: [Errno 111] "
+             "Connection refused')"),
+             "Connection refused"),
+            (requests.ConnectionError,
+             ("NewConnectionError(\"HTTPSConnection(host='a.example', port=443): Failed to "
+             "establish a new connection: [Errno 101] Network is unreachable\")"),
+             "Network is unreachable"),
+        ],
+    )
+    def test_why_an_address_could_not_be_reached_is_said_plainly(self, kind, cause, said):
+        error = self.as_requests_words_it(kind, cause)
+        with pytest.raises(WebError) as raised:
+            web({"https://a.example/x": error}).look("https://a.example/x")
+        message = str(raised.value)
+        assert said in message
+        # nothing of the machinery, and nothing that differs from run to run
+        for noise in ("Max retries", "Pool(", "0x7f", "Caused by", "host="):
+            assert noise not in message
+
     def test_a_host_that_does_not_exist_is_an_error(self):
         with pytest.raises(WebError):
             web({}).look("https://nowhere.example/x")

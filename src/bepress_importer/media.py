@@ -217,6 +217,26 @@ def _is_public(address: str) -> bool:
         return False
 
 
+def _why(exc: Exception) -> str:
+    """Why an address could not be reached, in words a person can read.
+    `requests` words a failure with its pool, its retries and the connection
+    object's place in memory, which also differs from run to run."""
+    import requests
+
+    if isinstance(exc, requests.exceptions.SSLError):
+        return "the site's certificate could not be verified"
+    if isinstance(exc, requests.Timeout):
+        return "the site did not answer in time"
+    text = str(exc)
+    caused = re.search(r"\(Caused by (.*)\)\s*$", text, re.DOTALL)
+    if caused:
+        text = caused.group(1)
+    text = re.sub(r"<[^<>]*\bat 0x[0-9a-fA-F]+>:?\s*", "", text)
+    text = re.sub(r"^\w+\((.*)\)$", r"\1", text, flags=re.DOTALL).strip("'\" ")
+    text = re.sub(r"^\w+\(host=[^)]*\):\s*", "", text)  # the connection it was tried on
+    return text or type(exc).__name__
+
+
 def _public_only_session():
     """A `requests` session that connects only to public addresses.
 
@@ -375,7 +395,7 @@ class RequestsWeb:
                     headers={"User-Agent": self.USER_AGENT},
                 )
             except requests.RequestException as exc:
-                raise WebError(f"{type(exc).__name__}: {exc}") from exc
+                raise WebError(_why(exc)) from exc
             location = response.headers.get("Location")
             redirect = response.status_code in (301, 302, 303, 307, 308) and bool(location)
             self._check_peer(
@@ -421,7 +441,9 @@ class RequestsWeb:
             with open(part, "wb") as handle:
                 handle.writelines(response.iter_content(chunk_size=1 << 20))
             part.replace(destination)
-        except (requests.RequestException, OSError) as exc:
+        except requests.RequestException as exc:
+            raise WebError(_why(exc)) from exc
+        except OSError as exc:
             raise WebError(f"{type(exc).__name__}: {exc}") from exc
         finally:
             response.close()
