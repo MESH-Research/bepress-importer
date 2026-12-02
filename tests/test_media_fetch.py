@@ -236,6 +236,19 @@ class TestRecordings:
         assert outcome.kind == UNFETCHED
         assert "checksum" in outcome.detail
 
+    def test_yt_dlp_that_cannot_be_had_is_not_asked_for_again(self, tmp_path):
+        tried = []
+
+        def broken():
+            tried.append(1)
+            raise ToolError("no network")
+
+        other = "https://site.example.org/other"
+        fetch = MediaFetcher(TheWeb({LINK: html(LINK), other: html(other)}), broken)
+        assert fetch(LINK, tmp_path).kind == UNFETCHED
+        assert fetch(other, tmp_path).kind == UNFETCHED
+        assert len(tried) == 1
+
     def test_yt_dlp_is_made_ready_once(self, tmp_path):
         made = []
 

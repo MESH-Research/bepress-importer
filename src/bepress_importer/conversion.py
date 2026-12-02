@@ -46,6 +46,8 @@ class ConversionRun:
     # Rows of the export that no section of the profile takes: they are in no
     # record file. Each is an Issue (sheet, record_id, message).
     dropped: list = field(default_factory=list)
+    # What became of the media links: kind of outcome -> number of cells.
+    media: dict[str, int] = field(default_factory=dict)
     log_path: Path | None = None
     report_path: Path | None = None
 
@@ -120,6 +122,76 @@ def _file_options(profile, listing_path: str | None, *, no_files: bool,
     return FileOptions(
         index=ArchiveIndex(objects, prefix), cover_page_pdfs=cover_page_pdfs,
         size_limit=limit,
+    )
+
+
+def make_ytdlp(tools_dir: str | Path, echo: Callable[[str], None],
+               ensure_ytdlp=None, ensure_ffmpeg=None):
+    """yt-dlp, ready to run: fetched into the tools directory if it is not
+    there, with ffmpeg where there is one. Raises ToolError when yt-dlp
+    itself cannot be had; goes without ffmpeg, and says so, when that cannot.
+    """
+    from bepress_importer import tools
+    from bepress_importer.ytdlp import YtDlp
+
+    directory = Path(tools_dir)
+    command = (ensure_ytdlp or tools.ensure_ytdlp)(directory)
+    try:
+        ffmpeg = (ensure_ffmpeg or tools.ensure_ffmpeg)(directory)
+        missing = "there is no ffmpeg on this machine and no build of it to download"
+    except tools.ToolError as exc:
+        ffmpeg, missing = None, f"ffmpeg could not be had ({exc})"
+    if ffmpeg is None:
+        echo(
+            f"media: {missing}. Recordings whose picture and sound come separately "
+            "(YouTube) are downloaded as the best single file instead, at a lower "
+            "resolution. Install ffmpeg and run with --recheck-media to improve on it."
+        )
+    return YtDlp(command, ffmpeg)
+
+
+def _media_resolver(profile, cache_dir: str, *, fetch: bool, recheck: bool, tools_dir: str,
+                    fetcher, echo: Callable[[str], None]):
+    """The resolver that says what each media link is, or None when the
+    profile names no media column. Each link fetched is told through `echo`."""
+    from bepress_importer import media
+    from bepress_importer.record_files import format_size
+
+    if profile.media is None:
+        return None
+    if not fetch:
+        return media.MediaResolver(media.MediaCache(Path(cache_dir)), recheck=recheck)
+    if fetcher is None:
+        fetcher = media.MediaFetcher(
+            media.RequestsWeb(), lambda: make_ytdlp(tools_dir, echo), profile.media.kaltura
+        )
+
+    def told(link: str, directory: Path):
+        echo(f"media: {link}")
+        outcome = fetcher(link, directory)
+        echo("media:   " + {
+            media.FILE: f"downloaded {outcome.name} ({format_size(outcome.size)}) — attached",
+            media.PAGE: "a web page — kept as a link",
+            media.UNFETCHED: f"not fetched ({outcome.detail}) — kept as a link",
+            media.GONE: f"dead ({outcome.detail}) — left out",
+        }.get(outcome.kind, outcome.kind))
+        return outcome
+
+    return media.MediaResolver(
+        media.MediaCache(Path(cache_dir)), fetch=told, recheck=recheck,
+        today=datetime.date.today().isoformat(),  # noqa: DTZ011
+    )
+
+
+def _echo_media(counts: dict[str, int], echo: Callable[[str], None]) -> None:
+    from bepress_importer import media
+
+    kept = counts.get(media.PAGE, 0) + counts.get(media.UNFETCHED, 0)
+    left_out = counts.get(media.GONE, 0) + counts.get(media.INVALID, 0)
+    echo(
+        f"media: {counts.get(media.FILE, 0)} link(s) downloaded and attached; {kept} kept "
+        f"as links only ({counts.get(media.UNFETCHED, 0)} of them could not be fetched: see "
+        f"the conversion issues); {left_out} left out (dead, or not a link)"
     )
 
 
@@ -214,6 +286,11 @@ def run_conversion(
     cover_page_pdfs: bool = False,
     size_limit: str | None = None,
     restrict_files: bool = False,
+    media_cache: str = "media-cache",
+    media_fetch: bool = True,
+    media_recheck: bool = False,
+    tools_dir: str = "tools",
+    media_fetcher=None,
     echo: Callable[[str], None] = click.echo,
 ) -> ConversionRun:
     """Convert an export to per-collection record files in `output_dir`.
@@ -246,8 +323,13 @@ def run_conversion(
         size_limit=size_limit,
     )
     resolver = _ror_resolver(profile, ror_cache, lookup=ror_lookup)
+    media_resolver = None if no_files else _media_resolver(
+        profile, media_cache, fetch=media_fetch, recheck=media_recheck, tools_dir=tools_dir,
+        fetcher=media_fetcher, echo=echo,
+    )
     result = convert_workbook(
-        workbook, profile, as_of=as_of, ror=resolver, files=file_options
+        workbook, profile, as_of=as_of, ror=resolver, files=file_options,
+        media=media_resolver,
     )
     if not result.collections:
         message = (
@@ -310,6 +392,8 @@ def run_conversion(
         echo(f"unmatched sheets: {', '.join(result.unmatched_sheets)}")
     if file_options is not None:
         _echo_files(result, file_options.size_limit, echo, restricted_by_request=by_request)
+    if media_resolver is not None:
+        _echo_media(result.media, echo)
     if restrict_files:
         echo(
             f"files restricted on {by_request} more record(s), as asked: every record "
@@ -333,6 +417,7 @@ def run_conversion(
         1 for records in result.collections.values() for record in records
         if (record.get("access") or {}).get("files") == "restricted"
     )
+    run.media = dict(result.media)
     run.unmatched_sheets = list(result.unmatched_sheets)
     run.dropped = list(result.dropped_rows)
     if run.dropped:

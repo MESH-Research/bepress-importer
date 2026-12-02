@@ -370,6 +370,7 @@ class MediaFetcher:
         self._web = web
         self._make_ytdlp = ytdlp
         self._ytdlp = None
+        self._unavailable: ToolError | None = None  # yt-dlp could not be had
         self._kaltura = kaltura
 
     def _kaltura_target(self, link: str) -> str | None:
@@ -387,8 +388,14 @@ class MediaFetcher:
         """Put a link to yt-dlp: a FILE when it is one recording of a site
         yt-dlp knows, a PAGE when it is not, UNFETCHED when yt-dlp fails."""
         try:
+            if self._unavailable is not None:
+                raise self._unavailable
             if self._ytdlp is None:
-                self._ytdlp = self._make_ytdlp()
+                try:
+                    self._ytdlp = self._make_ytdlp()
+                except ToolError as exc:
+                    self._unavailable = exc
+                    raise
             info = self._ytdlp.describe(target)
             extractor = str((info or {}).get("extractor") or "")
             # The generic reader reports ordinary articles as videos, and of

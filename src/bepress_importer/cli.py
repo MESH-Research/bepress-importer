@@ -107,10 +107,26 @@ def _scaffold_profile(workbook: Workbook) -> str:
 @click.option("--size-limit", "size_limit", default=None, metavar="SIZE",
               help="Leave out files larger than this (e.g. 500MB, 2GB, 1.5GiB); they "
                    "are listed at the top of the conversion log.")
+@click.option("--media-cache", "media_cache", default="media-cache", show_default=True,
+              type=click.Path(file_okay=False),
+              help="Where the media behind the profile's media column is downloaded "
+                   "to, and what every link turned out to be is remembered, so each "
+                   "link is only ever asked about once.")
+@click.option("--no-media-fetch", is_flag=True,
+              help="Contact nothing for media: use only what --media-cache holds. A "
+                   "link not in it is kept as a link and reported as not checked.")
+@click.option("--recheck-media", is_flag=True,
+              help="Ask again about every media link that did not end in a file "
+                   "(pages, links that could not be reached, dead links).")
+@click.option("--tools", "tools_dir", default="tools", show_default=True,
+              type=click.Path(file_okay=False),
+              help="Where yt-dlp (and ffmpeg, if this machine has none) is downloaded "
+                   "to, the first time a media link needs it.")
 def convert(
     input_file: str, profile_path: str, output_dir: str, sheets: tuple[str, ...],
     as_of: str | None, ror_cache: str, no_ror_lookup: bool, files_listing: str | None,
-    no_files: bool, cover_page_pdfs: bool, size_limit: str | None,
+    no_files: bool, cover_page_pdfs: bool, size_limit: str | None, media_cache: str,
+    no_media_fetch: bool, recheck_media: bool, tools_dir: str,
 ) -> None:
     """Convert an export to per-collection KC Works JSON.
 
@@ -126,11 +142,19 @@ def convert(
     looked up in it and written into the record's `files` field; nothing is
     downloaded until upload. The archive is listed from S3 (AWS credentials
     needed) unless --files-listing gives a saved listing.
+
+    When the profile names a media column ([media]), the link in it is
+    fetched: a file, or a recording yt-dlp can download, is saved in
+    --media-cache and attached to the record; a web page is kept as a link;
+    a dead link is left out. The first run does the downloading, which can
+    be many gigabytes; later runs read the cache.
     """
     run_conversion(
         input_file, profile_path, output_dir, sheets=sheets, as_of=as_of,
         ror_cache=ror_cache, ror_lookup=not no_ror_lookup, files_listing=files_listing,
         no_files=no_files, cover_page_pdfs=cover_page_pdfs, size_limit=size_limit,
+        media_cache=media_cache, media_fetch=not no_media_fetch,
+        media_recheck=recheck_media, tools_dir=tools_dir,
     )
 
 
