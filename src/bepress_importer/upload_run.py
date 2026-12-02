@@ -7,6 +7,7 @@ get in, and why", worked out from each batch's fate and the receipts.
 
 from __future__ import annotations
 
+import time
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -20,6 +21,14 @@ from bepress_importer.serialize import backup_existing, write_json
 from bepress_importer.upload import UploadResult
 from bepress_importer.upload_client import BatchReport
 from bepress_importer.upload_files import record_bytes, skipped_files
+from bepress_importer.upload_problems import (
+    Problem,
+    batch_problem,
+    companion_problem,
+    record_problems,
+    shared_id_problem,
+    unanswered_problem,
+)
 
 IMPORTED, FAILED, NOT_SENT = "imported", "failed", "not-sent"
 
@@ -35,6 +44,10 @@ class RecordOutcome:
     state: str
     reason: str = ""
     record_url: str = ""
+    # Why it is not imported, for the run's report; the first is the main one.
+    problems: list[Problem] = field(default_factory=list)
+    # The number of the batch it travelled in.
+    batch: int = 0
 
 
 @dataclass
@@ -61,6 +74,8 @@ class FileUpload:
     batched: bool = False
     # Import-recids that more than one record of the file carries.
     duplicate_recids: list[str] = field(default_factory=list)
+    # What happened to each batch, in order.
+    batch_reports: list[BatchReport] = field(default_factory=list)
 
     def _count(self, state: str) -> int:
         return sum(1 for outcome in self.outcomes if outcome.state == state)
@@ -123,15 +138,18 @@ def record_outcomes(records: list[dict], reports: list[BatchReport],
             accepted = report.status_code == 201
             partly = report.status_code == 207
             if not report.sent or report.status_code is None:
-                outcome = RecordOutcome(recid, title, NOT_SENT, reason=report.outcome)
+                outcome = RecordOutcome(recid, title, NOT_SENT, reason=report.outcome,
+                                        problems=[batch_problem(report)])
             elif errors:
-                outcome = RecordOutcome(recid, title, FAILED, reason=_errors_text(errors))
+                outcome = RecordOutcome(recid, title, FAILED, reason=_errors_text(errors),
+                                        problems=record_problems(errors, record))
             elif (accepted or partly) and recid and shared[recid] > 1:
                 outcome = RecordOutcome(
                     recid, title, FAILED,
                     reason=f"{shared[recid]} records sent together share the import-recid "
                            f"{recid!r}, so the server's answer cannot be matched to this "
                            "one; look for it on the server",
+                    problems=[shared_id_problem(recid, shared[recid])],
                 )
             elif (accepted or partly) and receipt and receipt.get("record_id"):
                 outcome = RecordOutcome(recid, title, IMPORTED, record_url=url)
@@ -143,9 +161,14 @@ def record_outcomes(records: list[dict], reports: list[BatchReport],
                     recid, title, FAILED,
                     reason=f"{report.outcome} — but the server's answer has no result "
                            "for this record",
+                    problems=[unanswered_problem(report, record)],
                 )
             else:
-                outcome = RecordOutcome(recid, title, FAILED, reason=report.outcome)
+                # A record the server names without an error fell with its batch.
+                problem = companion_problem(report) if receipt else batch_problem(report)
+                outcome = RecordOutcome(recid, title, FAILED, reason=report.outcome,
+                                        problems=[problem])
+            outcome.batch = report.number
             outcomes.append(outcome)
     return outcomes
 
@@ -338,6 +361,7 @@ def upload_file(
             echo(f"held-back files → {held_back_dir} "
                  f"(matched to records in {Path(held_back_dir) / 'index.csv'})")
     else:
+        started = time.monotonic()
         try:
             result = upload_collection_via_client(
                 records,
@@ -352,16 +376,17 @@ def upload_file(
         except ImportRequestError as exc:
             outcome.no_response = True
             outcome.message = str(exc)
-            outcome.outcomes = record_outcomes(
-                records, [BatchReport(1, 1, 1, len(records), None, str(exc))], {}
-            )
+            outcome.batch_reports = [BatchReport(1, 1, 1, len(records), None, str(exc),
+                                                 seconds=time.monotonic() - started)]
+            outcome.outcomes = record_outcomes(records, outcome.batch_reports, {})
             return outcome
         reports.append(
             BatchReport(1, 1, 1, len(records), result.status_code, result.message,
-                        receipts=dict(result.receipts))
+                        receipts=dict(result.receipts), seconds=time.monotonic() - started)
         )
 
     outcome.batches = len(reports)
+    outcome.batch_reports = reports
     outcome.status_code = result.status_code
     outcome.message = result.message
     outcome.outcomes = record_outcomes(records, reports, result.receipts)

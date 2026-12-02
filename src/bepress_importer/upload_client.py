@@ -8,6 +8,7 @@ The bearer token is never logged.
 from __future__ import annotations
 
 import mimetypes
+import time
 from collections.abc import Callable, Mapping
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -94,6 +95,11 @@ class BatchReport:
     sent: bool = True
     # The server's answer for this batch's records alone, by import-recid.
     receipts: dict | None = None
+    # The files sent with the batch, and their size together.
+    files: int = 0
+    file_bytes: int = 0
+    # How long the request took; None when none was made.
+    seconds: float | None = None
 
     @property
     def success(self) -> bool:
@@ -192,6 +198,8 @@ def upload_batches_via_client(
         payload_file = None
         if metadata_file:
             payload_file = str(payload_path(metadata_file, batch=number, width=width))
+        files = None
+        started = None
         try:
             try:
                 files = batch_files(batch, cache) if cache else None
@@ -203,6 +211,7 @@ def upload_batches_via_client(
                 # source or size: the batch cannot be made ready, and the
                 # run must still reach its other batches and its receipts.
                 raise FileFetchError(f"{type(exc).__name__}: {exc}") from exc
+            started = time.monotonic()
             result = upload_collection_via_client(
                 batch,
                 collection_id,
@@ -231,6 +240,10 @@ def upload_batches_via_client(
                 number, len(batches), first, sent, result.status_code, result.message,
                 receipts=dict(result.receipts),
             )
+        if started is not None:
+            report.seconds = time.monotonic() - started
+            report.files = len(files or [])
+            report.file_bytes = sum(path.stat().st_size for _, path in files or [])
         if held_back:
             held_back.write_index()
         reports.append(report)

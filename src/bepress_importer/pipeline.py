@@ -25,6 +25,7 @@ from bepress_importer.kc_collections import (
 )
 from bepress_importer.layout import logs_dir
 from bepress_importer.manifest import CollectionSpec, Manifest, expand
+from bepress_importer.run_report import write_report
 from bepress_importer.serialize import write_json
 from bepress_importer.upload_files import csv_cell
 from bepress_importer.upload_run import IMPORTED, FileUpload, upload_file
@@ -71,6 +72,8 @@ class RunReport:
     log_path: Path
     failures_path: Path
     summary_path: Path
+    # The report for reading; a dry run writes none.
+    report_path: Path | None = None
     # The run was stopped before it finished.
     interrupted: bool = False
     # The collection and file being worked on, for saying where a run stopped.
@@ -182,7 +185,8 @@ def run_manifest(
         )
 
     output = expand(manifest.output)
-    name = f"import-{stamp or time.strftime('%Y%m%d-%H%M%S')}{'-dry-run' if dry_run else ''}"
+    stamp = stamp or time.strftime("%Y%m%d-%H%M%S")
+    name = f"import-{stamp}{'-dry-run' if dry_run else ''}"
     logs = logs_dir(output)
     log = _RunLog(logs / f"{name}.log", echo, secret=api_key)
     report = RunReport(
@@ -220,11 +224,11 @@ def run_manifest(
             log(f"STOPPED{where}: {log.problem(exc)}")
             if not isinstance(exc, KeyboardInterrupt | SystemExit):
                 log.traceback()
-            _write_reports(report, manifest, api_url, log)
+            _write_reports(report, manifest, api_url, log, stamp)
         except Exception:  # noqa: BLE001, S110 - the stop itself is what must surface
             pass
         raise
-    _write_reports(report, manifest, api_url, log)
+    _write_reports(report, manifest, api_url, log, stamp)
     return report
 
 
@@ -489,7 +493,7 @@ def _summary(report: RunReport, manifest: Manifest, api_url: str) -> dict:
 
 
 def _write_reports(report: RunReport, manifest: Manifest, api_url: str,
-                   log: _RunLog) -> None:
+                   log: _RunLog, stamp: str) -> None:
     rows = log.scrub(_failure_rows(report))
     with open(report.failures_path, "w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=FAILURE_COLUMNS, lineterminator="\n")
@@ -501,6 +505,11 @@ def _write_reports(report: RunReport, manifest: Manifest, api_url: str,
         )
     summary = log.scrub(_summary(report, manifest, api_url))
     write_json(report.summary_path, summary, sort_keys=False)
+    if not report.dry_run:
+        # A dry run uploads nothing, and must not displace the report of a real run.
+        report.report_path = write_report(
+            report, manifest.name, api_url, report.log_path.parent, stamp, scrub=log.scrub
+        )
 
     log.heading("Summary")
     header = ("collection", "state", "link", "converted", "not converted", "imported",
@@ -533,3 +542,5 @@ def _write_reports(report: RunReport, manifest: Manifest, api_url: str,
     log(f"run log → {report.log_path}")
     log(f"failures → {report.failures_path}")
     log(f"summary → {report.summary_path}")
+    if report.report_path:
+        log(f"report → {report.report_path}")

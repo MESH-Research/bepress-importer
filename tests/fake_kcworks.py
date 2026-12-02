@@ -36,6 +36,7 @@ class FakeKCWorks(BaseAdapter):
         self.reject = {}  # import-recid -> the errors the server reports for it
         self.no_response_for = set()  # a request carrying one of these recids gets no reply
         self.import_status = None  # force this status on every import request
+        self.import_message = "Refused."  # what the server says with a forced status
         self.error = None  # raise this on every request
         self._requests_made = 0
 
@@ -221,7 +222,8 @@ class FakeKCWorks(BaseAdapter):
         if not self._authorised(request):
             return 403, {"status": 403, "message": "Permission denied."}
         if self.import_status is not None:
-            return self.import_status, {"status": self.import_status, "message": "Refused."}
+            return self.import_status, {"status": self.import_status,
+                                        "message": self.import_message}
         if self._find(slug) is None:
             return 404, {"status": 404, "message": f"Community {slug} not found."}
         bad = [recid for recid in recids if recid in self.reject]

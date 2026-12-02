@@ -346,3 +346,34 @@ class TestBatchReportOfAnUnsentBatch:
         upload(tmp_path, [a_record("1", "Paper.pdf")], ServerTransport(),
                on_batch=reports.append)
         assert reports[0].sent is True
+
+
+class TestWhatABatchCarried:
+    def test_a_batch_says_how_many_files_it_sent_and_how_big(self, tmp_path):
+        reports = []
+        records = [a_record("1", "Paper.pdf", "Data.csv"), a_record("2", "Essay.pdf"),
+                   a_record("3")]
+        upload(tmp_path, records, ServerTransport(), on_batch=reports.append, batch_size=1)
+        assert [(r.files, r.file_bytes) for r in reports] == [
+            (2, len(b"paper one") + len(b"a;b")), (1, len(b"essay two")), (0, 0),
+        ]
+
+    def test_held_back_files_are_not_counted_as_sent(self, tmp_path):
+        reports = []
+        records = [a_record("1", "Paper.pdf", held_back=["Permission.pdf"])]
+        upload(tmp_path, records, ServerTransport(), on_batch=reports.append)
+        assert reports[0].files == 1
+
+    def test_a_batch_that_was_sent_says_how_long_its_request_took(self, tmp_path):
+        reports = []
+        upload(tmp_path, [a_record("1", "Paper.pdf")], ServerTransport({1: 400}),
+               on_batch=reports.append)
+        assert reports[0].seconds is not None
+        assert reports[0].seconds >= 0
+
+    def test_a_batch_that_was_never_sent_took_no_time(self, tmp_path):
+        records = [a_record("1", "Paper.pdf")]
+        reports = []
+        upload(tmp_path, records, ServerTransport(), on_batch=reports.append,
+               remote=remote_for(records, missing=[f"{BASE}r/1/Paper.pdf"]))
+        assert reports[0].seconds is None

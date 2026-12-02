@@ -291,7 +291,8 @@ converted/bucknell/
 ├── logs/
 │   ├── import-20261201-101500.log             every step, time-stamped
 │   ├── import-20261201-101500.failures.csv    everything that did not get in
-│   └── import-20261201-101500.summary.json    the same, for programs
+│   ├── import-20261201-101500.summary.json    the same, for programs
+│   └── REPORT-2026-12-01.md                   the run, for reading
 └── bucknell-bu-press/
     ├── bucknell-press.json                    record files, and nothing else
     ├── logs/        conversion-log.json, conversion-log.txt, report.json,
@@ -303,6 +304,17 @@ converted/bucknell/
 - **The run log** is also printed. It ends with a table: for each
   collection, whether it existed or was created, and how many records were
   converted, imported, failed and not sent.
+- **`REPORT-<date>.md`** is the one to read. It opens with three short
+  tables: what went in, collection by collection; what is left to fix, one
+  line for each cause with where it struck and why; and the requests the
+  gateway answered in place of KC Works (HTTP 502, 503, 504) or that got no
+  answer, with the file, the batch, its records, the files sent with it and
+  how long the request took. Then every record that did not get in is
+  listed under its cause, with what is particular to it: the value the
+  server rejected, the file it could not find and the name it looked for,
+  the deleted record in the way. It is named for the day of the run; a
+  second run on the same day keeps the earlier report, time-stamped. A dry
+  run writes none.
 - **`failures.csv`** has a row for every record that is not on the server:
   `collection`, `file`, `import_recid`, `title`, `state` and `reason`. The
   state is `failed` (the server answered and did not import it; the reason

@@ -410,3 +410,127 @@ class TestDryRun:
     def test_files_are_batched_by_size(self, server, tmp_path):
         result = upload(write(tmp_path, WITH_FILES), dry_run=True, batch_bytes="10")
         assert result.batches == 2
+
+
+class TestWhyARecordIsNotIn:
+    def test_an_imported_record_has_no_problem(self):
+        (outcome,) = record_outcomes(
+            [a_record("1")], [BatchReport(1, 1, 1, 1, 201, "Imported.")], {"1": receipt("1")}
+        )
+        assert outcome.problems == []
+
+    def test_a_refused_record_has_a_problem_for_what_the_server_said(self):
+        outcomes = record_outcomes(
+            [a_record("1"), a_record("2")], [BatchReport(1, 1, 1, 2, 207, "Some failed.")],
+            {"1": receipt("1"), "2": receipt("2", TITLE_MISSING)},
+        )
+        (problem,) = outcomes[1].problems
+        assert "Required field missing." in f"{problem.title} {problem.why} {problem.detail}"
+
+    def test_records_refused_for_the_same_thing_share_a_cause(self):
+        outcomes = record_outcomes(
+            [a_record("1"), a_record("2")], [BatchReport(1, 1, 1, 2, 400, "None imported.")],
+            {"1": receipt("1", TITLE_MISSING), "2": receipt("2", TITLE_MISSING)},
+        )
+        assert outcomes[0].problems[0].key == outcomes[1].problems[0].key
+
+    def test_a_record_of_a_refused_batch_has_the_batchs_problem(self):
+        outcomes = record_outcomes(
+            [a_record("1"), a_record("2")],
+            [BatchReport(1, 1, 1, 2, 400, "Zip archive contains subfolders.")], {},
+        )
+        for outcome in outcomes:
+            (problem,) = outcome.problems
+            assert "Zip archive contains subfolders." in f"{problem.title} {problem.why}"
+        assert outcomes[0].problems[0].key == outcomes[1].problems[0].key
+
+    def test_a_record_the_answer_leaves_out_has_a_problem_of_its_own(self):
+        outcomes = record_outcomes(
+            [a_record("1"), a_record("2")], [BatchReport(1, 1, 1, 2, 201, "Imported.")],
+            {"1": receipt("1")},
+        )
+        refused = record_outcomes(
+            [a_record("2")], [BatchReport(1, 1, 1, 1, 400, "Refused.")], {}
+        )
+        assert len(outcomes[1].problems) == 1
+        assert outcomes[1].problems[0].key != refused[0].problems[0].key
+
+    def test_a_record_that_was_not_sent_has_a_problem(self):
+        (unsent,) = record_outcomes(
+            [a_record("1")], [BatchReport(1, 1, 1, 1, None, "no disk", sent=False)], {}
+        )
+        (unanswered,) = record_outcomes(
+            [a_record("1")], [BatchReport(1, 1, 1, 1, None, "connection reset")], {}
+        )
+        assert len(unsent.problems) == 1
+        assert unsent.problems[0].key != unanswered.problems[0].key
+
+    def test_records_sharing_an_id_have_a_problem(self):
+        outcomes = record_outcomes(
+            [a_record("7"), a_record("7")], [BatchReport(1, 1, 1, 2, 201, "Imported.")],
+            {"7": receipt("7")},
+        )
+        assert all(len(outcome.problems) == 1 for outcome in outcomes)
+
+    def test_every_record_that_is_not_in_has_a_problem(self):
+        records = [a_record(str(n)) for n in range(1, 7)]
+        outcomes = record_outcomes(
+            records,
+            [BatchReport(1, 4, 1, 2, 207, "Some failed."),
+             BatchReport(2, 4, 3, 4, 502, "Bad Gateway"),
+             BatchReport(3, 4, 5, 5, None, "timed out"),
+             BatchReport(4, 4, 6, 6, None, "no disk", sent=False)],
+            {"1": receipt("1", ["bad"])},
+        )
+        assert all(outcome.problems for outcome in outcomes)
+
+    def test_each_record_knows_the_batch_it_travelled_in(self):
+        records = [a_record(str(n)) for n in range(1, 6)]
+        outcomes = record_outcomes(
+            records,
+            [BatchReport(1, 2, 1, 3, 201, "Imported."), BatchReport(2, 2, 4, 5, 502, "Bad")],
+            {str(n): receipt(str(n)) for n in range(1, 4)},
+        )
+        assert [outcome.batch for outcome in outcomes] == [1, 1, 1, 2, 2]
+
+
+class TestTheFateOfEveryBatch:
+    def test_a_batched_upload_keeps_what_happened_to_each_batch(self, server, tmp_path):
+        server.no_response_for = {"5"}
+        result = upload(write(tmp_path, FIVE), batch_size=2)
+        assert [(b.number, b.first, b.last, b.status_code) for b in result.batch_reports] == [
+            (1, 1, 2, 201), (2, 3, 4, 201), (3, 5, 5, None),
+        ]
+
+    def test_an_upload_sent_whole_is_one_batch(self, server, tmp_path):
+        server.import_status = 502
+        result = upload(write(tmp_path, FIVE))
+        assert [(b.first, b.last, b.status_code) for b in result.batch_reports] == [(1, 5, 502)]
+
+    def test_an_upload_that_got_no_response_at_all_is_one_batch_too(self, server, tmp_path):
+        server.no_response_for = {"1"}
+        result = upload(write(tmp_path, FIVE))
+        assert [(b.first, b.last, b.status_code) for b in result.batch_reports] == [(1, 5, None)]
+
+
+class TestARecordRefusedOnlyBecauseOfItsBatch:
+    def outcomes(self):
+        return record_outcomes(
+            [a_record("1"), a_record("2")],
+            [BatchReport(1, 1, 1, 2, 400, "Some records could not be imported.")],
+            {"1": receipt("1", TITLE_MISSING),
+             "2": {"record_id": None, "record_url": None, "errors": []}},
+        )
+
+    def test_it_has_a_cause_of_its_own(self):
+        at_fault, companion = self.outcomes()
+        assert len(companion.problems) == 1
+        assert companion.problems[0].key != at_fault.problems[0].key
+
+    def test_it_is_not_taken_for_a_request_refused_without_a_word_on_any_record(self):
+        _, companion = self.outcomes()
+        (wholesale,) = record_outcomes(
+            [a_record("2")],
+            [BatchReport(1, 1, 1, 1, 400, "Some records could not be imported.")], {},
+        )
+        assert companion.problems[0].key != wholesale.problems[0].key
