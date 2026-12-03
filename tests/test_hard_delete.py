@@ -6,6 +6,7 @@ is left on the "server" afterwards.
 """
 
 import json
+import re
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -29,12 +30,24 @@ IMPORT_KEY = "import-sekrit"
 
 
 class FakeKCWorks(BaseAdapter):
-    """An in-memory KC Works: collections, records, listings and bulk hard-delete."""
+    """An in-memory KC Works: collections, records, listings and bulk hard-delete.
+
+    As on the real server, a collection's own record listing never shows a
+    soft-deleted record. Those are only listed by the general record search,
+    when it is asked to include them by a key that may read records and
+    belongs to an administrator. A restricted record is listed only for the
+    key's owner.
+    """
 
     def __init__(self, result_window=10_000):
         super().__init__()
         self.collections = {}  # slug -> parent slug (or None)
-        self.records = {}  # recid -> {"title": str, "collections": [slug, ...]}
+        # recid -> {"title": str, "collections": [slug, ...], "deleted": bool,
+        #           "restricted": bool}
+        self.records = {}
+        # What the key may do besides hard-delete; the collection listings
+        # ask for no scope at all.
+        self.key_scopes = {"records:read", "communities:read"}
         self.failing = {}  # recid -> error message
         self.result_window = result_window
         self.listing_rejects_token = False
@@ -50,12 +63,15 @@ class FakeKCWorks(BaseAdapter):
         self.collections[slug] = parent
         return self
 
-    def add_records(self, prefix, count, *collections):
+    def add_records(self, prefix, count, *collections, deleted=False, restricted=False):
+        """Records in the collections; `deleted` ones are soft-deleted (tombstoned)."""
         for number in range(count):
             recid = f"{prefix}-{number:05d}"
             self.records[recid] = {
                 "title": f"Title of {recid}",
                 "collections": list(collections),
+                "deleted": deleted,
+                "restricted": restricted,
             }
         return self
 
@@ -74,6 +90,10 @@ class FakeKCWorks(BaseAdapter):
         status, payload = 404, {"status": 404, "message": "Not found."}
         if request.method == "GET" and parts[:2] == ["api", "communities"] and len(parts) == 4:
             status, payload = self._listing(request, parts[2], parts[3], query)
+        elif request.method == "GET" and parts[:2] == ["api", "communities"] and len(parts) == 3:
+            status, payload = self._collection(request, parts[2])
+        elif request.method == "GET" and parts == ["api", "records"]:
+            status, payload = self._search(request, query)
         elif request.method == "POST" and parts == ["api", "records", "hard-delete"]:
             status, payload = self._hard_delete(request)
         return self._respond(request, status, payload)
@@ -97,17 +117,10 @@ class FakeKCWorks(BaseAdapter):
             return 400, {"status": 400, "message": "Invalid querystring parameters."}
         if kind == "records":
             hits = [
-                {
-                    "id": recid,
-                    "metadata": {"title": record["title"]},
-                    "parent": {
-                        "communities": {
-                            "ids": [f"uuid-{name}" for name in record["collections"]]
-                        }
-                    },
-                }
+                self._hit(recid)
                 for recid, record in self.records.items()
-                if slug in record["collections"]
+                if slug in record["collections"] and not record["deleted"]
+                and (self._is_owner(request) or not record["restricted"])
             ]
         elif kind == "subcommunities":
             hits = [
@@ -117,6 +130,65 @@ class FakeKCWorks(BaseAdapter):
             ]
         else:
             return 404, {"status": 404, "message": "Not found."}
+        start = (page - 1) * size
+        return 200, {"hits": {"total": len(hits), "hits": hits[start:start + size]}}
+
+    def _is_owner(self, request):
+        return request.headers.get("Authorization") == f"Bearer {DELETE_KEY}"
+
+    def _refuses(self, request, scope):
+        """Whether a request made with a key is refused for want of `scope`."""
+        if "Authorization" not in request.headers:
+            return False
+        return self.listing_rejects_token or scope not in self.key_scopes
+
+    def _hit(self, recid):
+        record = self.records[recid]
+        return {
+            "id": recid,
+            "metadata": {"title": record["title"]},
+            "deletion_status": {
+                "is_deleted": record["deleted"],
+                "status": "D" if record["deleted"] else "P",
+            },
+            "parent": {
+                "communities": {"ids": [f"uuid-{name}" for name in record["collections"]]}
+            },
+        }
+
+    def _collection(self, request, slug):
+        if self._refuses(request, "communities:read"):
+            return 403, {"status": 403, "message": "Token lacks the scope for this route."}
+        if slug not in self.collections:
+            return 404, {"status": 404, "message": "The persistent identifier does not exist."}
+        return 200, {"id": f"uuid-{slug}", "slug": slug, "metadata": {"title": slug.title()}}
+
+    def _search(self, request, query):
+        """GET /api/records: every record matching `q`, soft-deleted ones on request."""
+        if self._refuses(request, "records:read"):
+            return 403, {"status": 403, "message": "Token lacks the scope for this route."}
+        page, size = int(query.get("page", 1)), int(query.get("size", 25))
+        if page * size > self.result_window:
+            return 400, {"status": 400, "message": "Invalid querystring parameters."}
+        q = query.get("q", "")
+        member_of = re.search(r'parent\.communities\.ids:"?(uuid-[\w-]+)"?', q)
+        without_published = re.search(r'(NOT\s+|-)deletion_status:"?P', q) is not None
+        only_deleted = re.search(r'(?<![-\w])deletion_status:"?D', q) is not None
+        owner = self._is_owner(request)
+        with_deleted = owner and query.get("include_deleted", "").lower() in ("true", "1")
+        hits = []
+        for recid, record in self.records.items():
+            if member_of and member_of.group(1) not in {
+                f"uuid-{name}" for name in record["collections"]
+            }:
+                continue
+            if record["deleted"] and not with_deleted:
+                continue
+            if not record["deleted"] and (without_published or only_deleted):
+                continue
+            if record["restricted"] and not owner:
+                continue
+            hits.append(self._hit(recid))
         start = (page - 1) * size
         return 200, {"hits": {"total": len(hits), "hits": hits[start:start + size]}}
 
@@ -391,6 +463,151 @@ class TestHardDeleteCollection:
         text = "\n".join(lines)
         assert "shared-00000" in text and "deep-00001" in text
         assert not any("DELETED" in line and "shared-00000" in line for line in lines)
+
+
+class TestSoftDeletedRecords:
+    """Records already soft-deleted (given a tombstone) go with the rest."""
+
+    def delete(self, server, slug="coll", **kwargs):
+        return hard_delete_collection(
+            slug, api_key=DELETE_KEY, api_url=STAGING, session=session_with(server), **kwargs
+        )
+
+    def plan(self, server, slug="coll", **kwargs):
+        return self.delete(server, slug, dry_run=True, **kwargs)
+
+    def mixed(self):
+        server = FakeKCWorks().add_collection("coll").add_collection("other")
+        server.add_records("live", 4, "coll").add_records("gone", 3, "coll", deleted=True)
+        server.add_records("elsewhere", 2, "other", deleted=True)
+        return server
+
+    def test_soft_deleted_records_are_removed_with_the_published_ones(self):
+        server = self.mixed()
+        result = self.delete(server)
+        assert server.recids_in("coll") == []
+        assert result.success
+        assert result.succeeded == 7
+
+    def test_a_collection_holding_only_soft_deleted_records_is_emptied(self):
+        server = FakeKCWorks().add_collection("coll")
+        server.add_records("gone", 5, "coll", deleted=True)
+        result = self.delete(server)
+        assert server.recids_in("coll") == []
+        assert sorted(o.recid for o in result.outcomes) == [f"gone-{n:05d}" for n in range(5)]
+
+    def test_soft_deleted_records_of_other_collections_are_untouched(self):
+        server = self.mixed()
+        self.delete(server)
+        assert server.recids_in("other") == ["elsewhere-00000", "elsewhere-00001"]
+
+    def test_each_record_is_deleted_once(self):
+        result = self.delete(self.mixed())
+        recids = [o.recid for o in result.outcomes]
+        assert len(recids) == len(set(recids))
+        assert result.failed == 0
+
+    def test_outcomes_carry_the_titles_of_soft_deleted_records(self):
+        result = self.delete(self.mixed())
+        assert "Title of gone-00001" in {o.title for o in result.outcomes}
+
+    def test_many_soft_deleted_records_are_removed_past_the_search_window(self):
+        server = FakeKCWorks(result_window=300).add_collection("coll")
+        server.add_records("live", 350, "coll").add_records("gone", 400, "coll", deleted=True)
+        result = self.delete(server, batch_size=100)
+        assert server.recids_in("coll") == []
+        assert result.succeeded == 750
+
+    def test_by_default_soft_deleted_records_of_a_sub_collection_are_left_alone(self):
+        server = nested_server()
+        server.add_records("gone-own", 2, "parent", deleted=True)
+        server.add_records("gone-shared", 2, "parent", "child", deleted=True)
+        result = self.delete(server, "parent")
+        assert sorted(r for r in server.recids_in("parent") if r.startswith("gone")) == [
+            "gone-shared-00000", "gone-shared-00001",
+        ]
+        assert {"gone-shared-00000", "gone-shared-00001"} <= set(result.skipped)
+
+    def test_cascade_removes_soft_deleted_records_at_every_depth(self):
+        server = nested_server()
+        server.add_records("gone-shared", 2, "parent", "child", deleted=True)
+        server.add_records("gone-deeponly", 2, "grandchild", deleted=True)
+        result = self.delete(server, "parent", cascade=True)
+        for slug in ("parent", "child", "grandchild"):
+            assert server.recids_in(slug) == []
+        assert result.succeeded == 14
+        assert len(server.recids_in("other")) == 4
+
+    def test_a_run_that_listed_soft_deleted_records_says_so(self):
+        assert self.delete(self.mixed()).soft_deleted_seen is True
+
+    def test_a_key_that_may_not_search_records_still_deletes_the_published_ones(self):
+        server = self.mixed()
+        server.key_scopes = set()
+        result = self.delete(server)
+        assert server.recids_in("coll") == ["gone-00000", "gone-00001", "gone-00002"]
+        assert result.succeeded == 4
+
+    def test_a_key_that_may_not_search_records_is_reported_as_not_seeing_them(self):
+        server = self.mixed()
+        server.key_scopes = set()
+        assert self.delete(server).soft_deleted_seen is False
+
+    def test_a_key_refused_for_every_listing_is_reported_as_not_seeing_them(self):
+        server = self.mixed()
+        server.listing_rejects_token = True
+        result = self.delete(server)
+        assert result.succeeded == 4
+        assert result.soft_deleted_seen is False
+
+    def test_a_key_that_may_not_read_collections_still_removes_soft_deleted_records(self):
+        server = self.mixed()
+        server.key_scopes = {"records:read"}
+        result = self.delete(server)
+        assert server.recids_in("coll") == []
+        assert result.soft_deleted_seen is True
+
+    @pytest.mark.parametrize("scopes", [set(), {"records:read"}, {"communities:read"}])
+    def test_restricted_records_still_go_whatever_else_the_key_may_read(self, scopes):
+        server = FakeKCWorks().add_collection("coll")
+        server.add_records("open", 2, "coll").add_records("closed", 2, "coll", restricted=True)
+        server.key_scopes = scopes
+        self.delete(server)
+        assert server.recids_in("coll") == []
+
+    def test_a_dry_run_names_soft_deleted_records_and_deletes_nothing(self):
+        server = self.mixed()
+        result = self.plan(server)
+        assert sorted(result.planned) == sorted(
+            [f"live-{n:05d}" for n in range(4)] + [f"gone-{n:05d}" for n in range(3)]
+        )
+        assert len(server.recids_in("coll")) == 7
+
+    @pytest.mark.parametrize("cascade", [False, True])
+    def test_a_dry_run_agrees_with_a_real_run(self, cascade):
+        def server():
+            built = nested_server()
+            built.add_records("gone-own", 2, "parent", deleted=True)
+            built.add_records("gone-shared", 2, "parent", "child", deleted=True)
+            built.add_records("gone-deeponly", 2, "grandchild", deleted=True)
+            return built
+
+        planned = self.plan(server(), "parent", cascade=cascade)
+        real = self.delete(server(), "parent", cascade=cascade)
+        assert sorted(planned.planned) == sorted(o.recid for o in real.outcomes)
+        assert sorted(planned.skipped) == sorted(real.skipped)
+
+    def test_a_dry_run_reports_a_key_that_cannot_see_soft_deleted_records(self):
+        server = self.mixed()
+        server.key_scopes = set()
+        result = self.plan(server)
+        assert result.soft_deleted_seen is False
+        assert sorted(result.planned) == [f"live-{n:05d}" for n in range(4)]
+
+    def test_the_log_never_shows_the_key(self):
+        lines = []
+        self.delete(self.mixed(), log=lines.append)
+        assert DELETE_KEY not in "\n".join(lines)
 
 
 class TestHardDeleteCommand:

@@ -1,8 +1,9 @@
 """Permanently remove every record in a KC Works collection (REST hard-delete).
 
-Lists the collection's records through the communities REST API, then sends
-them in batches to POST /api/records/hard-delete. The bearer token is never
-logged.
+Lists the collection's records through the communities REST API, and its
+soft-deleted records (which that listing never shows) through the record
+search, then sends them in batches to POST /api/records/hard-delete. The
+bearer token is never logged.
 """
 
 from __future__ import annotations
@@ -50,6 +51,9 @@ class HardDeleteResult:
     dry_run: bool = False
     planned: list[str] = field(default_factory=list)
     incomplete: bool = False
+    # False when the server would not let this key list soft-deleted records,
+    # so any the collection holds were not seen and are still there.
+    soft_deleted_seen: bool = True
 
     @property
     def succeeded(self) -> int:
@@ -95,9 +99,11 @@ def hard_delete_collection(
 
     Records that also belong to one of the collection's sub-collections are
     left alone unless `cascade` is set, in which case the records of every
-    sub-collection (at any depth) go too. Every step is narrated through
-    `log`. Raises HardDeleteError when the collection cannot be listed or
-    the server refuses the key.
+    sub-collection (at any depth) go too. Records that were soft-deleted
+    earlier (given a tombstone) go with the published ones; when the server
+    will not let the key list those, the result's `soft_deleted_seen` is
+    False. Every step is narrated through `log`. Raises HardDeleteError when
+    the collection cannot be listed or the server refuses the key.
 
     With `dry_run`, the collection is listed in the same way and every record
     that would go is named in `planned`, but no delete request is sent.
@@ -115,19 +121,24 @@ def hard_delete_collection(
     if descendants:
         log(f"Sub-collections of {slug!r}: {', '.join(result.subcollections)} "
             f"({'their records will be deleted too' if cascade else 'left alone'})")
+    targets = [(_collection_id(api, slug), slug)] + (descendants if cascade else [])
     if dry_run:
-        return _plan(api, slug, descendants, cascade, result, log)
+        return _plan(api, targets, descendants, cascade, result, log)
 
     attempted: set[str] = set()
     skipped: set[str] = set()
     while True:
-        records, in_subcollections, cut_off = _gather(api, slug, descendants, cascade)
-        for recid, title in in_subcollections.items():
+        listing = _gather(api, targets, descendants, cascade)
+        cut_off = listing.cut_off
+        for recid, title in listing.in_subcollections.items():
             if recid not in skipped:
                 skipped.add(recid)
                 result.skipped.append(recid)
                 log(f"SKIPPED {recid}  {title}  (also in a sub-collection)")
-        fresh = [(recid, title) for recid, title in records.items() if recid not in attempted]
+        fresh = [
+            (recid, title) for recid, title in listing.records.items()
+            if recid not in attempted
+        ]
         if not fresh:
             break
         log(f"Deleting {len(fresh)} record(s) in batches of up to {batch_size}")
@@ -145,22 +156,26 @@ def hard_delete_collection(
     if cut_off:
         log("NOTE the server stopped listing before the end of the collection; "
             "records may remain, so run this again to check")
+    result.soft_deleted_seen = api.lists_soft_deleted
     log(f"Summary: total={len(result.outcomes)} succeeded={result.succeeded} "
         f"failed={result.failed} skipped={len(result.skipped)}")
     return result
 
 
-def _plan(api: _Api, slug: str, descendants: list[tuple[str, str]], cascade: bool,
+def _plan(api: _Api, targets: list[tuple[str | None, str]],
+          descendants: list[tuple[str, str]], cascade: bool,
           result: HardDeleteResult, log: Callable[[str], None]) -> HardDeleteResult:
     """The dry run: name what one listing of the collection would delete."""
-    records, in_subcollections, cut_off = _gather(api, slug, descendants, cascade)
-    for recid, title in in_subcollections.items():
+    listing = _gather(api, targets, descendants, cascade)
+    cut_off = listing.cut_off
+    for recid, title in listing.in_subcollections.items():
         result.skipped.append(recid)
         log(f"SKIPPED {recid}  {title}  (also in a sub-collection)")
-    for recid, title in records.items():
+    for recid, title in listing.records.items():
         result.planned.append(recid)
         log(f"WOULD DELETE {recid}  {title}")
     result.incomplete = cut_off
+    result.soft_deleted_seen = api.lists_soft_deleted
     if cut_off:
         log("NOTE the server stopped listing before the end of the collection; "
             "a real run would delete more records than are named here")
@@ -180,6 +195,9 @@ class _Api:
         self.api_key = api_key
         self.log = log
         self.anonymous_reads = False
+        # Cleared once the server has shown it will not list soft-deleted
+        # records for this key.
+        self.lists_soft_deleted = True
 
     def get(self, path: str, params: dict) -> requests.Response:
         """A listing request, as the key's owner so restricted records are seen.
@@ -187,17 +205,30 @@ class _Api:
         The key may be scoped so narrowly that the server will not take it
         for reads; public listings are then read without it.
         """
-        headers = {"Accept": "application/json"}
         if not self.anonymous_reads:
-            headers["Authorization"] = f"Bearer {self.api_key}"
-        response = self._send("GET", path, headers, READ_TIMEOUT_SECONDS, params=params)
-        if response.status_code in (401, 403) and not self.anonymous_reads:
+            response = self.read(path, params, with_key=True)
+            if response.status_code not in (401, 403):
+                return response
             self.anonymous_reads = True
             self.log(f"NOTE the server would not accept the key for listing "
                      f"(HTTP {response.status_code}); listing without it, so "
                      "restricted records will not be seen")
-            return self.get(path, params)
-        return response
+        return self.read(path, params, with_key=False)
+
+    def read(self, path: str, params: dict, with_key: bool) -> requests.Response:
+        """One GET, with the key or without; a refusal is the caller's to handle."""
+        headers = {"Accept": "application/json"}
+        if with_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        return self._send("GET", path, headers, READ_TIMEOUT_SECONDS, params=params)
+
+    def cannot_list_soft_deleted(self, why: str) -> None:
+        """Note, once, that this run will not see soft-deleted records."""
+        if self.lists_soft_deleted:
+            self.lists_soft_deleted = False
+            self.log(f"NOTE soft-deleted records could not be listed ({why}); any in "
+                     "the collection are still there. Listing them takes a key that "
+                     "also has the records:read scope, on an administrator's account")
 
     def post(self, path: str, body: dict) -> requests.Response:
         headers = {
@@ -226,8 +257,65 @@ def _payload(response: requests.Response) -> dict:
     return payload if isinstance(payload, dict) else {}
 
 
+class _KeyRefused(Exception):
+    """The server would not take the key for a listing (HTTP 401 or 403)."""
+
+
 def _list_all(api: _Api, slug: str, kind: str, params: dict) -> tuple[list[dict], bool]:
-    """Every hit of one collection listing, and whether the server cut it short.
+    """Every hit of one collection listing, and whether the server cut it short."""
+    return _every_page(
+        lambda paging: api.get(
+            f"/communities/{quote(slug, safe='')}/{kind}", {**params, **paging}
+        ),
+        what=f"the {kind} of collection {slug!r}",
+        missing=f"No collection {slug!r} was found on {api.instance}",
+    )
+
+
+def _list_soft_deleted(api: _Api, collection_id: str | None,
+                       slug: str) -> tuple[list[dict], bool]:
+    """Every soft-deleted record of a collection, and whether cut short.
+
+    A collection's own listing leaves these out, whoever asks. The record
+    search shows them, but only to an administrator's key that may read
+    records; with any other key nothing is listed and the run is marked as
+    not having seen them.
+    """
+    if not api.lists_soft_deleted:
+        return [], False
+    if api.anonymous_reads:
+        api.cannot_list_soft_deleted("the server does not accept the key for listing")
+        return [], False
+    if collection_id is None:
+        api.cannot_list_soft_deleted(f"collection {slug!r} could not be looked up")
+        return [], False
+
+    def fetch(paging: dict) -> requests.Response:
+        response = api.read(
+            "/records",
+            {
+                "q": f'parent.communities.ids:"{collection_id}" AND NOT deletion_status:P',
+                "include_deleted": "true",
+                "allversions": "true",
+                "sort": "oldest",
+                **paging,
+            },
+            with_key=True,
+        )
+        if response.status_code in (401, 403):
+            raise _KeyRefused(f"HTTP {response.status_code}")
+        return response
+
+    try:
+        return _every_page(fetch, what=f"the soft-deleted records of collection {slug!r}")
+    except _KeyRefused as refusal:
+        api.cannot_list_soft_deleted(f"{refusal} for the key")
+        return [], False
+
+
+def _every_page(fetch: Callable[[dict], requests.Response], what: str,
+                missing: str | None = None) -> tuple[list[dict], bool]:
+    """Every hit of a paged listing, and whether the server cut it short.
 
     Search will not page past a fixed window (10,000 results), answering
     HTTP 400 beyond it; that is reported rather than treated as an error.
@@ -235,18 +323,15 @@ def _list_all(api: _Api, slug: str, kind: str, params: dict) -> tuple[list[dict]
     hits: list[dict] = []
     page = 1
     while True:
-        response = api.get(
-            f"/communities/{quote(slug, safe='')}/{kind}",
-            {**params, "size": PAGE_SIZE, "page": page},
-        )
+        response = fetch({"size": PAGE_SIZE, "page": page})
         if response.status_code == 400 and page > 1:
             return hits, True
         payload = _payload(response)
-        if response.status_code == 404:
-            raise HardDeleteError(f"No collection {slug!r} was found on {api.instance}")
+        if response.status_code == 404 and missing:
+            raise HardDeleteError(missing)
         if response.status_code != 200:
             raise HardDeleteError(
-                f"Could not list the {kind} of collection {slug!r} "
+                f"Could not list {what} "
                 f"(HTTP {response.status_code}): {payload.get('message', '')}"
             )
         found = payload.get("hits", {})
@@ -256,6 +341,21 @@ def _list_all(api: _Api, slug: str, kind: str, params: dict) -> tuple[list[dict]
         if not batch or (total is not None and len(hits) >= total):
             return hits, False
         page += 1
+
+
+def _collection_id(api: _Api, slug: str) -> str | None:
+    """The id of the collection `slug`, or None when it cannot be read.
+
+    Asked with the key and, if the key is not taken for this, without it:
+    a refusal here says nothing about the listings, which need no scope.
+    """
+    path = f"/communities/{quote(slug, safe='')}"
+    response = api.read(path, {}, with_key=not api.anonymous_reads)
+    if response.status_code in (401, 403):
+        response = api.read(path, {}, with_key=False)
+    if response.status_code != 200:
+        return None
+    return _payload(response).get("id") or None
 
 
 def _descendants(api: _Api, slug: str) -> list[tuple[str, str]]:
@@ -271,28 +371,37 @@ def _descendants(api: _Api, slug: str) -> list[tuple[str, str]]:
     return list(found.items())
 
 
-def _gather(api: _Api, slug: str, descendants: list[tuple[str, str]],
-            cascade: bool) -> tuple[dict[str, str], dict[str, str], bool]:
-    """{recid: title} to delete, {recid: title} to leave alone, and whether cut short."""
+@dataclass
+class _Listing:
+    """One pass over the target collections."""
+
+    # {recid: title} to delete, and to leave alone.
+    records: dict[str, str] = field(default_factory=dict)
+    in_subcollections: dict[str, str] = field(default_factory=dict)
+    # Whether the server stopped a listing before its end.
+    cut_off: bool = False
+
+
+def _gather(api: _Api, targets: list[tuple[str | None, str]],
+            descendants: list[tuple[str, str]], cascade: bool) -> _Listing:
+    """The published and soft-deleted records of each (id, slug) in `targets`."""
     descendant_ids = {collection_id for collection_id, _ in descendants}
-    targets = [slug] + ([child_slug for _, child_slug in descendants] if cascade else [])
-    records: dict[str, str] = {}
-    in_subcollections: dict[str, str] = {}
-    cut_off = False
-    for target in targets:
+    listing = _Listing()
+    for collection_id, target in targets:
         # allversions: superseded versions are records in their own right.
-        hits, target_cut_off = _list_all(
+        published, published_cut_off = _list_all(
             api, target, "records", {"sort": "oldest", "allversions": "true"}
         )
-        cut_off = cut_off or target_cut_off
-        for hit in hits:
+        soft_deleted, soft_deleted_cut_off = _list_soft_deleted(api, collection_id, target)
+        listing.cut_off = listing.cut_off or published_cut_off or soft_deleted_cut_off
+        for hit in published + soft_deleted:
             title = hit.get("metadata", {}).get("title", "")
             member_of = set(hit.get("parent", {}).get("communities", {}).get("ids", []))
             if not cascade and member_of & descendant_ids:
-                in_subcollections[hit["id"]] = title
+                listing.in_subcollections[hit["id"]] = title
             else:
-                records[hit["id"]] = title
-    return records, in_subcollections, cut_off
+                listing.records[hit["id"]] = title
+    return listing
 
 
 def _delete_batch(api: _Api, batch: list[tuple[str, str]], note: str) -> list[DeleteOutcome]:

@@ -400,8 +400,14 @@ uv run bepress-importer hard-delete <collection-slug> --yes-i-want-to-run-this
   refuses unless `--yes-i-want-to-run-this-on-production` is given as well.
 - **Its own key.** The token is read from `KCWORKS_HARD_DELETE_API_KEY` (or
   `--api-key-env` / `--api-key-file`); the import key is never used. Create a
-  separate token carrying the `records:delete` scope, owned by an account with
-  the administration role, and keep one per instance.
+  separate token carrying the `records:delete` and `records:read` scopes,
+  owned by an account with the administration role, and keep one per instance.
+- **Soft-deleted records.** Records that were deleted earlier in the ordinary
+  way (and left a tombstone) are removed too. A collection's own listing never
+  shows them, so they are found through the record search, which only shows
+  them to an administrator's key with the `records:read` scope. With a key
+  that lacks it, the published records are still deleted, and a `NOTE` line
+  says that soft-deleted records could not be listed and are still there.
 - **Sub-collections.** By default only records that sit in the collection
   itself are deleted; a record that also belongs to one of its sub-collections
   is skipped and logged. `--cascade` deletes the records of every
