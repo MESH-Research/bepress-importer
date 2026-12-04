@@ -37,7 +37,7 @@
     <ol class="cells">
       {% for cell in record.cells %}
       {% set fate = 'imported' if cell.targets else ('steers' if cell.role else 'not-imported') %}
-      <li class="cell cell-{{ fate }}" tabindex="0" data-column="{{ cell.column }}" data-fate="{{ fate }}" data-targets="{{ cell.targets | map(attribute='pointer') | join(' ') }}"{% if cell.withheld %} data-withheld="yes"{% endif %}>
+      <li class="cell cell-{{ fate }}" id="cell-{{ loop.index }}" tabindex="0" data-links="{{ cell_links[loop.index0] | join(' ') }}" data-column="{{ cell.column }}" data-fate="{{ fate }}" data-targets="{{ cell.targets | map(attribute='pointer') | join(' ') }}"{% if cell.withheld %} data-withheld="yes"{% endif %}>
         <span class="cell-letter" data-letter title="Column {{ cell.letter }}">{{ cell.letter }}</span>
         <div class="cell-body">
           <p class="cell-top">
@@ -70,7 +70,7 @@
     </header>
     <div class="fields">
       {% for field in record.fields %}
-      <div class="field" id="field-{{ loop.index }}" tabindex="0" data-field data-pointer="{{ field.pointer }}" data-columns="{{ field.columns | join(' ') }}">
+      <div class="field" id="field-{{ loop.index }}" tabindex="0" data-links="{{ field_links[loop.index0] | join(' ') }}" data-field data-pointer="{{ field.pointer }}" data-columns="{{ field.columns | join(' ') }}">
         <p class="field-top">
           <span class="field-label">{{ field.label }}</span>
           <span class="field-from">
@@ -93,7 +93,7 @@
       {% endfor %}
     </div>
 
-    <section id="files" class="files" tabindex="0" data-pointer="{{ files_pointer }}" data-columns="{{ record.files_columns | join(' ') }}" aria-labelledby="files-h">
+    <section id="files" class="files" tabindex="0" data-links="{{ files_links | join(' ') }}" data-pointer="{{ files_pointer }}" data-columns="{{ record.files_columns | join(' ') }}" aria-labelledby="files-h">
       <p class="field-top">
         <span class="field-label" id="files-h">Files</span>
         <span class="field-from">

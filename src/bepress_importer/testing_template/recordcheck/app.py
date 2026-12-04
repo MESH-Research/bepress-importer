@@ -87,6 +87,30 @@ def sections(collections: list[Collection]) -> list[Section]:
     return made
 
 
+def ties(record: Record) -> tuple[list[list[str]], list[list[str]], list[str]]:
+    """Which parts of a record's page belong together, by their ids.
+
+    A cell and a field are tied when the cell names the field among its
+    targets or the field names the cell's column among its columns. Returns,
+    for each cell, the ids of what it fed; for each field, the ids of its
+    cells; and the ids of the cells behind the files.
+    """
+    cell_links: list[list[str]] = [[] for _ in record.cells]
+    field_links: list[list[str]] = [[] for _ in record.fields]
+    files_links: list[str] = []
+    for c, cell in enumerate(record.cells):
+        column = cell.get("column")
+        pointers = {target.get("pointer") for target in cell.get("targets") or ()}
+        for f, field in enumerate(record.fields):
+            if field.get("pointer") in pointers or column in (field.get("columns") or ()):
+                cell_links[c].append(f"field-{f + 1}")
+                field_links[f].append(f"cell-{c + 1}")
+        if FILES_POINTER in pointers or column in record.files_columns:
+            cell_links[c].append("files")
+            files_links.append(f"cell-{c + 1}")
+    return cell_links, field_links, files_links
+
+
 def linked(text) -> Markup:
     """Text with the web addresses in it made into links. Everything else,
     markup included, stays text."""
@@ -357,6 +381,7 @@ def create_app(
             anchors.setdefault(field.get("pointer"), f"field-{number}")
         if record.files:
             anchors[FILES_POINTER] = "files"
+        cell_links, field_links, files_links = ties(record)
         return (
             render_template(
                 "record.html",
@@ -369,6 +394,9 @@ def create_app(
                 letters=letters,
                 anchors=anchors,
                 files_pointer=FILES_POINTER,
+                cell_links=cell_links,
+                field_links=field_links,
+                files_links=files_links,
                 show_media=not record.files_note,
                 error=error,
                 note=note,

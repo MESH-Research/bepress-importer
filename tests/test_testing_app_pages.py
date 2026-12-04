@@ -806,6 +806,59 @@ def test_the_cells_and_the_fields_carry_what_ties_them_together(client):
     assert found.one(id="source").one(data_column="submitted_by")["data-targets"] == ""
 
 
+def test_each_cell_points_at_the_fields_it_fed_and_each_field_at_its_cells(client):
+    found = page(client.get(f"/r/{RICH}"))
+    source, imported = found.one(id="source"), found.one(id="imported")
+
+    def linked_from(element) -> set[str]:
+        return set(element["data-links"].split())
+
+    first_name = source.one(data_column="author1_fname")
+    last_name = source.one(data_column="author1_lname")
+    creators = imported.one(data_field=True, data_pointer="/metadata/creators")
+    assert linked_from(first_name) == {creators["id"]}
+    assert linked_from(creators) == {first_name["id"], last_name["id"]}
+    address = source.one(data_column="fulltext_url")
+    files = found.one(id="files")
+    assert linked_from(address) == {"files"}
+    assert linked_from(files) == {address["id"]}
+    assert linked_from(source.one(data_column="submitted_by")) == set()
+    assert linked_from(imported.one(data_field=True, data_pointer="/metadata/rights")) == set()
+    ids = [e["id"] for e in found.all(id=True)]
+    assert len(ids) == len(set(ids))
+
+
+def test_a_column_named_in_several_words_is_still_tied_to_its_field(tmp_path, signoffs_path):
+    cells = [
+        fixtures.cell("Full Title", "A", "Words apart", [fixtures.TITLE]),
+        fixtures.cell("Title", "B", "A different column"),
+        fixtures.cell("Date Issued", "C", "1999", []),
+    ]
+    fields = [
+        fixtures.field(fixtures.TITLE, ["Words apart"], ["Full Title"]),
+        fixtures.field(fixtures.DATE, ["1999"], ["Date Issued"]),
+    ]
+    path = fixtures.build_data_file(
+        tmp_path / "words" / "testing.sqlite3",
+        collections=[fixtures.collection("solo", "A collection alone", 0, workbook="solo.xlsx")],
+        records=[
+            fixtures.record(
+                "solo", "1", title="Words apart", series="s", cells=cells, fields=fields
+            )
+        ],
+    )
+
+    found = page(make_client(path, signoffs_path).get("/r/1"))
+
+    full_title = found.one(data_column="Full Title")
+    title = found.one(data_field=True, data_pointer="/metadata/title")
+    date = found.one(data_field=True, data_pointer="/metadata/publication_date")
+    assert full_title["data-links"].split() == [title["id"]]
+    assert title["data-links"].split() == [full_title["id"]]
+    assert found.one(data_column="Title")["data-links"] == ""
+    assert date["data-links"].split() == [found.one(data_column="Date Issued")["id"]]
+
+
 def test_a_record_lists_its_files_with_links_that_open_in_a_new_tab(client):
     files = page(client.get(f"/r/{RICH}")).one(id="files")
 
