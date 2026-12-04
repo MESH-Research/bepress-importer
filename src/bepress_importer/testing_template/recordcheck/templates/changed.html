@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}The record has changed | {% endblock %}
+{% block main %}
+<header class="page-head" data-changed>
+  <h1>This record has changed since the page was loaded</h1>
+  <p class="lede">
+    Nothing was signed. The sample was made again while the page was open, so what you were looking at may not be what is here now.
+    {% if now %}
+    Open the record as it is now, compare the two sides again, and sign it there.
+    {% elif home %}
+    The record is no longer in the sample.
+    {% endif %}
+  </p>
+  {% if now %}
+  <p class="changed-go"><a data-record-now href="/r/{{ now.id }}">{{ now.title or 'Untitled' }}</a></p>
+  {% elif home %}
+  <p class="changed-go"><a href="/c/{{ home.slug }}">Go on with {{ home.name }}</a></p>
+  {% else %}
+  <p class="changed-go"><a href="/">Start again from the overview</a></p>
+  {% endif %}
+</header>
+{% if note %}
+<section class="changed-note" aria-labelledby="changed-note-h">
+  <h2 id="changed-note-h">The note you typed</h2>
+  <p class="hint">It was not kept. Copy it if you want to use it again.</p>
+  <p class="problem-note" data-note>{{ note }}</p>
+</section>
+{% endif %}
+{% endblock %}

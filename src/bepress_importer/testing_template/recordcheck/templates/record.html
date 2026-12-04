@@ -140,6 +140,8 @@
   <h2 id="signoffs-h">Sign-off</h2>
   <div class="signoff-grid">
     <form class="signoff-form" method="post" action="/r/{{ record.id }}/signoff">
+      <input type="hidden" name="key" value="{{ record.key }}">
+      <input type="hidden" name="fingerprint" value="{{ record.fingerprint }}">
       <p class="signoff-how">If the two sides above agree, mark the record as checked. If something is wrong or missing, say what in the note and report a problem.</p>
       {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
       {% if mine %}

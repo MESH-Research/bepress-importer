@@ -188,10 +188,21 @@ def as_tester(client, initials: str):
     return client
 
 
+def shown(client, record_id) -> dict:
+    """What a record's page says it is showing, as its sign-off form sends it
+    back: the record's key and its fingerprint."""
+    form = page(client.get(f"/r/{record_id}")).one("form", action=f"/r/{record_id}/signoff")
+    return {
+        name: form.one("input", type="hidden", name=name)["value"]
+        for name in ("key", "fingerprint")
+    }
+
+
 def sign(client, record_id, status, note="", **more):
+    """Sign a record from its own page, as a browser does."""
     return client.post(
         f"/r/{record_id}/signoff",
-        data={"status": status, "note": note, **more},
+        data={**shown(client, record_id), "status": status, "note": note, **more},
         follow_redirects=True,
     )
 
@@ -1138,7 +1149,7 @@ def test_checking_a_record_shows_the_initials_and_the_status(client):
 def test_a_sign_off_answers_with_a_redirect_so_reloading_does_not_sign_twice(client):
     as_tester(client, "MPE")
 
-    response = client.post(f"/r/{RICH}/signoff", data={"status": "checked"})
+    response = client.post(f"/r/{RICH}/signoff", data={**shown(client, RICH), "status": "checked"})
 
     assert response.status_code == 303
     assert response.headers["Location"].startswith(f"/r/{RICH}")
@@ -1207,7 +1218,7 @@ def test_initials_typed_with_a_refused_sign_off_are_still_in_the_form(client):
 
     again = client.post(
         f"/r/{RICH}/signoff",
-        data={"status": "problem", "note": "no date", "initials": "jq"},
+        data={**shown(client, RICH), "status": "problem", "note": "no date", "initials": "jq"},
         follow_redirects=True,
     )
     assert page(again).one(data_signoff="JQ")["data-status"] == "problem"
@@ -1316,6 +1327,128 @@ def test_withdrawing_what_was_never_signed_records_nothing(client):
     assert export_rows(client) == []
 
 
+# A sign-off is for the record the tester was shown. The form carries that
+# record's key and fingerprint; the data file may have been made again, with
+# its ids handed out afresh, while the page was open.
+
+
+def remade(tmp_path, signoffs_path, records):
+    """The app after the data file was made again from `records`."""
+    again = fixtures.small_data_file(tmp_path / "again" / "testing.sqlite3", records=records)
+    return make_client(again, signoffs_path)
+
+
+def test_a_sign_off_carrying_what_the_page_showed_is_recorded(client):
+    seen = shown(client, LICHENS)
+
+    response = client.post(
+        f"/r/{LICHENS}/signoff", data={**seen, "status": "checked", "initials": "MPE"}
+    )
+
+    assert seen["key"] == f"{FACULTY}:7002"
+    assert response.status_code == 303
+    [row] = export_rows(client)
+    assert (row["record_key"], row["status"]) == (f"{FACULTY}:7002", "checked")
+
+
+def test_a_sign_off_for_another_records_key_is_refused_and_signs_neither(client):
+    seen = shown(client, LICHENS)
+
+    response = client.post(
+        f"/r/{HEDGEROWS}/signoff", data={**seen, "status": "checked", "initials": "MPE"}
+    )
+
+    assert response.status_code == 409
+    assert export_rows(client) == []
+    for record_id in (LICHENS, HEDGEROWS):
+        assert page(client.get(f"/r/{record_id}")).one(id="status")["data-status"] == "todo"
+
+
+def test_a_sign_off_made_on_a_page_of_an_earlier_version_is_refused(
+    client, tmp_path, signoffs_path
+):
+    seen = shown(client, LICHENS)
+    records = fixtures.small_records()
+    records[1]["source"][0]["value"] = "Lichens on slate roofs and walls"
+    later = remade(tmp_path, signoffs_path, records)
+
+    response = later.post(
+        f"/r/{LICHENS}/signoff", data={**seen, "status": "checked", "initials": "MPE"}
+    )
+
+    assert response.status_code == 409
+    assert export_rows(later) == []
+    assert page(response).one("a", data_record_now=True)["href"] == f"/r/{LICHENS}"
+
+
+@pytest.mark.parametrize("left_out", ["key", "fingerprint", "both"])
+def test_a_sign_off_that_does_not_say_what_was_shown_is_refused(client, left_out):
+    sent = {
+        name: value for name, value in shown(client, RICH).items() if left_out not in (name, "both")
+    }
+
+    response = client.post(
+        f"/r/{RICH}/signoff", data={**sent, "status": "checked", "initials": "MPE"}
+    )
+
+    assert response.status_code == 409
+    assert export_rows(client) == []
+
+
+def test_a_refused_sign_off_leads_to_the_record_wherever_it_now_is(client, tmp_path, signoffs_path):
+    seen = shown(client, LICHENS)
+    later = remade(tmp_path, signoffs_path, fixtures.small_records()[1:])  # ids move up by one
+
+    response = later.post(
+        f"/r/{LICHENS}/signoff", data={**seen, "status": "checked", "initials": "MPE"}
+    )
+
+    assert response.status_code == 409
+    assert export_rows(later) == []
+    assert page(response).one("a", data_record_now=True)["href"] == f"/r/{LICHENS - 1}"
+
+
+def test_a_sign_off_for_an_id_that_is_gone_leads_to_the_record_too(client, tmp_path, signoffs_path):
+    seen = shown(client, 7)
+    later = remade(tmp_path, signoffs_path, fixtures.small_records()[1:])  # now six records
+
+    response = later.post("/r/7/signoff", data={**seen, "status": "checked", "initials": "MPE"})
+
+    assert response.status_code == 409
+    assert export_rows(later) == []
+    assert page(response).one("a", data_record_now=True)["href"] == "/r/6"
+
+
+def test_a_refused_sign_off_for_a_record_that_has_left_the_sample_leads_to_its_collection(
+    client, tmp_path, signoffs_path
+):
+    seen = shown(client, LICHENS)
+    records = [r for r in fixtures.small_records() if r["source_id"] != "7002"]
+    later = remade(tmp_path, signoffs_path, records)
+
+    response = later.post(
+        f"/r/{LICHENS}/signoff", data={**seen, "status": "checked", "initials": "MPE"}
+    )
+    found = page(response)
+
+    assert response.status_code == 409
+    assert export_rows(later) == []
+    assert found.all("a", data_record_now=True) == []
+    assert found.all("a", href=f"/c/{FACULTY}")
+
+
+def test_a_refused_sign_off_gives_back_the_note_that_was_typed(client):
+    seen = shown(client, LICHENS)
+
+    response = client.post(
+        f"/r/{HEDGEROWS}/signoff",
+        data={**seen, "status": "problem", "note": "the year is <1899>", "initials": "MPE"},
+    )
+
+    assert response.status_code == 409
+    assert page(response).one(data_note=True).text == "the year is <1899>"
+
+
 # A form may only be sent from the app's own pages. The browser says where a
 # form was sent from in Sec-Fetch-Site, and in Origin or Referer.
 
@@ -1330,7 +1463,11 @@ def silent(data_path, signoffs_path):
 
 @pytest.mark.parametrize("site", ["same-origin", "none"])
 def test_a_form_sent_from_the_app_itself_is_accepted(silent, site):
-    response = silent.post(f"/r/{RICH}/signoff", data=SIGN, headers={"Sec-Fetch-Site": site})
+    response = silent.post(
+        f"/r/{RICH}/signoff",
+        data={**SIGN, **shown(silent, RICH)},
+        headers={"Sec-Fetch-Site": site},
+    )
 
     assert response.status_code == 303
     assert len(export_rows(silent)) == 1
@@ -1358,7 +1495,9 @@ def test_a_form_sent_from_another_site_is_refused(silent, site):
     ],
 )
 def test_an_older_browser_is_believed_when_it_names_the_apps_own_address(silent, headers):
-    response = silent.post(f"/r/{RICH}/signoff", data=SIGN, headers=headers)
+    response = silent.post(
+        f"/r/{RICH}/signoff", data={**SIGN, **shown(silent, RICH)}, headers=headers
+    )
 
     assert response.status_code == 303
     assert len(export_rows(silent)) == 1
@@ -1389,7 +1528,7 @@ def test_the_apps_own_address_is_the_one_the_request_was_sent_to(silent):
 
     accepted = silent.post(
         f"/r/{RICH}/signoff",
-        data=SIGN,
+        data={**SIGN, **shown(silent, RICH)},
         base_url=there,
         headers={"Origin": "https://check.example:8443"},
     )

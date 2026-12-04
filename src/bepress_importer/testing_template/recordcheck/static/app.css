@@ -260,6 +260,17 @@ h3 {
   color: var(--rule);
 }
 
+.changed-go {
+  margin-top: 1.25rem;
+  font-family: var(--sans);
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.changed-note .problem-note {
+  max-width: 68ch;
+}
+
 .empty {
   padding: 1.5rem;
   background: var(--paper);

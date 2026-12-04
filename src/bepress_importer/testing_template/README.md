@@ -130,5 +130,9 @@ record it was made on:
 - a sign-off for a record that is no longer in the sample is kept in the
   file and in `/export.csv`, and shown nowhere else.
 
+A tester who had a record open while the sample was made again, and signs it
+from that page, is told that the record has changed. Nothing is recorded:
+they open the record as it now is and sign it there.
+
 The same manifest, data and seed give the same sample, and a larger
 `--per-kind` or `--percent` only adds records to it.

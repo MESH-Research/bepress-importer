@@ -446,11 +446,35 @@ def create_app(
             abort(404)
         return record_page(found)
 
+    def changed_page(key: str, note: str):
+        """The answer to a sign-off for a record that is not the one shown."""
+        now = next((r for r in data.records() if r.key == key), None) if key else None
+        within = [c for c in data.collections() if key.startswith(f"{c.slug}:")]
+        return (
+            render_template(
+                "changed.html",
+                now=now,
+                home=max(within, key=lambda c: len(c.slug), default=None),
+                note=note,
+            ),
+            409,
+        )
+
     @app.post("/r/<int:record_id>/signoff")
     def signoff(record_id: int):
         found = data.record(record_id)
-        if found is None:
+        key = request.form.get("key", "")
+        if found is None and not key:
             abort(404)
+        # The page the form was on showed one record in one state. The data
+        # file may have been made again since, with other ids: sign nothing
+        # unless this id still names that record, unchanged.
+        if (
+            found is None
+            or key != found.key
+            or request.form.get("fingerprint", "") != found.fingerprint
+        ):
+            return changed_page(key, request.form.get("note", ""))
         typed = request.form.get("initials", "").strip()
         status = request.form.get("status", "")
         note = request.form.get("note", "")
