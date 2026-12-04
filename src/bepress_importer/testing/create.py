@@ -26,6 +26,7 @@ from bepress_importer.testing.scaffold import (
     write_app,
 )
 from bepress_importer.testing.server import (
+    ReadRefused,
     ServerReadFailed,
     collection_records,
     record,
@@ -147,6 +148,12 @@ def create_testing(
         echo(f"Reading the records of {data.spec.slug} from {api_url}…")
         try:
             found = collection_records(api_url, data.spec.slug, api_key, session)
+        except ReadRefused as exc:
+            report.problems.append(
+                f"{exc} (--only reads just the collections it names, so it can leave "
+                "this one out)"
+            )
+            continue
         except ServerReadFailed as exc:
             report.problems.append(str(exc))
             continue

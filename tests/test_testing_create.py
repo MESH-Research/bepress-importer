@@ -686,6 +686,22 @@ class TestRefusals:
         assert "inst-mini" in "\n".join(report.problems)
         assert not world.target.exists()
 
+    def test_a_collection_that_cannot_be_read_without_a_key_names_a_way_round(self, world):
+        world.server.search_status = 403
+        report, _ = run(world, key=None)
+        assert not report.success
+        assert len(report.problems) == 2
+        for slug, problem in zip(("inst-journal", "inst-mini"), report.problems, strict=True):
+            assert slug in problem
+            assert "without a key that may see it" in problem
+            assert "--only" in problem
+        assert not world.target.exists()
+
+    def test_a_server_error_does_not_speak_of_only(self, world):
+        world.server.search_status = 500
+        report, _ = run(world)
+        assert "--only" not in "\n".join(report.problems)
+
     def test_a_server_that_cannot_be_reached_leaves_no_folder(self, world):
         world.server.search_error = requests.ConnectionError("no route to host")
         report, _ = run(world)

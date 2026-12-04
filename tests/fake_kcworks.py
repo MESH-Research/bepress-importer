@@ -51,6 +51,7 @@ class FakeKCWorks(BaseAdapter):
         self.restricted = set()  # KC Works ids a listing shows only to the key
         self.unlisted = set()  # KC Works ids a listing counts but never shows
         self.listing_overlap = 0  # records each page of a listing repeats from the last
+        self.listing_window = 10_000  # a listing reaches no further than this many records
         self.record_status = None  # force this status on every read of one record
         self.record_error = None  # raise this on every read of one record
         self._requests_made = 0
@@ -160,17 +161,23 @@ class FakeKCWorks(BaseAdapter):
         return 200, {"hits": {"total": len(hits), "hits": hits[:size]}}
 
     def _list(self, request, collection, page, size):
-        """One page of a collection's records, newest first. Restricted
-        records are there only for a request that carries the key. A record
-        whose files are restricted is listed without its file list, whoever
-        asks: only a read of the record by itself gives that."""
+        """One page of a collection's records: the one changed last first,
+        or with sort=oldest the one made first. Restricted records are there
+        only for a request that carries the key. A record whose files are
+        restricted is listed without its file list, whoever asks: only a
+        read of the record by itself gives that. Past the listing window the
+        answer is HTTP 400."""
+        if page * size > self.listing_window:
+            return 400, {"status": 400, "message": "Result window is too large."}
+        oldest = parse_qs(urlparse(request.url).query).get("sort") == ["oldest"]
         records = sorted(
             (
                 record for record in self.records.values()
                 if record["parent"]["communities"]["default"] == collection["id"]
                 and (record["id"] not in self.restricted or self._authorised(request))
             ),
-            key=lambda record: record["updated"], reverse=True,
+            key=lambda record: record["created" if oldest else "updated"],
+            reverse=not oldest,
         )
         shown = [record for record in records if record["id"] not in self.unlisted]
         start = (page - 1) * max(size - self.listing_overlap, 1)

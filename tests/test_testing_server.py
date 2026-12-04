@@ -1,5 +1,7 @@
 """Behavioural tests for reading every record of a collection from the server."""
 
+from urllib.parse import parse_qs, urlparse
+
 import pytest
 import requests
 
@@ -86,6 +88,59 @@ class TestReadingACollection:
         assert server.requests
         assert server.writes == []
 
+    def test_the_records_come_oldest_first(self, server):
+        fill(server, 250)
+        found = read(server)
+        made = [listed["created"] for listed in found.records]
+        assert made == sorted(made)
+
+    def test_a_record_added_during_the_read_moves_no_other_off_its_page(self, server):
+        fill(server, 250)
+        listing = server._list
+
+        def then_one_arrives(request, collection, page, size):
+            answer = listing(request, collection, page, size)
+            if "kc-late" not in server.records:
+                server.add_record("coll", "late", updated="2026-12-01T00:00:00+00:00")
+            return answer
+
+        server._list = then_one_arrives
+        found = read(server)
+        assert set(ids(found)) >= set(server.records) - {"kc-late"}
+        assert len(found.records) == len(set(ids(found)))
+
+
+class TestTheListingWindow:
+    """The server lets a listing reach its first 10,000 records and no further."""
+
+    def asked_for(self, server):
+        asked = [parse_qs(urlparse(request.url).query) for request in server.requests]
+        return [int(query["page"][0]) * int(query["size"][0]) for query in asked]
+
+    def test_a_collection_that_just_fits_is_read_whole(self, server):
+        fill(server, 10_000)
+        assert len(read(server).records) == 10_000
+
+    def test_a_larger_collection_is_a_failed_read_that_says_so(self, server):
+        fill(server, 10_050)
+        with pytest.raises(ServerReadFailed, match="larger than") as failure:
+            read(server)
+        assert "10,050" in str(failure.value)
+        assert "coll" in str(failure.value)
+
+    def test_nothing_past_the_window_is_asked_for(self, server):
+        fill(server, 10_050)
+        with pytest.raises(ServerReadFailed):
+            read(server)
+        assert max(self.asked_for(server)) <= 10_000
+
+    def test_pages_that_run_out_of_window_short_of_the_total_are_a_failed_read(self, server):
+        fill(server, 10_000)
+        server.listing_overlap = 1
+        with pytest.raises(ServerReadFailed, match="10,000"):
+            read(server)
+        assert max(self.asked_for(server)) <= 10_000
+
 
 class TestTheKey:
     def test_with_a_key_the_read_is_made_with_it(self, server):
@@ -127,15 +182,29 @@ class TestFailures:
         with pytest.raises(ServerReadFailed, match="500"):
             read(server)
 
-    def test_a_refusal_without_a_key_is_a_failed_read(self, server):
-        server.search_status = 403
-        with pytest.raises(ServerReadFailed, match="403"):
+    @pytest.mark.parametrize("status", [401, 403])
+    def test_a_refusal_without_a_key_says_a_key_that_may_see_it_is_needed(
+        self, server, status
+    ):
+        server.search_status = status
+        with pytest.raises(ServerReadFailed, match=str(status)) as failure:
             read(server, key=None)
+        assert "without a key that may see it" in str(failure.value)
+        assert "refused the API key" not in str(failure.value)
 
-    def test_a_refusal_with_and_without_the_key_is_a_failed_read(self, server):
+    def test_a_refusal_with_and_without_the_key_says_the_key_was_refused_too(self, server):
         server.search_status = 403
-        with pytest.raises(ServerReadFailed, match="403"):
+        with pytest.raises(ServerReadFailed, match="403") as failure:
             read(server)
+        assert "without a key that may see it" in str(failure.value)
+        assert "refused the API key" in str(failure.value)
+        assert KEY not in str(failure.value)
+
+    def test_another_failure_does_not_speak_of_a_key(self, server):
+        server.search_status = 500
+        with pytest.raises(ServerReadFailed) as failure:
+            read(server)
+        assert "key" not in str(failure.value)
 
     def test_a_server_that_cannot_be_reached_is_a_failed_read(self, server):
         server.search_error = requests.ConnectionError("no route to host")
@@ -147,6 +216,36 @@ class TestFailures:
         with pytest.raises(ServerReadFailed) as failure:
             read(server)
         assert KEY not in str(failure.value)
+
+    @pytest.mark.parametrize("refuses_key", [False, True])
+    def test_nothing_that_could_hold_the_key_rides_along_with_the_failure(
+        self, server, refuses_key
+    ):
+        failure = requests.ConnectionError(f"bad header Bearer {KEY}")
+        if refuses_key:  # the read without the key is the one that fails
+            def refuse_then_fail(request, slug_or_id):
+                if request.headers.get("Authorization"):
+                    return 403, {"status": 403, "message": "Permission denied."}
+                raise failure
+
+            server._search = refuse_then_fail
+        else:
+            server.search_error = failure
+        with pytest.raises(ServerReadFailed) as raised:
+            read(server)
+        assert raised.value.__cause__ is None
+        assert KEY not in repr(raised.value)
+        assert KEY not in repr(raised.value.__context__)
+
+    def test_an_answer_that_is_not_json_brings_nothing_along_either(self):
+        class Maintenance(FakeKCWorks):
+            def _search(self, request, slug_or_id):
+                return 200, "<html><body>Back soon.</body></html>"
+
+        with pytest.raises(ServerReadFailed) as raised:
+            read(Maintenance().add_collection("coll"))
+        assert raised.value.__cause__ is None
+        assert raised.value.__context__ is None
 
     def test_pages_that_never_reach_the_reported_total_are_a_failed_read(self, server):
         fill(server, 250)
