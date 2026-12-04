@@ -267,6 +267,226 @@ def test_a_column_no_mapping_takes_for_this_row_is_not_fed_anywhere(tmp_path):
     assert "source_publication" not in found.feeds
 
 
+# A mapping marked `otherwise` is passed over for a row whose value an earlier
+# mapping of the same column took, as the conversion passes it over.
+
+DESCRIPTIONS = "/metadata/additional_descriptions"
+
+LINK_OR_NOTE = SHEET + """
+  [[sheet.field]]
+  source = "source_publication"
+  target = "/metadata/identifiers"
+  append = true
+  transform = "bare_link"
+  args = { scheme = "url" }
+
+  [[sheet.field]]
+  source = "source_publication"
+  target = "/metadata/additional_descriptions"
+  transform = "additional_description"
+  args = { label = "Source" }
+  append = true
+  otherwise = true
+"""
+
+
+def test_a_cell_the_first_mapping_takes_does_not_feed_the_otherwise_mapping(tmp_path):
+    found = explain(
+        tmp_path, LINK_OR_NOTE, {"source_publication": "https://journal.example.org/7"}
+    )
+    assert found.feeds["source_publication"] == (IDENTIFIERS,)
+
+
+def test_a_cell_the_first_mapping_passes_over_feeds_the_otherwise_mapping(tmp_path):
+    found = explain(tmp_path, LINK_OR_NOTE, {"source_publication": "Journal of Unreal Places"})
+    assert DESCRIPTIONS in found.feeds["source_publication"]
+
+
+def test_a_mapping_that_is_not_otherwise_is_named_whether_or_not_it_kept_the_value(tmp_path):
+    # what the profile does with the column, not whether the value survived
+    found = explain(tmp_path, LINK_OR_NOTE, {"source_publication": "Journal of Unreal Places"})
+    assert found.feeds["source_publication"] == (IDENTIFIERS, DESCRIPTIONS)
+
+
+def test_a_blank_cell_nobody_took_still_names_the_otherwise_mapping(tmp_path):
+    found = explain(tmp_path, LINK_OR_NOTE, {"source_publication": "  "})
+    assert found.feeds["source_publication"] == (IDENTIFIERS, DESCRIPTIONS)
+
+
+TITLE_LINK_OR_NOTE = SHEET + """
+  [[sheet.field]]
+  source = "source_publication"
+  target = "/custom_fields/journal:journal/title"
+  transform = "plain_text"
+  args = { unless_link = true }
+  when = { column = "document_type", values = ["article", "review"] }
+
+  [[sheet.field]]
+  source = "source_publication"
+  target = "/custom_fields/imprint:imprint/title"
+  transform = "plain_text"
+  args = { unless_link = true }
+  when = { column = "document_type", values = ["book_contribution"] }
+""" + LINK_OR_NOTE.removeprefix(SHEET)
+
+
+def test_a_journal_title_taken_for_an_article_is_not_also_a_note(tmp_path):
+    found = explain(
+        tmp_path, TITLE_LINK_OR_NOTE,
+        {"source_publication": "Journal of Unreal Places", "document_type": "article"},
+    )
+    assert found.feeds["source_publication"] == (JOURNAL, IDENTIFIERS)
+
+
+def test_a_link_where_a_journal_title_goes_is_not_also_a_note(tmp_path):
+    found = explain(
+        tmp_path, TITLE_LINK_OR_NOTE,
+        {"source_publication": "https://journal.example.org/7", "document_type": "article"},
+    )
+    assert found.feeds["source_publication"] == (JOURNAL, IDENTIFIERS)
+
+
+def test_a_title_no_mapping_takes_for_this_kind_of_row_is_a_note(tmp_path):
+    found = explain(
+        tmp_path, TITLE_LINK_OR_NOTE,
+        {"source_publication": "A talk somewhere", "document_type": "presentation"},
+    )
+    assert found.feeds["source_publication"] == (IDENTIFIERS, DESCRIPTIONS)
+
+
+def test_with_doi_registration_a_taken_title_is_still_not_a_note(tmp_path):
+    found = explain(
+        tmp_path, TITLE_LINK_OR_NOTE,
+        {"source_publication": "Journal of Unreal Places", "document_type": "article"},
+        head=DOI_HEAD,
+    )
+    assert found.feeds["source_publication"] == (JOURNAL, IDENTIFIERS, DOI)
+
+
+PLAIN_THEN_OTHERWISE = SHEET + """
+  [[sheet.field]]
+  source = "comments"
+  target = "/metadata/description"
+
+  [[sheet.field]]
+  source = "comments"
+  target = "/metadata/additional_descriptions"
+  transform = "additional_description"
+  append = true
+  otherwise = true
+
+  [[sheet.field]]
+  source = "notes"
+  target = "/metadata/additional_descriptions"
+  transform = "additional_description"
+  append = true
+  otherwise = true
+"""
+
+
+def test_a_mapping_without_a_transform_takes_a_filled_cell(tmp_path):
+    found = explain(tmp_path, PLAIN_THEN_OTHERWISE, {"comments": "A remark", "notes": ""})
+    assert found.feeds["comments"] == ("/metadata/description",)
+
+
+def test_a_mapping_without_a_transform_does_not_take_a_blank_cell(tmp_path):
+    found = explain(tmp_path, PLAIN_THEN_OTHERWISE, {"comments": " ", "notes": ""})
+    assert found.feeds["comments"] == ("/metadata/description", DESCRIPTIONS)
+
+
+def test_an_otherwise_mapping_is_only_passed_over_for_its_own_column(tmp_path):
+    found = explain(
+        tmp_path, PLAIN_THEN_OTHERWISE, {"comments": "A remark", "notes": "Another"}
+    )
+    assert found.feeds["notes"] == (DESCRIPTIONS,)
+
+
+EMBARGO_OR_NOTE = SHEET + """
+  [[sheet.field]]
+  source = "embargo_date"
+  target = "/access"
+  transform = "embargo"
+
+  [[sheet.field]]
+  source = "embargo_date"
+  target = "/metadata/additional_descriptions"
+  transform = "additional_description"
+  append = true
+  otherwise = true
+"""
+
+
+def test_an_embargo_far_in_the_future_is_taken_as_an_embargo(tmp_path):
+    found = explain(tmp_path, EMBARGO_OR_NOTE, {"embargo_date": "2999-01-01"})
+    assert found.feeds["embargo_date"] == (ACCESS,)
+
+
+def test_an_embargo_long_past_is_passed_over(tmp_path):
+    found = explain(tmp_path, EMBARGO_OR_NOTE, {"embargo_date": "1999-01-01"})
+    assert found.feeds["embargo_date"] == (ACCESS, DESCRIPTIONS)
+
+
+def test_explaining_a_row_leaves_it_as_it_was(tmp_path):
+    profile = profile_of(tmp_path, TITLE_LINK_OR_NOTE)
+    cells = {"source_publication": "Journal of Unreal Places", "document_type": "article"}
+    row = row_of(profile, cells)
+    explain_row(profile, row)
+    assert row.cells == cells
+
+
+# A column that only decides which mappings apply steers the import.
+
+
+def test_a_column_only_a_when_reads_has_a_role_and_feeds_nothing(tmp_path):
+    found = explain(
+        tmp_path, WHEN, {"source_publication": "A journal", "document_type": "article"}
+    )
+    assert "document_type" not in found.feeds
+    assert found.roles["document_type"].strip()
+    assert "source_publication" not in found.roles
+
+
+def test_a_when_column_has_its_role_whichever_mapping_holds_for_the_row(tmp_path):
+    article = explain(
+        tmp_path, WHEN, {"source_publication": "A journal", "document_type": "article"}
+    )
+    talk = explain(
+        tmp_path, WHEN, {"source_publication": "A talk", "document_type": "presentation"}
+    )
+    assert talk.roles["document_type"] == article.roles["document_type"]
+
+
+def test_a_when_column_that_is_also_imported_has_no_role(tmp_path):
+    found = explain(
+        tmp_path,
+        WHEN + '''
+  [sheet.resource_type]
+  column = "document_type"
+''',
+        {"source_publication": "A journal", "document_type": "article"},
+    )
+    assert found.feeds["document_type"] == (RESOURCE_TYPE,)
+    assert "document_type" not in found.roles
+
+
+def test_a_when_column_that_already_steers_keeps_that_role_alone(tmp_path):
+    steered = """
+[[sheet]]
+match = "*"
+collection = "things"
+select = { column = "document_type", values = ["article"] }
+"""
+    cells = {"source_publication": "A journal", "document_type": "article"}
+    without = explain(tmp_path, steered, cells)
+    with_when = explain(tmp_path, steered + WHEN.removeprefix(SHEET), cells)
+    assert with_when.roles["document_type"] == without.roles["document_type"]
+
+
+def test_a_when_column_the_sheet_does_not_have_has_no_role(tmp_path):
+    found = explain(tmp_path, WHEN, {"source_publication": "A journal"})
+    assert found.roles == {}
+
+
 def test_the_resource_type_column_feeds_the_record_type(tmp_path):
     found = explain(
         tmp_path,

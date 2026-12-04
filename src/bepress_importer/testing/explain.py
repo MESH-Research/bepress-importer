@@ -1,7 +1,9 @@
 """Which spreadsheet columns feed which field of the imported record.
 
 This reads the profile, not the conversion: it says what the profile does
-with a column, not whether a row's value survived its transform.
+with a column, not whether a row's value survived its transform. The one
+place a row's values count is a mapping marked `otherwise`, which the
+profile itself applies only to a value no earlier mapping took.
 """
 
 from __future__ import annotations
@@ -10,6 +12,7 @@ from dataclasses import dataclass, field
 
 from bepress_importer.profiles import FieldMapping, Profile
 from bepress_importer.testing.rows import KeptRow
+from bepress_importer.transforms import apply_transform
 
 # Pointers used for the parts of a record that no [[sheet.field]] names.
 RESOURCE_TYPE = "/metadata/resource_type"
@@ -81,6 +84,24 @@ def _may_hold_a_doi(mapping: FieldMapping) -> bool:
     )
 
 
+# The day an embargo is judged against when asking whether a mapping took a
+# value: the conversion uses the day it runs, which is not known here.
+_AS_OF = "2026-12-04"
+
+
+def _takes(mapping: FieldMapping, cells: dict[str, str]) -> bool:
+    """Whether a mapping takes the row's value, as the conversion decides it
+    (`convert._convert_sheet`): its transform gives something, or, with no
+    transform, the cell is filled."""
+    raw = cells.get(mapping.source, "").strip()
+    if not mapping.transform:
+        return bool(raw)
+    args = dict(mapping.args)
+    if mapping.transform == "embargo":
+        args.setdefault("as_of", _AS_OF)
+    return apply_transform(mapping.transform, raw, cells, args) is not None
+
+
 def _quoted(values: tuple[str, ...]) -> str:
     return " or ".join(f'"{value}"' for value in values)
 
@@ -110,11 +131,18 @@ def explain_row(profile: Profile, row: KeptRow) -> Explanation:
     if block.resource_type is not None and not block.resource_type.constant:
         feed(block.resource_type.column, RESOURCE_TYPE)
 
+    # Only a column some `otherwise` mapping waits on needs its values read.
+    waited_on = {mapping.source for mapping in block.fields if mapping.otherwise}
+    taken: set[str] = set()  # source columns a mapping has taken a value from
     for mapping in block.fields:
         if mapping.when is not None and (
             row.cells.get(mapping.when.column, "").strip() not in mapping.when.values
         ):
             continue
+        if mapping.otherwise and mapping.source in taken:
+            continue
+        if mapping.source in waited_on and _takes(mapping, row.cells):
+            taken.add(mapping.source)
         pointers = [_field_pointer(mapping.target)]
         if pointers == [IDENTIFIERS] and defaults.doi_pid is not None and _may_hold_a_doi(
             mapping
@@ -161,6 +189,11 @@ def explain_row(profile: Profile, row: KeptRow) -> Explanation:
         steer(block.filter.column,
               f"decides whether the row is imported: only {_quoted(block.filter.keep)} "
               "rows are")
+
+    for mapping in block.fields:
+        column = mapping.when.column if mapping.when is not None else None
+        if column not in feeds and column not in roles:
+            steer(column, "decides which fields some other columns' values go to")
 
     return Explanation(
         feeds={column: tuple(pointers) for column, pointers in feeds.items()},
