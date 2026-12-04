@@ -102,3 +102,44 @@ def _every_record(session: requests.Session, url: str, api_key: str | None,
             f"records but listed {len(records)}"
         )
     return tuple(records.values())
+
+
+def record(api_url: str, record_id: str, api_key: str | None = None,
+           session: requests.Session | None = None) -> dict | None:
+    """One record by itself, from GET <api_url>/api/records/<record_id>, or
+    None if the server does not give it (anything but HTTP 200 with a record).
+
+    Read with the key, a record whose files are restricted comes with its
+    file list, which the listing of a collection leaves out. Only a GET
+    request is sent. Raises ServerReadFailed when the server cannot be
+    reached.
+    """
+    session = session or requests.Session()
+    url = f"{api_url.rstrip('/')}/api/records/{quote(record_id, safe='')}"
+    headers = {"Accept": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    unreachable = None
+    try:
+        response = session.get(url, headers=headers, timeout=TIMEOUT_SECONDS)
+    except requests.RequestException as exc:
+        unreachable = _scrubbed(exc, api_key)
+    # Raised out here, not in the handler: the original exception holds the
+    # request, and with it the key, and must not ride along as the context.
+    if unreachable is not None:
+        raise ServerReadFailed(
+            f"record {record_id!r} on {api_url} could not be read ({unreachable})"
+        )
+    if response.status_code != 200:
+        return None
+    try:
+        found = response.json()
+    except ValueError:
+        return None
+    return found if isinstance(found, dict) else None
+
+
+def _scrubbed(exc: Exception, api_key: str | None) -> str:
+    """What went wrong, with the key taken out of it."""
+    reason = f"{type(exc).__name__}: {exc}"
+    return reason.replace(api_key, "[the API key]") if api_key else reason

@@ -7,6 +7,7 @@ from bepress_importer.testing.server import (
     CollectionRecords,
     ServerReadFailed,
     collection_records,
+    record,
 )
 from fake_kcworks import HOST, KEY, FakeKCWorks
 
@@ -32,7 +33,20 @@ def read(server, key=KEY, slug="coll"):
 
 
 def ids(found):
-    return sorted(record["id"] for record in found.records)
+    return sorted(found["id"] for found in found.records)
+
+
+def restrict_files(server, kc_id, name="thesis.pdf", size=1234):
+    """Make the files of a record on the server restricted, with one file."""
+    server.records[kc_id]["access"] = {"record": "public", "files": "restricted"}
+    server.records[kc_id]["files"] = {
+        "enabled": True, "count": 1, "total_bytes": size,
+        "entries": {name: {"key": name, "size": size, "mimetype": "application/pdf"}},
+    }
+
+
+def read_one(server, kc_id, key=KEY):
+    return record(HOST, kc_id, key, session=server.session())
 
 
 class TestReadingACollection:
@@ -158,3 +172,78 @@ class TestFailures:
         server = Maintenance().add_collection("coll")
         with pytest.raises(ServerReadFailed, match="coll"):
             read(server)
+
+
+class TestReadingOneRecord:
+    @pytest.fixture
+    def server(self, server):
+        server.add_record("coll", "101", title="On Bison")
+        restrict_files(server, "kc-101")
+        return server
+
+    def test_the_listing_leaves_restricted_files_out_even_for_the_key(self, server):
+        (listed,) = read(server).records
+        assert listed["files"] == {"enabled": True}
+
+    def test_with_the_key_the_record_comes_with_its_files(self, server):
+        found = read_one(server, "kc-101")
+        assert found["id"] == "kc-101"
+        assert found["metadata"]["title"] == "On Bison"
+        assert found["files"]["count"] == 1
+        assert found["files"]["total_bytes"] == 1234
+        assert list(found["files"]["entries"]) == ["thesis.pdf"]
+
+    def test_the_key_is_sent_and_json_asked_for(self, server):
+        read_one(server, "kc-101")
+        (request,) = server.requests
+        assert request.headers["Authorization"] == f"Bearer {KEY}"
+        assert request.headers["Accept"] == "application/json"
+
+    def test_without_a_key_the_files_are_not_listed(self, server):
+        found = read_one(server, "kc-101", key=None)
+        assert found["metadata"]["title"] == "On Bison"
+        assert "entries" not in found["files"]
+        assert all("Authorization" not in request.headers for request in server.requests)
+
+    def test_a_record_the_server_does_not_have_is_none(self, server):
+        assert read_one(server, "kc-nowhere") is None
+
+    def test_a_record_the_reader_may_not_see_is_none(self, server):
+        server.restricted = {"kc-101"}
+        assert read_one(server, "kc-101", key=None) is None
+
+    @pytest.mark.parametrize("status", [401, 403, 429, 500, 502])
+    def test_a_refusal_or_a_failure_of_the_server_is_none(self, server, status):
+        server.record_status = status
+        assert read_one(server, "kc-101") is None
+
+    @pytest.mark.parametrize("answer", ["<html><body>Back soon.</body></html>", [1, 2]])
+    def test_an_answer_that_is_not_a_record_is_none(self, answer):
+        class Odd(FakeKCWorks):
+            def _record(self, request, kc_id):
+                return 200, answer
+
+        assert read_one(Odd().add_collection("coll"), "kc-101") is None
+
+    def test_an_id_with_a_slash_in_it_asks_for_no_other_address(self, server):
+        assert read_one(server, "kc-101/../../communities/coll") is None
+
+    def test_a_server_that_cannot_be_reached_is_a_failed_read(self, server):
+        server.record_error = requests.ConnectionError("no route to host")
+        with pytest.raises(ServerReadFailed, match="no route to host") as failure:
+            read_one(server, "kc-101")
+        assert "kc-101" in str(failure.value)
+
+    def test_the_key_is_never_in_the_failure(self, server):
+        server.record_error = requests.ConnectionError(f"bad header Bearer {KEY}")
+        with pytest.raises(ServerReadFailed) as failure:
+            read_one(server, "kc-101")
+        assert KEY not in str(failure.value)
+        assert KEY not in repr(failure.value)
+        assert failure.value.__cause__ is None
+        assert KEY not in repr(failure.value.__context__)
+
+    def test_nothing_is_sent_but_a_get_request(self, server):
+        read_one(server, "kc-101")
+        assert server.requests
+        assert server.writes == []

@@ -51,6 +51,8 @@ class FakeKCWorks(BaseAdapter):
         self.restricted = set()  # KC Works ids a listing shows only to the key
         self.unlisted = set()  # KC Works ids a listing counts but never shows
         self.listing_overlap = 0  # records each page of a listing repeats from the last
+        self.record_status = None  # force this status on every read of one record
+        self.record_error = None  # raise this on every read of one record
         self._requests_made = 0
 
     # -- building the fixture -------------------------------------------------
@@ -121,6 +123,8 @@ class FakeKCWorks(BaseAdapter):
                 status, payload = self._update(request, parts[2])
             elif request.method == "POST" and parts[3:] == ["actions", "join-request"]:
                 status, payload = self._join(request, parts[2])
+        elif request.method == "GET" and parts[:2] == ["api", "records"] and len(parts) == 3:
+            status, payload = self._record(request, parts[2])
         elif request.method == "POST" and parts[:2] == ["api", "import"] and len(parts) == 3:
             status, payload = self._import(request, parts[2])
         return self._respond(request, status, payload)
@@ -157,7 +161,9 @@ class FakeKCWorks(BaseAdapter):
 
     def _list(self, request, collection, page, size):
         """One page of a collection's records, newest first. Restricted
-        records are there only for a request that carries the key."""
+        records are there only for a request that carries the key. A record
+        whose files are restricted is listed without its file list, whoever
+        asks: only a read of the record by itself gives that."""
         records = sorted(
             (
                 record for record in self.records.values()
@@ -173,9 +179,35 @@ class FakeKCWorks(BaseAdapter):
         if start + size < len(shown):
             links["next"] = f"{url}&page={page + 1}"
         return 200, {
-            "hits": {"total": len(records), "hits": shown[start:start + size]},
+            "hits": {"total": len(records),
+                     "hits": [self._without_restricted_files(record)
+                              for record in shown[start:start + size]]},
             "links": links,
         }
+
+    def _record(self, request, kc_id):
+        """One record by itself. Restricted files are listed only for a
+        request that carries the key; a restricted record is refused without."""
+        if self.record_error is not None:
+            raise self.record_error
+        if self.record_status is not None:
+            return self.record_status, {"status": self.record_status, "message": "No."}
+        record = self.records.get(kc_id)
+        if record is None:
+            return 404, {"status": 404, "message": "The persistent identifier does not exist."}
+        if self._authorised(request):
+            return 200, record
+        if kc_id in self.restricted:
+            return 403, {"status": 403, "message": "Permission denied."}
+        return 200, self._without_restricted_files(record)
+
+    @staticmethod
+    def _without_restricted_files(record):
+        """The record as it is shown to a reader who may not see its files."""
+        files = record.get("files") or {}
+        if (record.get("access") or {}).get("files") != "restricted" or not files.get("enabled"):
+            return record
+        return {**record, "files": {"enabled": True}}
 
     def _respond(self, request, status, payload):
         response = requests.Response()

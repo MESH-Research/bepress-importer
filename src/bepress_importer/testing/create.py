@@ -20,7 +20,11 @@ from bepress_importer.readers import read_workbook
 from bepress_importer.testing.rows import WorkbookRows, kept_rows
 from bepress_importer.testing.sampling import sample
 from bepress_importer.testing.scaffold import ScaffoldError, check_target, write_app
-from bepress_importer.testing.server import ServerReadFailed, collection_records
+from bepress_importer.testing.server import (
+    ServerReadFailed,
+    collection_records,
+    record,
+)
 from bepress_importer.testing.snapshot import (
     CollectionData,
     match,
@@ -55,6 +59,10 @@ class CreateReport:
     problems: list[str] = field(default_factory=list)
     # Whether every collection was read with the key.
     with_key: bool = False
+    # Sampled records whose files are restricted: how many had their file
+    # list read from the record by itself, and how many still have none.
+    file_lists_read: int = 0
+    file_lists_missing: int = 0
 
     @property
     def success(self) -> bool:
@@ -139,6 +147,25 @@ def create_testing(
             per_kind=per_kind, seed=seed, percent=percent,
         )
         report.counts.append(_count(data))
+        if api_key and found.with_key:
+            # The listing leaves out the file list of a record whose files
+            # are restricted, even for the key: the record by itself has it.
+            unlisted = sum(1 for _, listed in data.sampled if _file_list_left_out(listed))
+            if unlisted:
+                echo(f"Reading the file lists of {_plural(unlisted, 'record', 'records')} "
+                     f"of {data.spec.slug} whose files are restricted…")
+            try:
+                data.sampled = [
+                    (row, _with_its_file_list(listed, api_url, api_key, session))
+                    for row, listed in data.sampled
+                ]
+            except ServerReadFailed as exc:
+                report.problems.append(str(exc))
+                continue
+            report.file_lists_read += unlisted - sum(
+                1 for _, listed in data.sampled if _file_list_left_out(listed))
+        report.file_lists_missing += sum(
+            1 for _, listed in data.sampled if _file_list_left_out(listed))
     if report.problems:
         return report
     report.with_key = bool(api_key) and all(read_with_key)
@@ -216,6 +243,29 @@ def _read_rows(spec: CollectionSpec) -> tuple[Profile, WorkbookRows]:
     return profile, rows
 
 
+def _file_list_left_out(listed: dict) -> bool:
+    """Whether the record has restricted files that the server did not list."""
+    access, files = listed.get("access"), listed.get("files")
+    return (
+        isinstance(access, dict) and access.get("files") == "restricted"
+        and isinstance(files, dict) and files.get("enabled") is True
+        and not files.get("entries")
+    )
+
+
+def _with_its_file_list(listed: dict, api_url: str, api_key: str,
+                        session: requests.Session) -> dict:
+    """The record as the collection listed it, with the file list the record
+    gives when it is read by itself with the key, if it gives one."""
+    if not _file_list_left_out(listed):
+        return listed
+    alone = record(api_url, str(listed.get("id") or ""), api_key, session)
+    files = alone.get("files") if alone else None
+    if not isinstance(files, dict) or not files.get("entries"):
+        return listed
+    return {**listed, "files": files}
+
+
 def _count(data: CollectionData) -> CollectionCount:
     return CollectionCount(
         slug=data.spec.slug,
@@ -279,6 +329,28 @@ def _say_what_was_done(report: CreateReport, echo: Callable[[str], None],
              f"one: {missing}.")
     else:
         echo(f"The server was read without an API key: {missing}.")
+    if report.file_lists_read:
+        one = report.file_lists_read == 1
+        echo(
+            f"The file {'list' if one else 'lists'} of "
+            f"{_plural(report.file_lists_read, 'sampled record', 'sampled records')} "
+            f"whose files are restricted {'was' if one else 'were'} read from the "
+            f"{'record itself' if one else 'records themselves'}, with the key."
+        )
+    if report.file_lists_missing:
+        one = report.file_lists_missing == 1
+        it = "it" if one else "them"
+        if not had_key:
+            why = f"there was no API key to read {it} with"
+        elif report.with_key:
+            why = f"the server did not give {it} to the key"
+        else:
+            why = f"the server refused the key for reading, or did not give {it} to the key"
+        echo(
+            f"{_plural(report.file_lists_missing, 'sampled record', 'sampled records')} "
+            f"whose files are restricted still {'has' if one else 'have'} no file "
+            f"list: {why}."
+        )
     sampled = sum(count.sampled for count in report.counts)
     echo(f"Wrote {report.directory} with {_plural(sampled, 'record', 'records')} to check.")
     echo("")

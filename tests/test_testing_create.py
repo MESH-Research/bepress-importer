@@ -133,6 +133,15 @@ def put_record(server, slug, recid, kind=ARTICLE, title=None):
     return kc_id
 
 
+def restrict_files(server, kc_id, name="thesis.pdf", size=1234):
+    """Make the files of a record on the fake server restricted, with one file."""
+    server.records[kc_id]["access"] = {"record": "public", "files": "restricted"}
+    server.records[kc_id]["files"] = {
+        "enabled": True, "count": 1, "total_bytes": size,
+        "entries": {name: {"key": name, "size": size, "mimetype": "application/pdf"}},
+    }
+
+
 @dataclass
 class World:
     server: FakeKCWorks
@@ -219,6 +228,19 @@ def kinds(target: Path) -> Counter:
 
 def meta(target: Path) -> dict[str, str]:
     return dict(data(target).execute("SELECT key, value FROM meta").fetchall())
+
+
+def imported(target: Path, key: str) -> dict:
+    """One record of the data file as the app shows it."""
+    row = data(target).execute(
+        "SELECT imported_json FROM records WHERE key = ?", (key,)).fetchone()
+    return json.loads(row["imported_json"])
+
+
+def read_by_themselves(server) -> set[str]:
+    """The ids of the records the server was asked for one by one."""
+    return {request.url.rsplit("/", 1)[1] for request in server.requests
+            if "/api/records/" in request.url}
 
 
 def tree(root: Path) -> dict[str, bytes]:
@@ -494,6 +516,106 @@ class TestTheKey:
         assert not report.success
         assert KEY not in said
         assert KEY not in "\n".join(report.problems)
+
+
+class TestRestrictedFileLists:
+    """The listing of a collection leaves out the file list of a record
+    whose files are restricted; with the key, the record is read by itself."""
+
+    @pytest.fixture
+    def world(self, world):
+        # Every matched record of inst-mini is in the sample.
+        restrict_files(world.server, "kc-inst-mini-2")
+        return world
+
+    def said_of_file_lists(self, said: str) -> str:
+        return "\n".join(line for line in said.splitlines() if "file list" in line)
+
+    def test_with_the_key_a_sampled_records_files_are_listed(self, world):
+        report, _ = run(world)
+        assert report.success, report.problems
+        files = imported(world.target, "inst-mini:2")["files"]
+        assert [(file["name"], file["size"], file["mimetype"]) for file in files] == [
+            ("thesis.pdf", 1234, "application/pdf"),
+        ]
+        assert files[0]["url"] == f"{HOST}/records/kc-inst-mini-2/files/thesis.pdf"
+
+    def test_it_says_how_many_file_lists_it_read(self, world):
+        report, said = run(world)
+        assert (report.file_lists_read, report.file_lists_missing) == (1, 0)
+        assert "1 " in self.said_of_file_lists(said), said
+
+    def test_the_rest_of_the_record_stays_as_the_listing_gave_it(self, world):
+        read = world.server._record
+
+        def changed_since(request, kc_id):
+            status, found = read(request, kc_id)
+            return status, {**found, "metadata": {**found["metadata"], "title": "Renamed"}}
+
+        world.server._record = changed_since
+        run(world)
+        row = data(world.target).execute(
+            "SELECT title FROM records WHERE key = 'inst-mini:2'").fetchone()
+        assert row["title"] == "Small 2"
+        assert imported(world.target, "inst-mini:2")["files"]
+
+    def test_without_a_key_the_files_are_not_listed_and_it_says_so(self, world):
+        report, said = run(world, key=None)
+        assert report.success, report.problems
+        assert imported(world.target, "inst-mini:2")["files"] == []
+        assert (report.file_lists_read, report.file_lists_missing) == (0, 1)
+        about = self.said_of_file_lists(said)
+        assert "1 " in about and "key" in about, said
+
+    def test_a_key_refused_for_the_listing_is_not_tried_on_the_records(self, world):
+        world.server.search_refuses_key = True
+        report, said = run(world)
+        assert report.success, report.problems
+        assert imported(world.target, "inst-mini:2")["files"] == []
+        assert (report.file_lists_read, report.file_lists_missing) == (0, 1)
+        assert read_by_themselves(world.server) == set()
+        assert "refused" in self.said_of_file_lists(said), said
+
+    def test_a_record_the_server_will_not_give_keeps_what_the_listing_gave(self, world):
+        world.server.record_status = 403
+        report, said = run(world)
+        assert report.success, report.problems
+        assert imported(world.target, "inst-mini:2")["files"] == []
+        assert (report.file_lists_read, report.file_lists_missing) == (0, 1)
+        assert "1 " in self.said_of_file_lists(said), said
+
+    def test_only_sampled_records_with_restricted_files_are_read_by_themselves(self, world):
+        for n in range(1, 36):  # every article of the journal; four are sampled
+            restrict_files(world.server, f"kc-inst-journal-{1000 + n}")
+        report, _ = run(world)
+        sampled = {
+            row["server_id"] for row in data(world.target).execute(
+                "SELECT server_id FROM records WHERE collection_slug = 'inst-journal' "
+                "AND resource_type = ?", (ARTICLE,))
+        }
+        assert len(sampled) == 4
+        assert read_by_themselves(world.server) == sampled | {"kc-inst-mini-2"}
+        assert (report.file_lists_read, report.file_lists_missing) == (5, 0)
+
+    def test_with_nothing_restricted_nothing_is_said_of_file_lists(self, world):
+        world.server.records["kc-inst-mini-2"]["access"]["files"] = "public"
+        report, said = run(world)
+        assert (report.file_lists_read, report.file_lists_missing) == (0, 0)
+        assert self.said_of_file_lists(said) == ""
+        assert read_by_themselves(world.server) == set()
+
+    def test_nothing_on_the_server_is_changed(self, world):
+        run(world)
+        assert read_by_themselves(world.server)
+        assert world.server.writes == []
+
+    def test_a_server_that_stops_answering_leaves_no_folder(self, world):
+        world.server.record_error = requests.ConnectionError(f"bad header Bearer {KEY}")
+        report, said = run(world)
+        assert not report.success
+        assert "kc-inst-mini-2" in "\n".join(report.problems)
+        assert KEY not in said + "\n".join(report.problems)
+        assert not world.target.exists()
 
 
 class TestRefusals:

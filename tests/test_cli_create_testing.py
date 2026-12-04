@@ -12,10 +12,12 @@ from fake_kcworks import HOST, KEY
 from test_testing_create import (
     ARTICLE,
     data,
+    imported,
     keys,
     kinds,
     make_world,
     meta,
+    restrict_files,
     tree,
     write_manifest,
 )
@@ -201,6 +203,25 @@ class TestTheKey:
     def test_with_the_key_nothing_is_said_to_be_missing(self, world):
         result = invoke(world)
         assert "restricted records" not in result.output
+
+    def test_with_the_key_the_files_of_a_restricted_record_are_listed(self, world):
+        restrict_files(world.server, "kc-inst-mini-2")
+        result = invoke(world)
+        assert result.exit_code == 0, result.output
+        assert [file["name"] for file in imported(world.target, "inst-mini:2")["files"]] == [
+            "thesis.pdf",
+        ]
+        assert [line for line in result.output.splitlines()
+                if "file list" in line and "1 " in line], result.output
+        assert world.server.writes == []
+
+    def test_without_a_key_they_are_not_and_the_run_says_so(self, world):
+        restrict_files(world.server, "kc-inst-mini-2")
+        result = invoke(world, env={"KCWORKS_IMPORT_API_KEY": ""})
+        assert result.exit_code == 0, result.output
+        assert imported(world.target, "inst-mini:2")["files"] == []
+        assert [line for line in result.output.splitlines()
+                if "file list" in line and "1 " in line and "key" in line], result.output
 
     def test_the_key_file_named_in_the_manifest(self, world, tmp_path):
         (tmp_path / "key.txt").write_text(f"{KEY}\n")
