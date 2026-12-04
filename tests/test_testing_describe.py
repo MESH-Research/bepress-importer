@@ -400,12 +400,44 @@ def test_a_record_whose_only_identifier_is_the_import_id_has_no_identifiers_fiel
     assert "/metadata/identifiers" not in found
 
 
+DOI_VALUE = {"text": "10.5555/example.1", "url": "https://doi.org/10.5555/example.1"}
+
+
 def test_the_doi_is_a_link_to_its_resolver():
-    values = field(full_record(), "/pids/doi")["values"]
-    assert values[0] == {
-        "text": "10.5555/example.1", "url": "https://doi.org/10.5555/example.1",
-    }
-    assert "external" in " ".join(value["text"] for value in values)
+    assert field(full_record(), "/pids/doi")["values"][0] == DOI_VALUE
+
+
+@pytest.mark.parametrize(
+    "more",
+    [
+        {},
+        {"provider": "datacite", "client": "datacite"},
+        {"provider": "datacite", "client": "datacite", "something_new": "unusual"},
+    ],
+)
+def test_a_doi_the_server_registered_shows_the_doi_and_nothing_else(more):
+    record = full_record()
+    record["pids"]["doi"] = {"identifier": "10.5555/example.1", **more}
+    assert field(record, "/pids/doi")["values"] == [DOI_VALUE]
+
+
+def test_a_doi_kept_from_elsewhere_says_so_after_the_doi():
+    record = full_record()
+    record["pids"]["doi"] = {"identifier": "10.5555/example.1", "provider": "external"}
+    values = field(record, "/pids/doi")["values"]
+    assert len(values) == 2
+    assert values[0] == DOI_VALUE
+    assert "elsewhere" in values[1]["text"]
+    assert values[1]["url"] is None
+    assert "provider" not in " ".join(value["text"] for value in values).lower()
+
+
+def test_a_doi_table_without_a_doi_is_still_shown():
+    record = full_record()
+    record["pids"]["doi"] = {"provider": "external", "status": "reserved"}
+    joined = " | ".join(texts(record, "/pids/doi"))
+    assert "external" in joined
+    assert "reserved" in joined
 
 
 def test_a_pid_nobody_has_seen_is_shown_too():
@@ -854,9 +886,30 @@ def test_restricted_files_the_server_does_list_are_listed_with_the_note():
     record = full_record()
     record["access"]["files"] = "restricted"
     described = describe_record(record)
-    assert len(described["files"]) == 2
+    assert [entry["name"] for entry in described["files"]] == ["map 1.png", "rivers.pdf"]
+    assert described["files"] == describe_record(full_record())["files"]
     assert "restricted" in described["files_note"]
     assert "login" in described["files_note"]
+
+
+def test_the_note_on_listed_restricted_files_does_not_say_they_are_not_listed():
+    listed = full_record()
+    listed["access"]["files"] = "restricted"
+    unlisted = full_record()
+    unlisted["access"]["files"] = "restricted"
+    unlisted["files"] = {"enabled": True}
+    assert describe_record(listed)["files_note"] != describe_record(unlisted)["files_note"]
+    assert "not listed" not in describe_record(listed)["files_note"]
+
+
+def test_restricted_files_given_as_an_empty_list_give_the_note_for_unlisted_files():
+    record = full_record()
+    record["access"]["files"] = "restricted"
+    record["files"] = {"enabled": True, "entries": {}}
+    unlisted = full_record()
+    unlisted["access"]["files"] = "restricted"
+    unlisted["files"] = {"enabled": True}
+    assert describe_record(record)["files_note"] == describe_record(unlisted)["files_note"]
 
 
 def test_a_record_whose_files_are_switched_off_says_it_has_none():

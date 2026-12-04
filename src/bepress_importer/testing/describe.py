@@ -86,7 +86,8 @@ _RESTRICTED_UNLISTED = (
     "To see them you need a login on the server."
 )
 _RESTRICTED_LISTED = (
-    "The files of this record are restricted: to open them you need a login on the server."
+    "The files of this record are restricted: to open them you need a login on the "
+    "server that is allowed to see them."
 )
 _NO_FILES = "This record has no files."
 _UNLISTED = "The server does not list the files of this record."
@@ -341,14 +342,22 @@ def _ordered(*first: str) -> Callable[[object], list[dict]]:
     return read
 
 
+_REGISTERED_ELSEWHERE = "Registered elsewhere (not by KC Works)"
+
+
 def _doi(value: object) -> list[dict]:
-    """The record's DOI, linked to its resolver, then who registered it."""
+    """The record's DOI, linked to its resolver, and whether it was kept from
+    elsewhere. Who the server registers its own DOIs with is not shown."""
     if not isinstance(value, dict):
         text = _text(value)
         return _one(text, _identifier_link("doi", text))
     identifier = _text(value.get("identifier"))
-    rest = {key: part for key, part in value.items() if key != "identifier"}
-    return _one(identifier, _identifier_link("doi", identifier)) + _parts(rest)
+    if not identifier.strip():
+        return _parts(value)  # not a shape anybody has seen: show what is there
+    values = _one(identifier, _identifier_link("doi", identifier))
+    if value.get("provider") == "external":
+        values.append({"text": _REGISTERED_ELSEWHERE, "url": None})
+    return values
 
 
 def _access(value: object) -> list[dict]:
@@ -511,7 +520,8 @@ def describe_record(record: dict) -> dict:
     as `recordcheck/schema.sql` describes `imported_json`, without the
     "columns" of each field (the caller adds them). Every part of the record
     a tester could want to check is a field; nothing the server holds under
-    metadata, custom_fields, pids or access is left out.
+    metadata, custom_fields, pids or access is left out, but for a
+    vocabulary's bookkeeping and who registered the DOI.
     """
     record = _table(record)
     files, note = _files(record)
