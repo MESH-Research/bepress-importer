@@ -922,7 +922,16 @@ without a valid ISBN is left out and reported), `page_range` (first page
 joined with the last page in `args.last_column`), `book_series` (a series
 title for `kcr:book_series`, numbered from `args.volume_column`) and
 `work_volume` (the volume of a work in several volumes, unless the row names
-a series in `args.series_column`).
+a series in `args.series_column`). `name_list` with `args.affiliations` reads
+an institution written straight after a name ("Adam Goodman, University of
+Illinois") as that person's affiliation, and someone described as anonymous
+is kept as described. Three more: `timestamp` (a date and time, "2018-02-27
+08:26:11", as the UTC timestamp KC Works takes for a record's `created`: map
+it to the target `/created`; the time is sent as written, since an export
+does not say which zone it is in), `joined` (the cell and the cells of
+`args.also_columns` as one value, joined by `args.sep`) and `places` (a list
+of places, separated by `args.sep`, as `metadata.locations` features: map it
+to `/metadata/locations/features`).
 
 A field can target a single key of a custom field, so a chapter's book is
 described with ordinary field mappings:
@@ -983,7 +992,9 @@ collection) is mapped this way; `fac_conf` sends the source publication to
 the record's meeting details.
 Composite builders: `authorN_*` columns → `creators` (corporate detection
 included; `json_column` names a JSON author list to read corporate authors
-from), advisor columns → `contributors`, journal/imprint column groups →
+from; `emails = true` writes each `authorN_email` as an identifier of scheme
+`email` on that creator, leaving out anything KC Works would not accept as an
+address), advisor columns → `contributors`, journal/imprint column groups →
 `journal:journal` / `imprint:imprint` custom fields (page, volume and issue
 cells that hold remarks instead of numbers are left out and reported).
 

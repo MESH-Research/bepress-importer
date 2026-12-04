@@ -168,3 +168,61 @@ Fac Journal `department2` (see question 8), theses and Bu Press
    sheets should use `sponsoring_institution` — and whether Fac Journal 
    `department2` should now also go to `kcr:institution_department` in the 
    way thesis `department2` does.
+
+## Inventory profile: columns added on 2026-12-04
+
+An audit of the four final workbooks (4,388 published rows) against
+`inventory-bucknell.toml` found filled metadata columns that no mapping read,
+most of them in the collections that fall to the catch-all group. They are
+now imported as below. Headings in quotation marks are the ones Digital
+Commons showed on the work's own page.
+
+Every group:
+
+| Column | Target | Notes |
+| --- | --- | --- |
+| `submission_date` | `created` (top level of the import object) | as `YYYY-MM-DDTHH:MM:SSZ`; the export does not give a time zone, so the time is sent as written |
+| `authorN_email` | `metadata.creators[].person_or_org.identifiers` (scheme `email`) | 3,742 records have at least one |
+
+Named groups:
+
+| Group | Column | Target |
+| --- | --- | --- |
+| Fac Journal, Fac Books, Fac Pubs | `open_access` | tag `open_access: …` in `kcr:user_defined_tags` (this replaces the earlier decision to leave it out) |
+| Fac Journal, Books, Fac Books, Fac Conf, Fac Coll, Fac Pubs, catch-all | `department2` | written after `department` in `kcr:institution_department` ("English; German Studies"); answers question 8 |
+| Fac Conf, Fac Coll, Fac Pubs | `multimedia_format` | `kcr:media` |
+| Fac Coll, Fac Conf | `rights` | `metadata.copyright` |
+| Podcasts | `contributor` | `metadata.contributors`, role `speaker`; an institution after a name is that person's affiliation, and an anonymous guest is kept as described (answers question 6) |
+
+Catch-all group (art exhibitions, Cinematic Objects, Coal Region, ENST 411,
+posters, reports, Griot, election data and the rest):
+
+| Column | Target |
+| --- | --- |
+| `rights`, `copyright` | `metadata.copyright` |
+| `comments` | `metadata.copyright` on `coal-region-student`, where the page showed it as "Rights"; a note in `metadata.additional_descriptions` elsewhere |
+| `custom_citation` | `metadata.additional_descriptions` |
+| `venue` ("Venue") | `meeting:meeting.place` |
+| `visual_work_type`, `technique`, `medium`, `multimedia_format` | `kcr:media` |
+| `measurements` | `metadata.sizes` |
+| `exhibition_type` | tag `exhibition_type: …` |
+| `statement` | `metadata.additional_descriptions`, "Statement: …" |
+| `fieldstation` ("Field Station") | tag `fieldstation: …` |
+| `location` ("Location"), `geo_coverage` ("Geographic Coverage") | `metadata.locations.features[].place` |
+| `project_coursename` ("Project or Course Name") | `kcr:course_title` |
+| `course_instructor` ("Course Instructor") | `metadata.contributors`, role `supervisor` |
+| `project_types` | `kcr:project_title` |
+| `peer_reviewed` | tag `Peer reviewed` |
+| `custom_dates` | `metadata.additional_descriptions`, "Dates: …" |
+| `calameo_url` | `metadata.identifiers` (scheme `url`) |
+| `identifier`, `buy_link` | as in Books: ISBN identifier, and `related_identifiers` (`isdescribedby`) |
+| Cinematic Objects: `film_date` ("Date of Creation"), `inventors` ("Inventor"), `source` ("Known Origins"), `notes` ("Object Narrative"), `predecessors`, `audience` ("Contemporaries"), `successors` | `metadata.additional_descriptions`, each under its heading |
+| Cinematic Objects: `indexed_by` ("Metadata Author") | `metadata.contributors`, role `researcher` |
+
+Still not imported, deliberately: the file columns (`has_native`, `has_pdf`,
+sizes and types, `upload_cover_image`), the deposit's own bookkeeping
+(`submitted_by`, `date_posted`, `manuscript_id`, `abstract_format`,
+`wf_areyouuploadingaf1`, `create_openurl`), where Digital Commons listed the
+work (`group`, `publications_collected_into`), `document_type` in the groups
+whose record type is fixed, and `relation` (two rows, both "Other rich
+media").
