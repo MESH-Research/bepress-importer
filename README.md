@@ -413,7 +413,13 @@ workbook or a collection could not be read.
   drawn. The same manifest, data and seed give the same sample. A larger
   `--per-kind` or `--percent` only adds records to what a smaller one draws.
 - **`--only SLUG`** (repeatable; the slug with its prefix) reads only those
-  collections. The others are listed in the app with nothing to check.
+  collections. The others are listed in the app with nothing to check. A
+  collection with no workbook (a parent) cannot be named: it has no records
+  of its own, and the command refuses it before anything is contacted. On a
+  folder made earlier, `--only` replaces the whole data file with one that
+  holds those collections alone: the records of the others are gone from it
+  until the command is run again without `--only`. The command says so when
+  it does this.
 - **`--withhold PATTERN`** (repeatable) keeps the values of matching columns
   out of the data file: see [Personal data](#personal-data).
 - **`--api-url`**, **`--api-key-env`** and **`--api-key-file`** are as for

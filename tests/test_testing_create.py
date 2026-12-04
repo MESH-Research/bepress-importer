@@ -455,6 +455,47 @@ class TestTheSample:
                     if "inst-journal" in request.url]
 
 
+class TestOnly:
+    @pytest.mark.parametrize("slug", ["inst-top", "nowhere"])
+    def test_a_collection_with_nothing_to_read_is_refused_before_anything_is_asked(
+        self, world, slug
+    ):
+        report, _ = run(world, only=(slug,))
+        assert not report.success
+        (problem,) = report.problems
+        assert slug in problem
+        assert "inst-journal" in problem and "inst-mini" in problem
+        assert world.server.requests == []
+        assert not world.target.exists()
+
+    def test_a_parent_is_said_to_have_no_workbook(self, world):
+        report, _ = run(world, only=("inst-top",))
+        assert "no workbook" in "\n".join(report.problems)
+
+    def test_one_such_among_others_still_stops_the_run(self, world):
+        report, _ = run(world, only=("inst-mini", "inst-top"))
+        assert not report.success
+        assert world.server.requests == []
+        assert not world.target.exists()
+
+    def test_into_a_folder_made_earlier_the_data_holds_those_collections_alone(self, world):
+        run(world)
+        report, said = run(world, only=("inst-mini",))
+        assert report.success, report.problems
+        assert {key.split(":")[0] for key in keys(world.target)} == {"inst-mini"}
+        (notice,) = [line for line in said.splitlines() if line.startswith("--only")]
+        assert "inst-mini" in notice and str(world.target) in notice
+
+    def test_into_a_new_folder_there_is_no_notice(self, world):
+        _, said = run(world, only=("inst-mini",))
+        assert not [line for line in said.splitlines() if line.startswith("--only")]
+
+    def test_without_it_there_is_no_notice(self, world):
+        run(world)
+        _, said = run(world)
+        assert not [line for line in said.splitlines() if line.startswith("--only")]
+
+
 class TestWithholding:
     def test_the_values_of_a_withheld_column_are_not_in_the_data_file(self, world):
         run(world, per_kind=40, percent=0, withhold=("author*_email",))

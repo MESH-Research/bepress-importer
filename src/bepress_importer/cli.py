@@ -768,8 +768,8 @@ def _checked_manifest(manifest_file, api_url, api_key_env, api_key_file, only,
     is contacted or written: (manifest, server, key file, key variable).
 
     Every problem is found before any is reported: the manifest's own, the
-    files it names, the server and --only; then whatever `also` returns (one
-    line for each further thing in the command's way). Raises
+    files it names, the server and --only; then whatever `also` returns for
+    the manifest (one line for each further thing in the command's way). Raises
     click.ClickException naming them all.
     """
     from dataclasses import replace
@@ -821,7 +821,7 @@ def _checked_manifest(manifest_file, api_url, api_key_env, api_key_file, only,
                 f"(they are {', '.join(known)})"
             )
     if also is not None:
-        problems += also()
+        problems += also(manifest)
     if problems:
         raise click.ClickException(
             f"{manifest_file} cannot be {doing}:\n"
@@ -947,19 +947,22 @@ def create_testing_command(manifest_file, app_directory, per_kind, percent, seed
     of its own, never in this one.
     """
     from bepress_importer import kc_collections
-    from bepress_importer.testing.create import create_testing
+    from bepress_importer.testing.create import create_testing, only_problems
     from bepress_importer.testing.scaffold import ScaffoldError, check_target
 
-    def folder_problems() -> list[str]:
+    def further_problems(manifest) -> list[str]:
+        # A slug the manifest does not have has been named already.
+        known = {spec.slug for spec in manifest.collections}
+        problems = only_problems(manifest, tuple(slug for slug in only if slug in known))
         try:
             check_target(app_directory)
         except ScaffoldError as exc:
-            return [f"--app-directory: {exc}"]
-        return []
+            problems.append(f"--app-directory: {exc}")
+        return problems
 
     manifest, api_url, key_file, key_env = _checked_manifest(
         manifest_file, api_url, api_key_env, api_key_file, only, doing="used",
-        also=folder_problems,
+        also=further_problems,
     )
     report = create_testing(
         manifest, api_url=api_url, api_key=_api_key_if_at_hand(key_file, key_env),

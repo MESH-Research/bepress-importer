@@ -155,6 +155,26 @@ class TestOptions:
         assert "Nothing was contacted or written." in result.output
         assert untouched(world)
 
+    def test_only_with_a_collection_that_has_no_workbook(self, world):
+        result = invoke(world, "--only", "inst-top")
+        assert result.exit_code != 0
+        assert "--only inst-top" in result.output
+        assert "no workbook" in result.output
+        assert "inst-journal" in result.output and "inst-mini" in result.output
+        assert "Nothing was contacted or written." in result.output
+        assert untouched(world)
+
+    def test_only_with_a_slug_the_manifest_does_not_have_is_named_once(self, world):
+        result = invoke(world, "--only", "nowhere")
+        assert result.output.count("--only nowhere") == 1
+
+    def test_only_into_a_folder_made_earlier_says_what_becomes_of_the_data(self, world):
+        invoke(world)
+        result = invoke(world, "--only", "inst-mini")
+        assert result.exit_code == 0, result.output
+        assert [line for line in result.output.splitlines() if line.startswith("--only")]
+        assert {key.split(":")[0] for key in keys(world.target)} == {"inst-mini"}
+
     def test_withhold_keeps_a_columns_values_out_of_the_folder(self, world):
         result = invoke(world, "--per-kind", "40", "--withhold", "author*_email",
                         "--withhold", "author1_lname")

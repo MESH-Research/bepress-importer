@@ -19,7 +19,12 @@ from bepress_importer.profiles import Profile, ProfileError, load_profile
 from bepress_importer.readers import read_workbook
 from bepress_importer.testing.rows import WorkbookRows, kept_rows
 from bepress_importer.testing.sampling import sample
-from bepress_importer.testing.scaffold import ScaffoldError, check_target, write_app
+from bepress_importer.testing.scaffold import (
+    DATA_FILE,
+    ScaffoldError,
+    check_target,
+    write_app,
+)
 from bepress_importer.testing.server import (
     ServerReadFailed,
     collection_records,
@@ -105,6 +110,15 @@ def create_testing(
     except ScaffoldError as exc:
         report.problems.append(str(exc))
         return report
+    report.problems += only_problems(manifest, only)
+    if report.problems:
+        return report
+    if only and (directory / DATA_FILE).is_file():
+        echo(
+            f"--only: the data file already in {directory} is replaced by one holding "
+            f"only {', '.join(only)}; the records of the other collections will no "
+            "longer be in it."
+        )
     api_url = api_url.rstrip("/")
     seed = manifest.name if seed is None else seed
     collections = [
@@ -198,6 +212,26 @@ def create_testing(
 
     _say_what_was_done(report, echo, had_key=bool(api_key))
     return report
+
+
+def only_problems(manifest: Manifest, only: tuple[str, ...]) -> list[str]:
+    """One line for each slug of `only` there is nothing to read for: one the
+    manifest does not have, or a collection with no workbook (a parent)."""
+    known = {spec.slug: spec for spec in manifest.collections}
+    readable = ", ".join(spec.slug for spec in manifest.collections if spec.file)
+    problems = []
+    for slug in only:
+        if slug not in known:
+            problems.append(
+                f"--only {slug}: not a collection of the manifest "
+                f"(the collections with a workbook are {readable})"
+            )
+        elif not known[slug].file:
+            problems.append(
+                f"--only {slug}: that collection has no workbook, so it has no records "
+                f"to check (the collections with a workbook are {readable})"
+            )
+    return problems
 
 
 class _Unreadable(Exception):
