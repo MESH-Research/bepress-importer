@@ -505,7 +505,7 @@ def test_every_action_is_kept_for_the_export(data, store):
 # --- sign-offs for records that have changed or gone ----------------------------------
 
 
-def test_a_sign_off_on_an_earlier_version_is_out_of_date_and_counts_for_nothing(
+def test_a_sign_off_on_an_earlier_version_still_stands_and_is_marked(
     data, store, tmp_path
 ):
     records = by_key(data)
@@ -518,10 +518,47 @@ def test_a_sign_off_on_an_earlier_version_is_out_of_date_and_counts_for_nothing(
     [stale] = view.current(f"{FACULTY}:7002")
     assert (stale.initials, stale.status, stale.note) == ("MPE", "problem", "title truncated")
     assert stale.in_date is False
+    assert view.status(f"{FACULTY}:7002") == "problem"
+    assert [(found.key, signoff.note) for found, signoff in view.problems()] == [
+        (f"{FACULTY}:7002", "title truncated")
+    ]
+    assert view.progress() == Progress(total=7, checked=1, problem=1, todo=5, changed=1)
+    assert [(t.initials, t.checked, t.problem) for t in view.testers()] == [("MPE", 1, 1)]
+
+
+def test_a_checked_record_stays_checked_when_it_changes(data, store, tmp_path):
+    store.add(by_key(data)[f"{FACULTY}:7002"], "MPE", "checked")
+
+    view = store.view(changed_data(tmp_path, "7002").records())
+
+    assert view.status(f"{FACULTY}:7002") == "checked"
+    assert view.progress() == Progress(total=7, checked=1, problem=0, todo=6, changed=1)
+
+
+def test_only_records_signed_before_they_changed_are_marked_as_changed(
+    data, store, tmp_path
+):
+    records = by_key(data)
+    store.add(records[f"{FACULTY}:7002"], "MPE", "problem", "title truncated")
+    store.add(records[f"{FACULTY}:7001"], "MPE", "checked")
+
+    view = store.view(changed_data(tmp_path, "7002").records())
+
+    assert view.changed(f"{FACULTY}:7002") is True
+    assert view.changed(f"{FACULTY}:7001") is False  # signed, and the same as it was
+    assert view.changed(f"{FACULTY}:7003") is False  # never signed
+
+
+def test_a_withdrawn_sign_off_does_not_mark_a_record_as_changed(data, store, tmp_path):
+    record = by_key(data)[f"{FACULTY}:7002"]
+    store.add(record, "MPE", "problem", "title truncated")
+    store.add(record, "MPE", "withdrawn")
+
+    view = store.view(changed_data(tmp_path, "7002").records())
+
+    assert view.changed(f"{FACULTY}:7002") is False
     assert view.status(f"{FACULTY}:7002") == "todo"
-    assert view.problems() == []
-    assert view.progress() == Progress(total=7, checked=1, problem=0, todo=6)
-    assert [(t.initials, t.checked, t.problem) for t in view.testers()] == [("MPE", 1, 0)]
+    assert view.progress() == Progress(total=7, checked=0, problem=0, todo=7)
 
 
 def test_a_record_that_has_not_changed_keeps_its_sign_offs(data, store, tmp_path):
@@ -545,6 +582,8 @@ def test_signing_the_new_version_replaces_the_out_of_date_sign_off(data, store, 
     [current] = view.current(f"{FACULTY}:7002")
     assert (current.status, current.in_date) == ("checked", True)
     assert view.status(f"{FACULTY}:7002") == "checked"
+    assert view.changed(f"{FACULTY}:7002") is False
+    assert view.progress() == Progress(total=7, checked=1, problem=0, todo=6)
 
 
 def test_an_out_of_date_sign_off_beside_a_new_one_from_someone_else(data, store, tmp_path):
@@ -558,8 +597,11 @@ def test_an_out_of_date_sign_off_beside_a_new_one_from_someone_else(data, store,
         ("MPE", False),
         ("JQ", True),
     ]
-    assert view.status(f"{FACULTY}:7002") == "checked"
-    assert view.progress(FACULTY) == Progress(total=4, checked=1, problem=0, todo=3)
+    # the problem stands until the tester who reported it signs again
+    assert view.status(f"{FACULTY}:7002") == "problem"
+    assert view.progress(FACULTY) == Progress(
+        total=4, checked=0, problem=1, todo=3, changed=1
+    )
 
 
 def test_the_export_says_which_actions_are_out_of_date(data, store, tmp_path):
@@ -602,7 +644,7 @@ def test_nothing_counts_once_a_sign_off_is_withdrawn(data, store):
     assert [view.counts(s) for s, _ in view.rows()] == [False, False]
 
 
-def test_actions_on_an_earlier_version_or_a_record_that_has_gone_do_not_count(
+def test_actions_on_an_earlier_version_count_and_those_on_a_record_that_has_gone_do_not(
     data, store, tmp_path
 ):
     records = by_key(data)
@@ -618,7 +660,7 @@ def test_actions_on_an_earlier_version_or_a_record_that_has_gone_do_not_count(
     view = store.view(again.records())
 
     assert [(s.record_key, view.counts(s)) for s, _ in view.rows()] == [
-        (f"{FACULTY}:7002", False),
+        (f"{FACULTY}:7002", True),
         (f"{FACULTY}:7003", True),
         (f"{PRESS}:9001", False),
     ]

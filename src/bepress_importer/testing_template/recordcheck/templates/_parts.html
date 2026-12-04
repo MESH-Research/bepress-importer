@@ -20,11 +20,12 @@
   <span class="count count-checked"><b>{{ '{:,}'.format(p.checked) }}</b> checked</span>
   <span class="count count-problem{% if not p.problem %} count-none{% endif %}"><b>{{ '{:,}'.format(p.problem) }}</b> {{ 'problem' if p.problem == 1 else 'problems' }}</span>
   <span class="count count-todo"><b>{{ '{:,}'.format(p.todo) }}</b> to do</span>
+  {% if p.changed %}<span class="count count-changed"><b>{{ '{:,}'.format(p.changed) }}</b> changed since signed</span>{% endif %}
 </span>
 {%- endmacro %}
 
 {% macro progress_attrs(slug, p) -%}
-data-progress="{{ slug }}" data-total="{{ p.total }}" data-checked="{{ p.checked }}" data-problem="{{ p.problem }}" data-todo="{{ p.todo }}"
+data-progress="{{ slug }}" data-total="{{ p.total }}" data-checked="{{ p.checked }}" data-problem="{{ p.problem }}" data-todo="{{ p.todo }}" data-changed="{{ p.changed }}"
 {%- endmacro %}
 
 {% macro moment(stamp) -%}

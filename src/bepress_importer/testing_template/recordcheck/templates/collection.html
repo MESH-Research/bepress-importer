@@ -18,6 +18,7 @@
       <option value="todo"{% if chosen.status == 'todo' %} selected{% endif %}>to do</option>
       <option value="checked"{% if chosen.status == 'checked' %} selected{% endif %}>checked</option>
       <option value="problem"{% if chosen.status == 'problem' %} selected{% endif %}>with a problem</option>
+      <option value="changed"{% if chosen.status == 'changed' %} selected{% endif %}>changed since signed</option>
     </select>
   </label>
   <label>Series
@@ -54,10 +55,11 @@
   </summary>
   <ol class="records">
     {% for row in group.rows %}
-    <li class="record-row" data-record="{{ row.record.id }}" data-status="{{ row.status }}">
+    <li class="record-row" data-record="{{ row.record.id }}" data-status="{{ row.status }}" data-changed="{{ 'yes' if row.changed else 'no' }}">
       {{ status_mark(row.status, words=false) }}
       <a class="record-title" href="/r/{{ row.record.id }}">{{ row.record.title or 'Untitled' }}</a>
       <span class="record-where">row {{ row.record.row_number }}</span>
+      {% if row.changed %}<span class="record-changed">changed since signed</span>{% endif %}
       <span class="record-signers">
         {%- for s in row.signers %}<span class="signer signer-{{ s.status }}">{{ s.initials }}</span>{% endfor -%}
       </span>

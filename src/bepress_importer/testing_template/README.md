@@ -103,8 +103,9 @@ removed.
     sample now, and `no` when the record has changed or left the sample
     since. It says nothing about later rows.
   - `counts` is `yes` only for the rows that decide the statuses and the
-    progress shown in the app: a tester's latest row for a record, in date
-    and not a withdrawal. A row that the same tester later replaced or
+    progress shown in the app: a tester's latest row for a record that is
+    still in the sample, and not a withdrawal, whether or not the record
+    has changed since. A row that the same tester later replaced or
     withdrew has `no`. Filter on this column to count what has been checked.
 
   The file is UTF-8 with a byte-order mark, so Excel opens it with accented
@@ -135,9 +136,13 @@ The sign-offs stay on the volume. A sign-off remembers the version of the
 record it was made on:
 
 - a record whose row and imported form have not changed keeps its sign-offs;
-- a record that has changed is "to do" again. Its earlier sign-offs are
-  still shown on its page, marked as made on an earlier version, and no
-  longer count;
+- a record that has changed keeps them too. A problem reported on it is
+  still in the list of problems, and a record signed as checked is still
+  checked: nothing a tester wrote is lost or stops counting. Each such
+  sign-off is marked as made on an earlier version, the record is marked
+  "changed since signed" in its collection's list (which can be narrowed to
+  just those records), and the tester who signed it signs it again once it
+  has been looked at afresh;
 - a sign-off for a record that is no longer in the sample is kept in the
   file and in `/export.csv`, and shown nowhere else.
 

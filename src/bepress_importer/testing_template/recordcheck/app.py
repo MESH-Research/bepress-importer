@@ -30,6 +30,9 @@ COOKIE = "initials"
 A_YEAR = 60 * 60 * 24 * 365
 FILES_POINTER = "/files"
 STATUSES = (TODO, CHECKED, PROBLEM)
+# Not a status but a way to narrow the list: the records that have changed
+# since they were signed.
+CHANGED = "changed"
 
 _ADDRESS = re.compile(r"https?://[^\s<>\"']+")
 _TRAILING = ".,;:!?)]}"
@@ -395,12 +398,16 @@ def create_app(
             "series": request.args.get("series", ""),
             "type": request.args.get("type", ""),
         }
-        if chosen["status"] not in STATUSES:
+        if chosen["status"] not in (*STATUSES, CHANGED):
             chosen["status"] = ""
         groups: dict[tuple[str, str], dict] = {}
         for record in records:
             status = view.status(record.key)
-            if chosen["status"] and status != chosen["status"]:
+            changed = view.changed(record.key)
+            if chosen["status"] == CHANGED:
+                if not changed:
+                    continue
+            elif chosen["status"] and status != chosen["status"]:
                 continue
             if chosen["series"] and record.series != chosen["series"]:
                 continue
@@ -421,7 +428,8 @@ def create_app(
                 {
                     "record": record,
                     "status": status,
-                    "signers": [s for s in view.current(record.key) if s.in_date],
+                    "changed": changed,
+                    "signers": view.current(record.key),
                 }
             )
         return render_template(

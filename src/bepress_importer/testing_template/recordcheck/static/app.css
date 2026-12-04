@@ -1375,19 +1375,6 @@ audio.file-view {
   margin-top: 0.2rem;
 }
 
-.made-stale {
-  color: var(--ink-soft);
-}
-
-.made-stale .status {
-  color: var(--todo);
-  text-decoration: line-through;
-}
-
-.made-stale .status-glyph {
-  background: var(--todo);
-}
-
 .made-stale-note {
   margin-top: 0.25rem;
   padding: 0.35rem 0.65rem;
@@ -1420,6 +1407,25 @@ audio.file-view {
 .problem-note {
   margin: 0.3rem 0;
   font-size: 1.1rem;
+}
+
+.problem-changed,
+.record-changed,
+.count-changed {
+  font-family: var(--sans);
+  font-size: 0.88rem;
+  color: var(--ink-soft);
+}
+
+.problem-changed {
+  margin-top: 0.25rem;
+  padding: 0.35rem 0.65rem;
+  background: var(--page);
+  border-left: 3px solid var(--todo);
+}
+
+.record-changed {
+  white-space: nowrap;
 }
 
 .problem-facts {

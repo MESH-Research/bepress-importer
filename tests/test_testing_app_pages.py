@@ -1786,7 +1786,7 @@ def test_pages_can_be_opened_from_anywhere(silent, headers):
         assert silent.get(address, headers=headers).status_code == 200
 
 
-def test_a_sign_off_made_on_an_earlier_version_is_marked_and_counts_for_nothing(
+def test_a_problem_reported_on_an_earlier_version_is_kept_and_marked(
     client, tmp_path, signoffs_path
 ):
     as_tester(client, "MPE")
@@ -1799,17 +1799,65 @@ def test_a_sign_off_made_on_an_earlier_version_is_marked_and_counts_for_nothing(
 
     found = page(later.get(f"/r/{LICHENS}"))
 
-    assert found.one(id="status")["data-status"] == "todo"
+    assert found.one(id="status")["data-status"] == "problem"
     entry = found.one(data_signoff="MPE")
     assert entry["data-in-date"] == "no"
     assert "the title is cut short" in entry.text
-    assert page(later.get("/problems")).all(data_problem=True) == []
+    [problem] = page(later.get("/problems")).all(data_problem=True)
+    assert problem["data-in-date"] == "no"
+    assert problem.one(data_note=True).text == "the title is cut short"
     listed = page(later.get(f"/c/{FACULTY}"))
-    assert listed.one(data_record=str(LICHENS))["data-status"] == "todo"
+    assert listed.one(data_record=str(LICHENS))["data-status"] == "problem"
+    assert listed.one(data_record=str(LICHENS))["data-changed"] == "yes"
     assert listed.one(data_record=str(RICH))["data-status"] == "checked"
+    assert listed.one(data_record=str(RICH))["data-changed"] == "no"
     unchanged = page(later.get(f"/r/{RICH}")).one(data_signoff="MPE")
     assert unchanged["data-in-date"] == "yes"
-    assert page(later.get("/")).one(data_progress="all")["data-problem"] == "0"
+    overall = page(later.get("/")).one(data_progress="all")
+    assert (overall["data-problem"], overall["data-checked"], overall["data-changed"]) == (
+        "1", "1", "1",
+    )
+
+
+def test_a_problem_reported_on_the_record_as_it_is_is_not_marked(client):
+    as_tester(client, "MPE")
+    sign(client, LICHENS, "problem", "the title is cut short")
+
+    [problem] = page(client.get("/problems")).all(data_problem=True)
+
+    assert problem["data-in-date"] == "yes"
+
+
+def test_the_list_can_be_narrowed_to_records_changed_since_they_were_signed(
+    client, tmp_path, signoffs_path
+):
+    as_tester(client, "MPE")
+    sign(client, LICHENS, "checked")
+    sign(client, RICH, "checked")
+    records = fixtures.small_records()
+    records[1]["source"][0]["value"] = "Lichens on slate roofs and walls"
+    again = fixtures.small_data_file(tmp_path / "again" / "testing.sqlite3", records=records)
+    later = as_tester(make_client(again, signoffs_path), "MPE")
+
+    listed = page(later.get(f"/c/{FACULTY}?status=changed"))
+
+    assert [row["data-record"] for row in listed.all(data_record=True)] == [str(LICHENS)]
+
+
+def test_signing_a_changed_record_again_clears_the_mark(client, tmp_path, signoffs_path):
+    as_tester(client, "MPE")
+    sign(client, LICHENS, "problem", "the title is cut short")
+    records = fixtures.small_records()
+    records[1]["source"][0]["value"] = "Lichens on slate roofs and walls"
+    again = fixtures.small_data_file(tmp_path / "again" / "testing.sqlite3", records=records)
+    later = as_tester(make_client(again, signoffs_path), "MPE")
+
+    sign(later, LICHENS, "checked", "now right")
+
+    listed = page(later.get(f"/c/{FACULTY}"))
+    assert listed.one(data_record=str(LICHENS))["data-status"] == "checked"
+    assert listed.one(data_record=str(LICHENS))["data-changed"] == "no"
+    assert page(later.get("/problems")).all(data_problem=True) == []
 
 
 # --- the export -----------------------------------------------------------------------
@@ -1978,7 +2026,7 @@ def test_the_export_keeps_sign_offs_whose_record_has_changed_or_gone(
     rows = export_rows(later)
 
     assert [(r["record_key"], r["in_date"], r["counts"]) for r in rows] == [
-        (f"{FACULTY}:7002", "no", "no"),
+        (f"{FACULTY}:7002", "no", "yes"),
         (f"{FACULTY}:7001", "yes", "yes"),
         (f"{PRESS}:9001", "no", "no"),
     ]
