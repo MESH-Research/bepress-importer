@@ -54,10 +54,25 @@
 #     directly (poeticWork, videoRecording...); these are mapped alongside the
 #     Bepress names.
 #
-# Deliberately unmapped columns (documented, not accidental): the export
-# contains dozens of sparsely-used per-collection columns (exhibition,
-# performance, patent, geodata fields, workflow/admin fields such as
-# submission_date, submitted_by, open_access, address/phone fields, etc.).
+# Every group imports, besides its own fields:
+#   - submission_date as the record's `created` date (the day the work was
+#     first deposited in Digital Commons). The export does not say which
+#     time zone its times are in; they are sent as written, as UTC.
+#   - each author's email address, as an identifier (scheme "email") of that
+#     creator ([defaults.author_columns] emails).
+#
+# Deliberately unmapped columns (documented, not accidental): what Digital
+# Commons kept for its own working and not as a description of the work —
+#   - about the files: has_native, has_pdf, native_file_size,
+#     native_file_type, pdf_file_size, supplemental_file_sizes,
+#     supplemental_file_types, upload_cover_image
+#   - about the deposit: submitted_by, date_posted (used only where a row has
+#     no publication date), manuscript_id, abstract_format,
+#     wf_areyouuploadingaf1, create_openurl
+#   - where Digital Commons listed the work: group,
+#     publications_collected_into (the KC Works collections take their place)
+#   - document_type in the groups whose record type is fixed, and `relation`
+#     (two rows, both "Other rich media").
 # Run `bepress-importer inspect --profile` for the full unmapped list on a
 # given export.
 
@@ -157,6 +172,8 @@ column = "multimedia_url"
 prefix = "author"
 max = 72
 json_column = "authors"
+# authorN_email is an identifier (scheme "email") of that creator
+emails = true
 
 # ---------------------------------------------------------------- journals
 [[sheet]]
@@ -231,6 +248,7 @@ select = { column = "publication", values = ["fac_journ"] }
   target = "/custom_fields/kcr:user_defined_tags"
   transform = "split"
   args = { sep = [",", ";"] }
+  append = true
 
   [[sheet.field]]
   source = "disciplines"
@@ -241,6 +259,8 @@ select = { column = "publication", values = ["fac_journ"] }
   [[sheet.field]]
   source = "department"
   target = "/custom_fields/kcr:institution_department"
+  transform = "joined"
+  args = { also_columns = ["department2"] }
 
   # doi before pub_link: the doi column wins if the two name different DOIs
   [[sheet.field]]
@@ -300,6 +320,21 @@ select = { column = "publication", values = ["fac_journ"] }
   source = "embargo_date"
   target = "/access"
   transform = "embargo"
+
+  # how the full text is open ("Link to OA full text", "Full text attached")
+  [[sheet.field]]
+  source = "open_access"
+  target = "/custom_fields/kcr:user_defined_tags"
+  transform = "prefixed_tag"
+  args = { prefix = "open_access" }
+  append = true
+
+  # the day the work was first deposited in Digital Commons is the day the
+  # record was made
+  [[sheet.field]]
+  source = "submission_date"
+  target = "/created"
+  transform = "timestamp"
 
   [sheet.journal]
   title = "src_journal"
@@ -392,6 +427,13 @@ select = { column = "publication", values = ["masters_theses"] }
   target = "/access"
   transform = "embargo"
 
+  # the day the work was first deposited in Digital Commons is the day the
+  # record was made
+  [[sheet.field]]
+  source = "submission_date"
+  target = "/created"
+  transform = "timestamp"
+
   # no outside publisher: KC Works needs one to register the record's DOI
   [sheet.constants]
   "/metadata/publisher" = "Bucknell University"
@@ -480,6 +522,13 @@ select = { column = "publication", values = ["honors_theses"] }
   target = "/access"
   transform = "embargo"
 
+  # the day the work was first deposited in Digital Commons is the day the
+  # record was made
+  [[sheet.field]]
+  source = "submission_date"
+  target = "/created"
+  transform = "timestamp"
+
   # no outside publisher: KC Works needs one to register the record's DOI
   [sheet.constants]
   "/metadata/publisher" = "Bucknell University"
@@ -546,6 +595,8 @@ select = { column = "publication", values = ["books"] }
   [[sheet.field]]
   source = "department"
   target = "/custom_fields/kcr:institution_department"
+  transform = "joined"
+  args = { also_columns = ["department2"] }
 
   [[sheet.field]]
   source = "buy_link"
@@ -557,6 +608,13 @@ select = { column = "publication", values = ["books"] }
   source = "comments"
   target = "/metadata/additional_descriptions"
   transform = "additional_description"
+
+  # the day the work was first deposited in Digital Commons is the day the
+  # record was made
+  [[sheet.field]]
+  source = "submission_date"
+  target = "/created"
+  transform = "timestamp"
 
   [sheet.imprint]
   place = "city"
@@ -653,6 +711,13 @@ select = { column = "publication", values = ["bucknell-press"] }
   transform = "related_identifier"
   args = { scheme = "url", relation = "isdescribedby" }
 
+  # the day the work was first deposited in Digital Commons is the day the
+  # record was made
+  [[sheet.field]]
+  source = "submission_date"
+  target = "/created"
+  transform = "timestamp"
+
   [sheet.constants]
   "/metadata/publisher" = "Bucknell University Press"
 
@@ -710,6 +775,8 @@ select = { column = "publication", values = ["bucknell_digital_scholarship"] }
   [[sheet.field]]
   source = "department"
   target = "/custom_fields/kcr:institution_department"
+  transform = "joined"
+  args = { also_columns = ["department2"] }
 
   [[sheet.field]]
   source = "comments"
@@ -738,6 +805,13 @@ select = { column = "publication", values = ["bucknell_digital_scholarship"] }
   target = "/custom_fields/kcr:media"
   transform = "split"
   args = { sep = "," }
+
+  # the day the work was first deposited in Digital Commons is the day the
+  # record was made
+  [[sheet.field]]
+  source = "submission_date"
+  target = "/created"
+  transform = "timestamp"
 
   # no outside publisher: KC Works needs one to register the record's DOI
   [sheet.constants]
@@ -816,6 +890,13 @@ select = { column = "publication", values = ["dssrf"] }
   source = "distribution_license"
   target = "/metadata/rights"
   transform = "license_url"
+
+  # the day the work was first deposited in Digital Commons is the day the
+  # record was made
+  [[sheet.field]]
+  source = "submission_date"
+  target = "/created"
+  transform = "timestamp"
 
   # no outside publisher: KC Works needs one to register the record's DOI
   [sheet.constants]
@@ -899,6 +980,21 @@ select = { column = "publication", values = ["bucknell-occupied"] }
   target = "/metadata/rights"
   transform = "license_url"
 
+  # the guests of an episode. An institution written after a name ("Elaine
+  # Parsons, Duquesne University") is that guest's affiliation
+  [[sheet.field]]
+  source = "contributor"
+  target = "/metadata/contributors"
+  transform = "name_list"
+  args = { role = "speaker", affiliations = true }
+
+  # the day the work was first deposited in Digital Commons is the day the
+  # record was made
+  [[sheet.field]]
+  source = "submission_date"
+  target = "/created"
+  transform = "timestamp"
+
   # no outside publisher: KC Works needs one to register the record's DOI
   [sheet.constants]
   "/metadata/publisher" = "Bucknell University"
@@ -961,6 +1057,7 @@ select = { column = "publication", values = ["fac_books"] }
   target = "/custom_fields/kcr:user_defined_tags"
   transform = "split"
   args = { sep = [",", ";"] }
+  append = true
 
   [[sheet.field]]
   source = "disciplines"
@@ -971,6 +1068,8 @@ select = { column = "publication", values = ["fac_books"] }
   [[sheet.field]]
   source = "department"
   target = "/custom_fields/kcr:institution_department"
+  transform = "joined"
+  args = { also_columns = ["department2"] }
 
   # ---- the book the contribution appeared in
   [[sheet.field]]
@@ -1060,6 +1159,21 @@ select = { column = "publication", values = ["fac_books"] }
   target = "/access"
   transform = "embargo"
 
+  # how the full text is open ("Link to OA full text", "Full text attached")
+  [[sheet.field]]
+  source = "open_access"
+  target = "/custom_fields/kcr:user_defined_tags"
+  transform = "prefixed_tag"
+  args = { prefix = "open_access" }
+  append = true
+
+  # the day the work was first deposited in Digital Commons is the day the
+  # record was made
+  [[sheet.field]]
+  source = "submission_date"
+  target = "/created"
+  transform = "timestamp"
+
 # ------------------------------------------------ faculty conference papers
 # `fac_conf`: papers and presentations faculty gave at conferences. The
 # source publication names the conference (or its proceedings), which goes
@@ -1124,6 +1238,8 @@ select = { column = "publication", values = ["fac_conf"] }
   [[sheet.field]]
   source = "department"
   target = "/custom_fields/kcr:institution_department"
+  transform = "joined"
+  args = { also_columns = ["department2"] }
 
   [[sheet.field]]
   source = "source_publication"
@@ -1210,6 +1326,24 @@ select = { column = "publication", values = ["fac_conf"] }
   source = "embargo_date"
   target = "/access"
   transform = "embargo"
+
+  [[sheet.field]]
+  source = "multimedia_format"
+  target = "/custom_fields/kcr:media"
+  transform = "split"
+  args = { sep = "," }
+
+  [[sheet.field]]
+  source = "rights"
+  target = "/metadata/copyright"
+  transform = "strip_html"
+
+  # the day the work was first deposited in Digital Commons is the day the
+  # record was made
+  [[sheet.field]]
+  source = "submission_date"
+  target = "/created"
+  transform = "timestamp"
 
 # ------------------------------------------------------ faculty colloquia
 # `fac_coll`: talks given at the faculty colloquium, most of them recorded.
@@ -1262,6 +1396,8 @@ select = { column = "publication", values = ["fac_coll"] }
   [[sheet.field]]
   source = "department"
   target = "/custom_fields/kcr:institution_department"
+  transform = "joined"
+  args = { also_columns = ["department2"] }
 
   [[sheet.field]]
   source = "source_publication"
@@ -1348,6 +1484,24 @@ select = { column = "publication", values = ["fac_coll"] }
   source = "embargo_date"
   target = "/access"
   transform = "embargo"
+
+  [[sheet.field]]
+  source = "multimedia_format"
+  target = "/custom_fields/kcr:media"
+  transform = "split"
+  args = { sep = "," }
+
+  [[sheet.field]]
+  source = "rights"
+  target = "/metadata/copyright"
+  transform = "strip_html"
+
+  # the day the work was first deposited in Digital Commons is the day the
+  # record was made
+  [[sheet.field]]
+  source = "submission_date"
+  target = "/created"
+  transform = "timestamp"
 
 # ------------------------------------------------ other faculty publications
 # `fac_pubs`: a mixed collection (book reviews, articles, exhibitions,
@@ -1472,6 +1626,7 @@ select = { column = "publication", values = ["fac_pubs"] }
   target = "/custom_fields/kcr:user_defined_tags"
   transform = "split"
   args = { sep = [",", ";"] }
+  append = true
 
   [[sheet.field]]
   source = "disciplines"
@@ -1482,6 +1637,8 @@ select = { column = "publication", values = ["fac_pubs"] }
   [[sheet.field]]
   source = "department"
   target = "/custom_fields/kcr:institution_department"
+  transform = "joined"
+  args = { also_columns = ["department2"] }
 
   # ---- the source publication, by kind of item
   [[sheet.field]]
@@ -1601,6 +1758,27 @@ select = { column = "publication", values = ["fac_pubs"] }
   source = "embargo_date"
   target = "/access"
   transform = "embargo"
+
+  # how the full text is open ("Link to OA full text", "Full text attached")
+  [[sheet.field]]
+  source = "open_access"
+  target = "/custom_fields/kcr:user_defined_tags"
+  transform = "prefixed_tag"
+  args = { prefix = "open_access" }
+  append = true
+
+  [[sheet.field]]
+  source = "multimedia_format"
+  target = "/custom_fields/kcr:media"
+  transform = "split"
+  args = { sep = "," }
+
+  # the day the work was first deposited in Digital Commons is the day the
+  # record was made
+  [[sheet.field]]
+  source = "submission_date"
+  target = "/created"
+  transform = "timestamp"
 
 # ------------------------------------------------------- everything else
 # Rows from collections without client-specific instructions: the generic
@@ -1739,6 +1917,7 @@ require_columns = ["context_key", "state", "document_type"]
   target = "/custom_fields/kcr:user_defined_tags"
   transform = "split"
   args = { sep = [",", ";"] }
+  append = true
 
   [[sheet.field]]
   source = "disciplines"
@@ -1749,6 +1928,8 @@ require_columns = ["context_key", "state", "document_type"]
   [[sheet.field]]
   source = "department"
   target = "/custom_fields/kcr:institution_department"
+  transform = "joined"
+  args = { also_columns = ["department2"] }
 
   [[sheet.field]]
   source = "degree_name"
@@ -1799,6 +1980,248 @@ require_columns = ["context_key", "state", "document_type"]
   source = "embargo_date"
   target = "/access"
   transform = "embargo"
+
+  # ---- fields particular to one collection or another. Each is named as
+  # Digital Commons named it on the work's page.
+
+  # copyright. On the Coal Region student projects the statement was typed
+  # into `comments` (shown there as "Rights"); elsewhere `comments` is a note
+  [[sheet.field]]
+  source = "comments"
+  target = "/metadata/copyright"
+  transform = "strip_html"
+  append = true
+  when = { column = "publication", values = ["coal-region-student"] }
+
+  [[sheet.field]]
+  source = "comments"
+  target = "/metadata/additional_descriptions"
+  transform = "additional_description"
+  append = true
+  otherwise = true
+
+  [[sheet.field]]
+  source = "copyright"
+  target = "/metadata/copyright"
+  transform = "strip_html"
+  append = true
+
+  [[sheet.field]]
+  source = "rights"
+  target = "/metadata/copyright"
+  transform = "strip_html"
+  append = true
+
+  [[sheet.field]]
+  source = "custom_citation"
+  target = "/metadata/additional_descriptions"
+  transform = "additional_description"
+  append = true
+
+  # art exhibitions: where and when the work was shown is the event's place
+  [[sheet.field]]
+  source = "venue"
+  target = "/custom_fields/meeting:meeting/place"
+  transform = "strip_html"
+
+  # what a work is, how it was made and of what, with the format of any
+  # media: KC Works has one list for these
+  [[sheet.field]]
+  source = "multimedia_format"
+  target = "/custom_fields/kcr:media"
+  transform = "split"
+  args = { sep = "," }
+  append = true
+
+  [[sheet.field]]
+  source = "visual_work_type"
+  target = "/custom_fields/kcr:media"
+  transform = "split"
+  args = { sep = ";" }
+  append = true
+
+  [[sheet.field]]
+  source = "technique"
+  target = "/custom_fields/kcr:media"
+  transform = "split"
+  args = { sep = ";" }
+  append = true
+
+  [[sheet.field]]
+  source = "medium"
+  target = "/custom_fields/kcr:media"
+  transform = "split"
+  args = { sep = ";" }
+  append = true
+
+  [[sheet.field]]
+  source = "measurements"
+  target = "/metadata/sizes"
+  transform = "split"
+  args = { sep = ";" }
+
+  [[sheet.field]]
+  source = "statement"
+  target = "/metadata/additional_descriptions"
+  transform = "additional_description"
+  args = { label = "Statement" }
+  append = true
+
+  # solo, group, juried...: KC Works has no field for it
+  [[sheet.field]]
+  source = "exhibition_type"
+  target = "/custom_fields/kcr:user_defined_tags"
+  transform = "prefixed_tag"
+  args = { prefix = "exhibition_type" }
+  append = true
+
+  # field stations, courses and places (Coal Region, ENST 411, posters)
+  [[sheet.field]]
+  source = "fieldstation"
+  target = "/custom_fields/kcr:user_defined_tags"
+  transform = "prefixed_tag"
+  args = { prefix = "fieldstation" }
+  append = true
+
+  [[sheet.field]]
+  source = "peer_reviewed"
+  target = "/custom_fields/kcr:user_defined_tags"
+  transform = "constant_if_present"
+  args = { value = ["Peer reviewed"] }
+  append = true
+  when = { column = "peer_reviewed", values = ["1", "TRUE", "True", "true", "yes", "Yes"] }
+
+  [[sheet.field]]
+  source = "location"
+  target = "/metadata/locations/features"
+  transform = "places"
+  append = true
+
+  # the states a dataset covers, separated by commas
+  [[sheet.field]]
+  source = "geo_coverage"
+  target = "/metadata/locations/features"
+  transform = "places"
+  args = { sep = "," }
+  append = true
+
+  [[sheet.field]]
+  source = "project_coursename"
+  target = "/custom_fields/kcr:course_title"
+
+  [[sheet.field]]
+  source = "project_types"
+  target = "/custom_fields/kcr:project_title"
+
+  [[sheet.field]]
+  source = "course_instructor"
+  target = "/metadata/contributors"
+  transform = "name_list"
+  args = { role = "supervisor" }
+  append = true
+
+  [[sheet.field]]
+  source = "custom_dates"
+  target = "/metadata/additional_descriptions"
+  transform = "additional_description"
+  args = { label = "Dates" }
+  append = true
+
+  # where the work can be read online, and (the Griot books) its ISBN and
+  # its publisher's page
+  [[sheet.field]]
+  source = "calameo_url"
+  target = "/metadata/identifiers"
+  append = true
+  transform = "identifier"
+  args = { scheme = "url" }
+
+  [[sheet.field]]
+  source = "identifier"
+  target = "/metadata/identifiers"
+  append = true
+  transform = "identifier"
+  args = { scheme = "isbn" }
+
+  [[sheet.field]]
+  source = "buy_link"
+  target = "/metadata/related_identifiers"
+  transform = "related_identifier"
+  args = { scheme = "url", relation = "isdescribedby" }
+
+  # Cinematic Objects: an entry's sections, under the headings its page gave
+  # them. These column names mean something else in other collections
+  [[sheet.field]]
+  source = "film_date"
+  target = "/metadata/additional_descriptions"
+  transform = "additional_description"
+  args = { label = "Date of creation" }
+  append = true
+  when = { column = "publication", values = ["cinematic"] }
+
+  [[sheet.field]]
+  source = "inventors"
+  target = "/metadata/additional_descriptions"
+  transform = "additional_description"
+  args = { label = "Inventor" }
+  append = true
+  when = { column = "publication", values = ["cinematic"] }
+
+  [[sheet.field]]
+  source = "source"
+  target = "/metadata/additional_descriptions"
+  transform = "additional_description"
+  args = { label = "Known origins" }
+  append = true
+  when = { column = "publication", values = ["cinematic"] }
+
+  [[sheet.field]]
+  source = "notes"
+  target = "/metadata/additional_descriptions"
+  transform = "additional_description"
+  args = { label = "Object narrative" }
+  append = true
+  when = { column = "publication", values = ["cinematic"] }
+
+  [[sheet.field]]
+  source = "predecessors"
+  target = "/metadata/additional_descriptions"
+  transform = "additional_description"
+  args = { label = "Predecessors" }
+  append = true
+  when = { column = "publication", values = ["cinematic"] }
+
+  [[sheet.field]]
+  source = "audience"
+  target = "/metadata/additional_descriptions"
+  transform = "additional_description"
+  args = { label = "Contemporaries" }
+  append = true
+  when = { column = "publication", values = ["cinematic"] }
+
+  [[sheet.field]]
+  source = "successors"
+  target = "/metadata/additional_descriptions"
+  transform = "additional_description"
+  args = { label = "Successors" }
+  append = true
+  when = { column = "publication", values = ["cinematic"] }
+
+  # the students who wrote the entry (its "Metadata Author")
+  [[sheet.field]]
+  source = "indexed_by"
+  target = "/metadata/contributors"
+  transform = "name_list"
+  args = { role = "researcher" }
+  append = true
+  when = { column = "publication", values = ["cinematic"] }
+
+  # the day the work was first deposited in Digital Commons is the day the
+  # record was made
+  [[sheet.field]]
+  source = "submission_date"
+  target = "/created"
+  transform = "timestamp"
 
   [sheet.contributors]
   prefix = "advisor"

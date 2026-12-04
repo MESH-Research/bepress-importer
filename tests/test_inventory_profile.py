@@ -1424,3 +1424,318 @@ class TestMediaLinks:
         assert all(
             "multimedia_url" not in doc["unmapped_columns"] for doc in result.sheet_docs
         )
+
+
+# --- fields that were being left behind ------------------------------------------------
+
+
+def converted(profile, **cells):
+    """The one record a row of `cells` becomes, whatever columns it uses."""
+    columns = (*IMPORT_COLUMNS, *(name for name in cells if name not in IMPORT_COLUMNS))
+    row = {column: "" for column in columns}
+    row.update(import_row(context_key="900"))
+    row.update(cells)
+    table = Table(name="Content Inventory", columns=columns, rows=(row,))
+    result = convert_workbook(Workbook(tables=(table,)), profile, as_of=AS_OF)
+    [record] = [r for records in result.collections.values() for r in records]
+    return record
+
+
+def custom(record, name):
+    return record.get("custom_fields", {}).get(name)
+
+
+def tags(record):
+    return custom(record, "kcr:user_defined_tags") or []
+
+
+def contributors(record):
+    return [
+        (entry["person_or_org"]["name"], entry["role"]["id"])
+        for entry in record["metadata"].get("contributors", [])
+    ]
+
+
+def places(record):
+    return [
+        feature.get("place")
+        for feature in record["metadata"].get("locations", {}).get("features", [])
+    ]
+
+
+EVERY_SECTION = (
+    "fac_journ", "masters_theses", "honors_theses", "books", "bucknell-press",
+    "bucknell_digital_scholarship", "dssrf", "bucknell-occupied", "fac_books", "fac_conf",
+    "fac_coll", "fac_pubs", "art-faculty-exhibitions",
+)
+
+
+class TestSubmissionDateIsTheCreatedDate:
+    @pytest.mark.parametrize("publication", EVERY_SECTION)
+    def test_every_kind_of_record_is_created_on_the_day_it_was_submitted(
+        self, profile, publication
+    ):
+        record = converted(
+            profile, publication=publication, submission_date="2018-02-27 08:26:11"
+        )
+        assert record.get("created") == "2018-02-27T08:26:11Z"
+
+    def test_a_row_without_one_has_no_created_date(self, profile):
+        assert "created" not in converted(profile, publication="fac_journ", submission_date="")
+
+
+class TestAuthorsAddresses:
+    @pytest.mark.parametrize("publication", EVERY_SECTION)
+    def test_an_authors_address_is_an_identifier_of_theirs(self, profile, publication):
+        record = converted(
+            profile, publication=publication, author1_email="akk007@bucknell.edu"
+        )
+        [creator] = record["metadata"]["creators"]
+        assert creator["person_or_org"].get("identifiers") == [
+            {"scheme": "email", "identifier": "akk007@bucknell.edu"}
+        ]
+
+
+class TestArtExhibitions:
+    def exhibition(self, profile, **cells):
+        return converted(
+            profile, publication="art-faculty-exhibitions", document_type="installation", **cells
+        )
+
+    def test_rights_are_the_copyright(self, profile):
+        record = self.exhibition(profile, rights="Copyright 2012, Anna Kell")
+        assert record["metadata"].get("copyright") == "Copyright 2012, Anna Kell"
+
+    def test_the_venue_is_where_the_exhibition_was_held(self, profile):
+        venue = "March 7 - 24, 2012, Root Division, San Francisco, California."
+        record = self.exhibition(profile, venue=venue)
+        assert (custom(record, "meeting:meeting") or {}).get("place") == venue
+
+    def test_work_type_technique_medium_and_format_are_its_media(self, profile):
+        record = self.exhibition(
+            profile,
+            visual_work_type="time-based work; installations (visual works)",
+            technique="acrylic painting (technique);  assemblage (sculpture technique)",
+            medium="found objects; acrylic paint",
+            multimedia_format="embedly",
+        )
+        assert sorted(custom(record, "kcr:media") or []) == sorted([
+            "time-based work", "installations (visual works)",
+            "acrylic painting (technique)", "assemblage (sculpture technique)",
+            "found objects", "acrylic paint", "embedly",
+        ])
+
+    def test_one_of_them_alone_is_still_a_list(self, profile):
+        record = self.exhibition(profile, visual_work_type="found object sculpture")
+        assert custom(record, "kcr:media") == ["found object sculpture"]
+
+    def test_the_kind_of_exhibition_is_a_tag_beside_the_keywords(self, profile):
+        record = self.exhibition(profile, exhibition_type="Group", keywords="paint, wood")
+        assert tags(record) == ["paint", "wood", "exhibition_type: Group"]
+
+    def test_measurements_are_a_size(self, profile):
+        record = self.exhibition(profile, measurements="9 x 12 x 10 feet")
+        assert record["metadata"].get("sizes") == ["9 x 12 x 10 feet"]
+
+    def test_the_statement_is_kept_as_a_labelled_note(self, profile):
+        record = self.exhibition(profile, statement="This installation foregrounds growth.")
+        assert notes(record) == ["Statement: This installation foregrounds growth."]
+
+    def test_a_citation_is_kept_as_a_note(self, profile):
+        record = self.exhibition(profile, custom_citation="Anna Kell, Gritty in Pink.")
+        assert notes(record) == ["Anna Kell, Gritty in Pink."]
+
+
+CINEMATIC_HEADINGS = {
+    "film_date": "Date of creation",
+    "inventors": "Inventor",
+    "source": "Known origins",
+    "notes": "Object narrative",
+    "predecessors": "Predecessors",
+    "audience": "Contemporaries",
+    "successors": "Successors",
+}
+
+
+class TestCinematicObjects:
+    @pytest.mark.parametrize("column", sorted(CINEMATIC_HEADINGS))
+    def test_each_part_of_the_entry_is_a_note_under_the_name_bucknell_gave_it(
+        self, profile, column
+    ):
+        record = converted(profile, publication="cinematic", **{column: "Joseph Plateau"})
+        assert notes(record) == [f"{CINEMATIC_HEADINGS[column]}: Joseph Plateau"]
+
+    def test_those_who_wrote_the_entry_are_contributors(self, profile):
+        record = converted(
+            profile, publication="cinematic", indexed_by="Jacob Anger, Lindsay Coffee"
+        )
+        assert contributors(record) == [
+            ("Anger, Jacob", "researcher"), ("Coffee, Lindsay", "researcher"),
+        ]
+
+
+class TestFieldStationsCoursesAndPlaces:
+    def test_the_field_station_is_a_tag(self, profile):
+        record = converted(
+            profile, publication="coal-region-student",
+            fieldstation="Coal Region Field Station",
+        )
+        assert tags(record) == ["fieldstation: Coal Region Field Station"]
+
+    def test_each_location_is_a_place(self, profile):
+        record = converted(
+            profile, publication="coal-region-student",
+            location="Mount Carmel, PA; Centralia, PA",
+        )
+        assert places(record) == ["Mount Carmel, PA", "Centralia, PA"]
+
+    def test_each_state_covered_is_a_place(self, profile):
+        record = converted(
+            profile, publication="election_data", geo_coverage="Alabama, Alaska, Arizona"
+        )
+        assert places(record) == ["Alabama", "Alaska", "Arizona"]
+
+    def test_the_course_is_the_course_title(self, profile):
+        record = converted(
+            profile, publication="coal-region-student",
+            project_coursename="Geography 218: Geographies of Justice",
+        )
+        assert custom(record, "kcr:course_title") == "Geography 218: Geographies of Justice"
+
+    def test_the_course_instructor_is_a_contributor(self, profile):
+        record = converted(profile, publication="enst411", course_instructor="Dr. Andrew Stuhl")
+        assert contributors(record) == [("Stuhl, Andrew", "supervisor")]
+
+    def test_an_instructor_is_kept_beside_an_advisor(self, profile):
+        record = converted(
+            profile, publication="enst411", course_instructor="Amanda Wooden",
+            advisor1="Andrew Stuhl",
+        )
+        assert contributors(record) == [
+            ("Wooden, Amanda", "supervisor"), ("Stuhl, Andrew", "committeeMember"),
+        ]
+
+    def test_what_bucknell_showed_as_rights_is_the_copyright(self, profile):
+        record = converted(
+            profile, publication="coal-region-student",
+            comments="© 2019. Department of Management and Organization.",
+        )
+        assert record["metadata"].get("copyright") == (
+            "© 2019. Department of Management and Organization."
+        )
+        assert notes(record) == []
+
+    def test_comments_anywhere_else_are_a_note(self, profile):
+        record = converted(
+            profile, publication="lit_pubs",
+            comments="A previous version of this project can be found on this website.",
+        )
+        assert notes(record) == [
+            "A previous version of this project can be found on this website."
+        ]
+        assert "copyright" not in record["metadata"]
+
+    @pytest.mark.parametrize("column", ["rights", "copyright"])
+    def test_a_rights_or_copyright_cell_is_the_copyright(self, profile, column):
+        record = converted(
+            profile, publication="technical-reports", **{column: "©2015 Jeffrey Evans"}
+        )
+        assert record["metadata"].get("copyright") == "©2015 Jeffrey Evans"
+
+    def test_peer_review_is_a_tag(self, profile):
+        record = converted(profile, publication="humanities-review", peer_reviewed="1")
+        assert tags(record) == ["Peer reviewed"]
+
+    def test_a_row_not_marked_as_peer_reviewed_has_no_such_tag(self, profile):
+        record = converted(profile, publication="humanities-review", peer_reviewed="0")
+        assert tags(record) == []
+
+    def test_a_link_to_the_work_elsewhere_is_an_identifier(self, profile):
+        link = "https://en.calameo.com/read/006156564d73ad5217d47"
+        record = converted(profile, publication="student-project-reports", calameo_url=link)
+        assert {"identifier": link, "scheme": "url"} in record["metadata"]["identifiers"]
+
+    def test_a_book_s_isbn_and_where_to_buy_it_are_kept(self, profile):
+        record = converted(
+            profile, publication="griot-books", document_type="book",
+            identifier="978-1-61148-779-4",
+            buy_link="https://rowman.com/ISBN/9781611487794/Postracial-America",
+        )
+        assert {"identifier": "978-1-61148-779-4", "scheme": "isbn"} in (
+            record["metadata"]["identifiers"]
+        )
+        assert [
+            (entry["identifier"], entry["relation_type"]["id"])
+            for entry in record["metadata"].get("related_identifiers", [])
+        ] == [("https://rowman.com/ISBN/9781611487794/Postracial-America", "isdescribedby")]
+
+    def test_the_project_a_report_belongs_to_is_its_project_title(self, profile):
+        record = converted(
+            profile, publication="technical-reports",
+            project_types="Sustainable Design - Campus Greening Council",
+        )
+        assert custom(record, "kcr:project_title") == (
+            "Sustainable Design - Campus Greening Council"
+        )
+
+    def test_dates_written_in_words_are_a_labelled_note(self, profile):
+        record = converted(profile, publication="griot-projects", custom_dates="06/2016-Present")
+        assert notes(record) == ["Dates: 06/2016-Present"]
+
+
+class TestSecondDepartment:
+    @pytest.mark.parametrize(
+        "publication", ["fac_journ", "books", "fac_books", "fac_conf", "fac_coll", "fac_pubs",
+                        "lit_pubs"]
+    )
+    def test_a_second_department_is_written_after_the_first(self, profile, publication):
+        record = converted(
+            profile, publication=publication, department="English",
+            department2="German Studies",
+        )
+        assert custom(record, "kcr:institution_department") == "English; German Studies"
+
+    def test_one_department_is_as_it_was(self, profile):
+        record = converted(profile, publication="fac_journ", department="English")
+        assert custom(record, "kcr:institution_department") == "English"
+
+
+class TestOpenAccess:
+    @pytest.mark.parametrize("publication", ["fac_journ", "fac_books", "fac_pubs"])
+    def test_how_the_work_is_open_is_a_tag_beside_the_keywords(self, profile, publication):
+        record = converted(
+            profile, publication=publication, keywords="lichens; slate",
+            open_access="Link to OA full text",
+        )
+        assert tags(record) == ["lichens", "slate", "open_access: Link to OA full text"]
+
+
+class TestTalksAndPapers:
+    def test_the_rights_of_a_recorded_talk_are_its_copyright(self, profile):
+        record = converted(profile, publication="fac_coll", rights="© 2017 Shaunna Barnhart")
+        assert record["metadata"].get("copyright") == "© 2017 Shaunna Barnhart"
+
+    @pytest.mark.parametrize("publication", ["fac_coll", "fac_conf", "fac_pubs", "cinematic"])
+    def test_the_format_of_the_media_is_kept(self, profile, publication):
+        record = converted(profile, publication=publication, multimedia_format="youtube")
+        assert custom(record, "kcr:media") == ["youtube"]
+
+
+class TestPodcastContributors:
+    def test_each_person_named_is_a_contributor(self, profile):
+        record = converted(
+            profile, publication="bucknell-occupied",
+            contributor="Maya McKeever and Ralph Corbelle",
+        )
+        assert contributors(record) == [
+            ("McKeever, Maya", "speaker"), ("Corbelle, Ralph", "speaker"),
+        ]
+
+    def test_an_institution_after_a_name_is_that_persons_affiliation(self, profile):
+        record = converted(
+            profile, publication="bucknell-occupied",
+            contributor="Elaine Parsons, Duquesne University",
+        )
+        [guest] = record["metadata"]["contributors"]
+        assert guest["person_or_org"]["name"] == "Parsons, Elaine"
+        assert guest.get("affiliations") == [{"name": "Duquesne University"}]
