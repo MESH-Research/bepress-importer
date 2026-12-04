@@ -130,3 +130,37 @@ def test_explicit_collection_overrides_issue_column(tmp_path):
     )
     result = convert_workbook(read_workbook(csv), load_profile(profile_toml), as_of=AS_OF)
     assert list(result.collections) == ["override"]
+
+
+def test_mapped_contributors_and_contributor_columns_are_both_kept(tmp_path):
+    csv = tmp_path / "s.csv"
+    csv.write_text(
+        "title,author1_fname,author1_lname,context_key,issue,course_instructor,advisor1\n"
+        "A,A,B,200,coll,Amanda Wooden,Andrew Stuhl\n"
+        "B,A,B,300,coll,Amanda Wooden,\n"
+        "C,A,B,400,coll,,Andrew Stuhl\n"
+    )
+    profile_toml = tmp_path / "p.toml"
+    profile_toml.write_text(
+        '[profile]\nname = "p"\n[[sheet]]\nmatch = "*"\n'
+        '[sheet.resource_type]\nconstant = "textDocument-other"\n'
+        '[sheet.contributors]\nprefix = "advisor"\nmax = 1\nrole = "committeeMember"\n'
+        '[[sheet.field]]\nsource = "title"\ntarget = "/metadata/title"\n'
+        '[[sheet.field]]\nsource = "course_instructor"\ntarget = "/metadata/contributors"\n'
+        'transform = "name_list"\nargs = { role = "supervisor" }\n'
+    )
+
+    result = convert_workbook(read_workbook(csv), load_profile(profile_toml), as_of=AS_OF)
+
+    people = {
+        record["metadata"]["title"]: [
+            (entry["person_or_org"]["name"], entry["role"]["id"])
+            for entry in record["metadata"].get("contributors", [])
+        ]
+        for record in result.collections["coll"]
+    }
+    assert people == {
+        "A": [("Wooden, Amanda", "supervisor"), ("Stuhl, Andrew", "committeeMember")],
+        "B": [("Wooden, Amanda", "supervisor")],
+        "C": [("Stuhl, Andrew", "committeeMember")],
+    }

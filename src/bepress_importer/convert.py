@@ -898,7 +898,8 @@ def _convert_sheet(
         if sheet.contributors:
             contributors = build_contributors(row, sheet.contributors)
             if contributors:
-                record["metadata"]["contributors"] = contributors
+                # after any a field mapping has already named
+                set_pointer(record, "/metadata/contributors", contributors)
         if sheet.journal:
             journal = build_journal(row, sheet.journal)
             if journal:
