@@ -14,7 +14,7 @@ from flask import Flask, Response, abort, g, redirect, render_template, request,
 from markupsafe import Markup, escape
 
 from .auth import allowed
-from .data import Collection, DataFile, DataFileMissing, Record, neighbours
+from .data import Collection, DataFile, DataFileMissing, DataFileUnusable, Record, neighbours
 from .signoffs import (
     CHECKED,
     PROBLEM,
@@ -165,8 +165,15 @@ def when(stamp) -> str:
 
 
 def _local(target: str | None) -> str:
-    """Where to go back to on this site; the front page if `target` leads off it."""
-    if not target or not target.startswith("/") or target.startswith("//") or "\\" in target:
+    """Where to go back to on this site; the front page if `target` leads off it.
+
+    An address on this site is a path: one "/" and then something other than
+    a second. A browser reads "\\" as "/" and drops tabs and line ends, so an
+    address with any of those in it is not taken at its word.
+    """
+    if not target or not target.startswith("/") or target.startswith("//"):
+        return "/"
+    if "\\" in target or any(char < " " or char == "\x7f" for char in target):
         return "/"
     return target
 
@@ -283,6 +290,15 @@ def create_app(
             " to where it is.",
         )
 
+    @app.errorhandler(DataFileUnusable)
+    def bad_data(error):
+        return _plain(
+            503,
+            "The data cannot be read",
+            f"{error} Make it again with `bepress-importer create-testing`, and see that"
+            " this app may read the file.",
+        )
+
     @app.errorhandler(SignoffsUnavailable)
     def no_signoffs(error):
         return _plain(
@@ -301,7 +317,7 @@ def create_app(
         if "meta" not in g:
             try:
                 g.meta = data.meta()
-            except DataFileMissing:
+            except (DataFileMissing, DataFileUnusable):
                 return {}
         return g.meta
 
@@ -314,13 +330,24 @@ def create_app(
         except SignoffError:
             return None
 
+    def here() -> str:
+        """The page to come back to once the initials are changed: the one
+        being read, or the one a form that was sent belongs to."""
+        if "here" in g:
+            return _local(g.here)
+        if request.method == "GET":
+            return _local(request.full_path.rstrip("?"))
+        if request.endpoint == "signoff" and request.view_args:
+            return url_for("record", record_id=request.view_args["record_id"])
+        return "/"
+
     @app.context_processor
     def for_every_page():
         return {
             "check_title": meta().get("title") or "Import check",
             "meta": meta(),
             "tester": tester(),
-            "here": request.full_path.rstrip("?") if request.method == "GET" else request.path,
+            "here": here(),
         }
 
     def remember(response, initials: str):
@@ -456,15 +483,12 @@ def create_app(
         """The answer to a sign-off for a record that is not the one shown."""
         now = next((r for r in data.records() if r.key == key), None) if key else None
         within = [c for c in data.collections() if key.startswith(f"{c.slug}:")]
-        return (
-            render_template(
-                "changed.html",
-                now=now,
-                home=max(within, key=lambda c: len(c.slug), default=None),
-                note=note,
-            ),
-            409,
-        )
+        home = max(within, key=lambda c: len(c.slug), default=None)
+        if now:
+            g.here = url_for("record", record_id=now.id)
+        else:
+            g.here = url_for("collection", slug=home.slug) if home else "/"
+        return render_template("changed.html", now=now, home=home, note=note), 409
 
     @app.post("/r/<int:record_id>/signoff")
     def signoff(record_id: int):

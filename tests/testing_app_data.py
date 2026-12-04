@@ -16,8 +16,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sqlite3
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 SCHEMA = (
@@ -473,6 +476,60 @@ def small_data_file(path, *, records=None, meta=None) -> Path:
         unmatched=small_unmatched(),
         meta=meta,
     )
+
+
+# --- a file that is there and cannot be used ------------------------------------
+
+UNUSABLE = (
+    "not-a-database",
+    "empty",
+    "another-schema",
+    "unreadable",
+    "in-an-unreadable-directory",
+)
+
+
+def permissions_are_not_enforced(how: str) -> bool:
+    """Whether this user reads files whatever their permissions say (root
+    does), so that the two unreadable kinds cannot be made."""
+    return how in ("unreadable", "in-an-unreadable-directory") and os.geteuid() == 0
+
+
+@contextmanager
+def unusable_data_file(path, how: str) -> Iterator[Path]:
+    """A data file at `path` that exists and cannot be read as one, in one of
+    the ways in `UNUSABLE`. Permissions are put back afterwards."""
+    path = small_data_file(path)
+    locked: Path | None = None
+    if how == "not-a-database":
+        path.write_text("Notes for Tuesday: ask about the almanack.\n" * 40, encoding="utf-8")
+    elif how == "empty":
+        path.write_bytes(b"")
+    elif how == "another-schema":
+        path.unlink()
+        conn = sqlite3.connect(path)
+        try:
+            conn.executescript(
+                "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);"
+                "INSERT INTO meta VALUES ('title', 'Something else altogether');"
+                "CREATE TABLE records (id INTEGER PRIMARY KEY, name TEXT);"
+            )
+        finally:
+            conn.close()
+    elif how == "unreadable":
+        locked = path
+    elif how == "in-an-unreadable-directory":
+        locked = path.parent
+    else:
+        raise ValueError(how)
+    before = locked.stat().st_mode if locked else None
+    if locked:
+        locked.chmod(0)
+    try:
+        yield path
+    finally:
+        if locked:
+            locked.chmod(before)
 
 
 # --- a larger file, for looking at the pages by hand ------------------------------

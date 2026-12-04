@@ -12,6 +12,7 @@ import testing_app_data as fixtures
 from bepress_importer.testing_template.recordcheck.data import (
     DataFile,
     DataFileMissing,
+    DataFileUnusable,
     neighbours,
 )
 from bepress_importer.testing_template.recordcheck.signoffs import (
@@ -174,6 +175,35 @@ def test_a_missing_data_file_is_said_to_be_missing_and_is_not_created(tmp_path):
 
     assert str(missing) in str(raised.value)
     assert not missing.exists()
+
+
+@pytest.mark.parametrize("how", fixtures.UNUSABLE)
+@pytest.mark.parametrize(
+    "ask",
+    [
+        lambda data: data.collections(),
+        lambda data: data.collection(FACULTY),
+        lambda data: data.records(),
+        lambda data: data.record(1),
+        lambda data: data.unmatched(),
+        lambda data: (data.meta(), data.records()),  # one table may be as expected
+    ],
+)
+def test_a_data_file_that_cannot_be_used_is_said_to_be_unusable(tmp_path, how, ask):
+    if fixtures.permissions_are_not_enforced(how):
+        pytest.skip("this user reads files whatever their permissions say")
+    with (
+        fixtures.unusable_data_file(tmp_path / "data" / "testing.sqlite3", how) as path,
+        pytest.raises(DataFileUnusable) as raised,
+    ):
+        ask(DataFile(path))
+
+    assert str(path) in str(raised.value)
+
+
+def test_a_record_id_too_large_for_the_file_gives_nothing(data):
+    assert data.record(99999999999999999999999) is None
+    assert data.record(-99999999999999999999999) is None
 
 
 # --- neighbours -----------------------------------------------------------------

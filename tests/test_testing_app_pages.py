@@ -366,6 +366,30 @@ def test_a_missing_data_file_is_reported_and_the_health_check_still_answers(
     assert client.get("/healthz").status_code == 200
 
 
+@pytest.mark.parametrize("how", fixtures.UNUSABLE)
+def test_a_data_file_that_cannot_be_used_is_reported_and_the_health_check_still_answers(
+    tmp_path, signoffs_path, how
+):
+    if fixtures.permissions_are_not_enforced(how):
+        pytest.skip("this user reads files whatever their permissions say")
+    with fixtures.unusable_data_file(tmp_path / "data" / "testing.sqlite3", how) as path:
+        client = make_client(path, signoffs_path)
+        answers = {address: client.get(address) for address in [*PAGES, "/healthz"]}
+        signed = client.post(
+            f"/r/{RICH}/signoff", data={"status": "checked", "initials": "MPE", "key": "k"}
+        )
+        nowhere = client.get("/nothing-here")
+
+    assert answers.pop("/healthz").status_code == 200
+    assert {address: answer.status_code for address, answer in answers.items()} == dict.fromkeys(
+        PAGES, 503
+    )
+    for answer in answers.values():
+        assert str(path) in answer.get_data(as_text=True)
+    assert signed.status_code == 503
+    assert nowhere.status_code == 404
+
+
 def test_a_sign_offs_file_that_cannot_be_made_is_reported(data_path, tmp_path):
     in_the_way = tmp_path / "in-the-way"
     in_the_way.write_text("a file where the directory should be")
@@ -414,6 +438,16 @@ def test_unknown_pages_are_not_found(client):
     assert client.get("/c/no-such-collection").status_code == 404
     assert client.get("/nothing-here").status_code == 404
     assert client.post("/r/999/signoff", data={"status": "checked"}).status_code == 404
+
+
+def test_a_record_id_larger_than_any_there_could_be_is_not_found(client):
+    huge = "9" * 23
+
+    assert client.get(f"/r/{huge}").status_code == 404
+    assert client.post(f"/r/{huge}/signoff", data={"status": "checked"}).status_code == 404
+    seen = {**shown(client, RICH), "status": "checked", "initials": "MPE"}
+    assert client.post(f"/r/{huge}/signoff", data=seen).status_code == 409
+    assert export_rows(client) == []
 
 
 # --- the overview -------------------------------------------------------------
@@ -1078,12 +1112,82 @@ def test_posting_initials_goes_back_to_the_page_it_came_from(client):
 
 
 @pytest.mark.parametrize(
-    "target", ["https://elsewhere.example/", "//elsewhere.example/", "elsewhere", "/\\elsewhere"]
+    "target",
+    [
+        "https://elsewhere.example/",
+        "//elsewhere.example/",
+        "elsewhere",
+        "/\\elsewhere",
+        "/\t/elsewhere.example/",  # a browser drops tabs and line ends from an address
+        "/\n/elsewhere.example/",
+        "/\r/elsewhere.example/",
+        "\t//elsewhere.example/",
+        " //elsewhere.example/",
+        "javascript:alert(1)",
+    ],
 )
 def test_posting_initials_never_leads_off_the_site(client, target):
     response = client.post("/initials", data={"initials": "MPE", "next": target})
 
     assert response.headers["Location"] == "/"
+
+
+def return_address(found) -> str:
+    """Where the masthead's initials form says to go back to."""
+    return found.one("form", action="/initials").one("input", name="next")["value"]
+
+
+def test_the_initials_form_comes_back_to_the_page_it_is_on(client):
+    for address in ("/", f"/c/{FACULTY}?status=todo&series=fac_journ", f"/r/{RICH}", "/coverage"):
+        assert return_address(page(client.get(address))) == address
+
+
+def test_the_initials_form_never_offers_an_address_off_the_site(client):
+    response = client.get("/", environ_overrides={"PATH_INFO": "//elsewhere.example/x"})
+
+    address = return_address(page(response))
+    assert response.status_code == 404
+    assert address.startswith("/") and not address.startswith("//")
+
+
+@pytest.mark.parametrize(
+    "sent",
+    [
+        {"status": "problem", "note": ""},  # refused: a problem needs a note
+        {"status": "checked", "initials": "not initials"},  # refused: not initials
+        {"status": ""},  # nothing chosen
+    ],
+)
+def test_after_a_sign_off_is_sent_back_the_initials_form_returns_to_the_record(client, sent):
+    as_tester(client, "MPE")
+    answer = client.post(f"/r/{RICH}/signoff", data={**shown(client, RICH), **sent})
+
+    address = return_address(page(answer))
+    back = client.post("/initials", data={"initials": "JQ", "next": address})
+
+    assert address == f"/r/{RICH}"
+    assert back.headers["Location"] == f"/r/{RICH}"
+    assert client.get(back.headers["Location"]).status_code == 200
+    assert export_rows(client) == []
+
+
+def test_after_a_record_has_changed_the_initials_form_returns_to_where_it_now_is(
+    client, tmp_path, signoffs_path
+):
+    seen = shown(client, LICHENS)
+    again = fixtures.small_data_file(
+        tmp_path / "again" / "testing.sqlite3", records=fixtures.small_records()[1:]
+    )
+    later = make_client(again, signoffs_path)
+
+    moved = later.post(f"/r/{LICHENS}/signoff", data={**seen, "status": "checked"})
+    gone = later.post(f"/r/{RICH}/signoff", data={**shown(client, RICH), "status": "checked"})
+    unsaid = later.post(f"/r/{RICH}/signoff", data={"status": "checked"})
+
+    assert (moved.status_code, gone.status_code, unsaid.status_code) == (409, 409, 409)
+    assert return_address(page(moved)) == f"/r/{LICHENS - 1}"
+    assert return_address(page(gone)) == f"/c/{FACULTY}"
+    assert return_address(page(unsaid)) == "/"
 
 
 @pytest.mark.parametrize("typed", ["", "abcdefg", "m.p.e", "<b>"])

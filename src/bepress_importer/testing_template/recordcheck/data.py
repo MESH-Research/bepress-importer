@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import stat
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -16,6 +17,10 @@ from pathlib import Path
 
 class DataFileMissing(Exception):
     """There is no data file where the app was told to look."""
+
+
+class DataFileUnusable(Exception):
+    """There is a data file, and it cannot be read as one; the message says why."""
 
 
 @dataclass(frozen=True)
@@ -104,13 +109,29 @@ class DataFile:
     def __init__(self, path: str | Path):
         self.path = Path(path)
 
+    def _unusable(self, why) -> DataFileUnusable:
+        return DataFileUnusable(f"The data file at {self.path} cannot be used: {why}.")
+
     @contextmanager
     def _open(self) -> Iterator[sqlite3.Connection]:
-        if not self.path.is_file():
+        """The file, open for reading. Whatever keeps it from being read, when
+        it is opened or when it is asked something, is said in one way."""
+        try:
+            is_a_file = stat.S_ISREG(self.path.stat().st_mode)
+        except (FileNotFoundError, NotADirectoryError):
+            is_a_file = False
+        except OSError as error:
+            raise self._unusable(error.strerror or error) from error
+        if not is_a_file:
             raise DataFileMissing(f"There is no data file at {self.path}.")
-        conn = sqlite3.connect(f"{self.path.resolve().as_uri()}?mode=ro", uri=True)
+        try:
+            conn = sqlite3.connect(f"{self.path.resolve().as_uri()}?mode=ro", uri=True)
+        except (OSError, sqlite3.Error) as error:
+            raise self._unusable(error) from error
         try:
             yield conn
+        except sqlite3.Error as error:
+            raise self._unusable(error) from error
         finally:
             conn.close()
 
@@ -146,10 +167,14 @@ class DataFile:
 
     def record(self, record_id: int) -> Record | None:
         with self._open() as conn:
-            row = conn.execute(
-                f"SELECT {_SUMMARY_COLUMNS}, source_json, imported_json FROM records WHERE id = ?",
-                (record_id,),
-            ).fetchone()
+            try:
+                row = conn.execute(
+                    f"SELECT {_SUMMARY_COLUMNS}, source_json, imported_json FROM records"
+                    " WHERE id = ?",
+                    (record_id,),
+                ).fetchone()
+            except OverflowError:  # a number no id in the file can be
+                row = None
         if row is None:
             return None
         *summary, source_json, imported_json = row
