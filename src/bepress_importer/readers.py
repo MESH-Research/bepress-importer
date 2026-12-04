@@ -19,6 +19,10 @@ class Table:
     name: str
     columns: tuple[str, ...]
     rows: tuple[dict[str, str], ...]
+    # The spreadsheet's own number for each row (the header is row 1, the
+    # first data row 2; a blank row is skipped and leaves a gap). Empty for a
+    # table that was not read from a file.
+    row_numbers: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -53,15 +57,17 @@ def _dedupe_headers(headers: list[str]) -> tuple[str, ...]:
 
 def _build_table(name: str, headers: list[str], raw_rows: list[list[str]]) -> Table:
     columns = _dedupe_headers([h.strip() for h in headers])
-    rows = []
-    for raw in raw_rows:
+    rows, numbers = [], []
+    # the header is row 1, so the first of `raw_rows` is row 2
+    for number, raw in enumerate(raw_rows, start=2):
         values = [v.strip() for v in raw]
         # pad or truncate to the header width
         values = (values + [""] * len(columns))[: len(columns)]
         if all(v == "" for v in values):
             continue
         rows.append(dict(zip(columns, values)))
-    return Table(name=name, columns=columns, rows=tuple(rows))
+        numbers.append(number)
+    return Table(name=name, columns=columns, rows=tuple(rows), row_numbers=tuple(numbers))
 
 
 def _read_csv(path: Path) -> Workbook:

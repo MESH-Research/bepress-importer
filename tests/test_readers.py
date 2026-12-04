@@ -97,3 +97,101 @@ def test_unknown_extension_is_an_error(tmp_path):
     weird.write_text("nope")
     with pytest.raises(ValueError, match="parquet"):
         read_workbook(weird)
+
+
+# Row numbers: each row keeps the number a spreadsheet shows for it (the
+# header is row 1), so a blank row leaves a gap.
+
+GAP_ROWS = [
+    ["title", "context_key"],
+    ["First", "1"],
+    ["Second", "2"],
+    ["", ""],
+    ["Fourth", "4"],
+]
+
+
+def _gap_csv(tmp_path):
+    path = tmp_path / "gap.csv"
+    path.write_text("title,context_key\nFirst,1\nSecond,2\n,\nFourth,4\n")
+    return path
+
+
+def _gap_xlsx(tmp_path):
+    import openpyxl
+
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.title = "gap"
+    for r, row in enumerate(GAP_ROWS, start=1):
+        for c, value in enumerate(row, start=1):
+            if value:
+                sheet.cell(row=r, column=c).value = value
+    path = tmp_path / "gap.xlsx"
+    book.save(str(path))
+    return path
+
+
+def _gap_xls(tmp_path):
+    import xlwt
+
+    book = xlwt.Workbook()
+    sheet = book.add_sheet("gap")
+    for r, row in enumerate(GAP_ROWS):
+        for c, value in enumerate(row):
+            if value:
+                sheet.write(r, c, value)
+    path = tmp_path / "gap.xls"
+    book.save(str(path))
+    return path
+
+
+@pytest.mark.parametrize("make", [_gap_csv, _gap_xlsx, _gap_xls])
+def test_row_numbers_are_the_spreadsheets_own_and_skip_blank_rows(make, tmp_path):
+    table = read_workbook(make(tmp_path)).tables[0]
+    assert [row["title"] for row in table.rows] == ["First", "Second", "Fourth"]
+    assert table.row_numbers == (2, 3, 5)
+
+
+@pytest.mark.parametrize("filename", ["mini.csv", "mini.xls", "mini.xlsx"])
+def test_first_data_row_is_row_two(filename):
+    table = read_workbook(FIXTURES / filename).tables[0]
+    assert table.row_numbers == (2, 3)
+
+
+def test_a_csv_cell_holding_line_breaks_is_still_one_row(tmp_path):
+    path = tmp_path / "lines.csv"
+    path.write_text('title,context_key\n"One\nand a half",1\nTwo,2\n')
+    table = read_workbook(path).tables[0]
+    assert table.row_numbers == (2, 3)
+
+
+def test_every_sheet_of_a_workbook_is_numbered_from_its_own_header(tmp_path):
+    import openpyxl
+
+    book = openpyxl.Workbook()
+    first = book.active
+    first.title = "one"
+    first.append(["title"])
+    first.append(["A"])
+    second = book.create_sheet("two")
+    second.append(["title"])
+    second.append([None])
+    second.append(["B"])
+    path = tmp_path / "two.xlsx"
+    book.save(str(path))
+    tables = read_workbook(path).tables
+    assert [table.row_numbers for table in tables] == [(2,), (3,)]
+
+
+def test_an_empty_file_has_no_row_numbers(tmp_path):
+    path = tmp_path / "empty.csv"
+    path.write_text("")
+    assert read_workbook(path).tables[0].row_numbers == ()
+
+
+def test_a_table_made_without_row_numbers_has_none():
+    from bepress_importer.readers import Table
+
+    table = Table(name="t", columns=("a",), rows=({"a": "1"},))
+    assert table.row_numbers == ()
