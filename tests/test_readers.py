@@ -153,6 +153,68 @@ def test_row_numbers_are_the_spreadsheets_own_and_skip_blank_rows(make, tmp_path
     assert table.row_numbers == (2, 3, 5)
 
 
+# Blank rows between the header and the first data row: rows 2 and 3 are
+# empty, so the data starts at row 4.
+
+LATE_ROWS = [
+    ["title", "context_key"],
+    ["", ""],
+    ["", ""],
+    ["Fourth", "4"],
+    ["Fifth", "5"],
+]
+
+
+def _late_csv(tmp_path):
+    path = tmp_path / "late.csv"
+    path.write_text("title,context_key\n,\n,\nFourth,4\nFifth,5\n")
+    return path
+
+
+def _late_csv_with_empty_lines(tmp_path):
+    path = tmp_path / "late.csv"
+    path.write_text("title,context_key\n\n\nFourth,4\nFifth,5\n")
+    return path
+
+
+def _late_xlsx(tmp_path):
+    import openpyxl
+
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.title = "late"
+    for r, row in enumerate(LATE_ROWS, start=1):
+        for c, value in enumerate(row, start=1):
+            if value:
+                sheet.cell(row=r, column=c).value = value
+    path = tmp_path / "late.xlsx"
+    book.save(str(path))
+    return path
+
+
+def _late_xls(tmp_path):
+    import xlwt
+
+    book = xlwt.Workbook()
+    sheet = book.add_sheet("late")
+    for r, row in enumerate(LATE_ROWS):
+        for c, value in enumerate(row):
+            if value:
+                sheet.write(r, c, value)
+    path = tmp_path / "late.xls"
+    book.save(str(path))
+    return path
+
+
+@pytest.mark.parametrize(
+    "make", [_late_csv, _late_csv_with_empty_lines, _late_xlsx, _late_xls]
+)
+def test_blank_rows_before_the_first_data_row_are_counted_in_the_numbering(make, tmp_path):
+    table = read_workbook(make(tmp_path)).tables[0]
+    assert [row["title"] for row in table.rows] == ["Fourth", "Fifth"]
+    assert table.row_numbers == (4, 5)
+
+
 @pytest.mark.parametrize("filename", ["mini.csv", "mini.xls", "mini.xlsx"])
 def test_first_data_row_is_row_two(filename):
     table = read_workbook(FIXTURES / filename).tables[0]
