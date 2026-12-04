@@ -563,11 +563,20 @@ class TestTheRowAsItIsShown:
             cell(source, "author1_fname")["targets"]
         )
 
-    def test_a_column_feeding_several_fields_names_each(self, connection):
-        pointers = [target["pointer"] for target in
-                    cell(source_of(connection, "inst-works:101"), "context_key")["targets"]]
-        assert "/metadata/identifiers" in pointers
-        assert len(pointers) == len(set(pointers)) > 1
+    def test_a_column_feeding_several_fields_names_each(self, tmp_path):
+        twice = PROFILE + """
+  [[sheet.field]]
+  source = "abstract"
+  target = "/metadata/copyright"
+"""
+        data = matched_and_sampled(tmp_path, [record("101", title="On Bison")],
+                                   profile=twice)
+        connection = written(tmp_path, [data])
+        targets = cell(source_of(connection, "inst-works:101"), "abstract")["targets"]
+        assert targets == [
+            {"pointer": "/metadata/description", "label": label_for("/metadata/description")},
+            {"pointer": "/metadata/copyright", "label": label_for("/metadata/copyright")},
+        ]
 
     def test_a_column_that_is_not_imported_has_no_targets(self, connection):
         entry = cell(source_of(connection, "inst-works:101"), "submitted_by")
