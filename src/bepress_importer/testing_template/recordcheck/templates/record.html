@@ -142,8 +142,11 @@
     <form class="signoff-form" method="post" action="/r/{{ record.id }}/signoff">
       <input type="hidden" name="key" value="{{ record.key }}">
       <input type="hidden" name="fingerprint" value="{{ record.fingerprint }}">
+      {# The first submit control is the one Enter presses: it signs nothing. #}
+      <button class="default-submit" type="submit" name="status" value="" tabindex="-1" aria-hidden="true">Sign nothing</button>
       <p class="signoff-how">If the two sides above agree, mark the record as checked. If something is wrong or missing, say what in the note and report a problem.</p>
       {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+      {% if choose %}<p class="notice" role="status" data-choose>Nothing has been signed yet. Mark the record as checked, or report a problem, with one of the buttons below.</p>{% endif %}
       {% if mine %}
       <p class="mine">
         You ({{ mine.initials }}) signed this record as

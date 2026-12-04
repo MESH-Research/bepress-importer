@@ -305,7 +305,9 @@ def create_app(
         return g.meta
 
     def tester() -> str | None:
-        """The initials in the cookie, if they are initials."""
+        """The initials just given, or those in the cookie if they are initials."""
+        if "who" in g:
+            return g.who
         try:
             return clean_initials(request.cookies.get(COOKIE, ""))
         except SignoffError:
@@ -405,7 +407,9 @@ def create_app(
             types=list(dict.fromkeys((r.resource_type, r.resource_type_label) for r in records)),
         )
 
-    def record_page(record: Record, *, error: str = "", note: str = "", status: int = 200):
+    def record_page(
+        record: Record, *, error: str = "", note: str = "", choose: bool = False, status: int = 200
+    ):
         siblings = data.records(record.collection_slug)
         view = signoffs.view(siblings)
         made = view.current(record.key)
@@ -435,6 +439,7 @@ def create_app(
                 show_media=not record.files_note,
                 error=error,
                 note=note,
+                choose=choose,
             ),
             status,
         )
@@ -480,6 +485,13 @@ def create_app(
         note = request.form.get("note", "")
         try:
             who = clean_initials(typed) if typed else tester()
+            if status not in (CHECKED, PROBLEM, WITHDRAWN):
+                # Enter was pressed in a field, or nothing was chosen: that
+                # signs nothing. Initials typed on the way are kept.
+                if typed:
+                    g.who = who
+                again = app.make_response(record_page(found, note=note, choose=True))
+                return remember(again, who) if typed else again
             if not who:
                 raise SignoffError("Type your initials, so that the sign-off has a name on it.")
             standing = signoffs.view([found]).current(found.key)

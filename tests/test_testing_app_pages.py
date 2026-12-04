@@ -1224,13 +1224,83 @@ def test_initials_typed_with_a_refused_sign_off_are_still_in_the_form(client):
     assert page(again).one(data_signoff="JQ")["data-status"] == "problem"
 
 
-def test_an_unknown_kind_of_sign_off_is_refused(client):
+# Pressing Enter in a field sends a form as if its first submit control had
+# been pressed. In the sign-off form that must sign nothing.
+
+SIGNING = {"checked", "problem", "withdrawn"}
+
+
+def submit_controls(form) -> list:
+    """The controls that send a form, in the order a browser finds them."""
+    return [
+        element
+        for element in form.walk()
+        if (element.tag == "button" and element.get("type", "submit") == "submit")
+        or (element.tag == "input" and element.get("type") in ("submit", "image"))
+    ]
+
+
+def sent_by_enter(form) -> dict:
+    """What the form's default control adds to what is sent."""
+    first = submit_controls(form)[0]
+    return {first["name"]: first.get("value", "")} if first.get("name") else {}
+
+
+@pytest.mark.parametrize("signed_before", [False, True])
+def test_the_sign_off_forms_default_control_is_not_one_that_signs(client, signed_before):
+    if signed_before:
+        as_tester(client, "MPE")
+        sign(client, RICH, "checked")
+
+    form = page(client.get(f"/r/{RICH}")).one("form", action=f"/r/{RICH}/signoff")
+
+    assert sent_by_enter(form).get("status", "") not in SIGNING
+    offered = {b.get("value") for b in form.all("button", name="status")}
+    assert {"checked", "problem"} <= offered
+    assert ("withdrawn" in offered) == signed_before
+
+
+def test_pressing_enter_after_typing_initials_keeps_them_and_signs_nothing(client):
+    form = page(client.get(f"/r/{RICH}")).one("form", action=f"/r/{RICH}/signoff")
+
+    response = client.post(
+        f"/r/{RICH}/signoff",
+        data={**shown(client, RICH), "initials": "jq", "note": "", **sent_by_enter(form)},
+    )
+    found = page(response)
+
+    assert response.status_code == 200
+    assert export_rows(client) == []
+    assert [c for c in response.headers.getlist("Set-Cookie") if c.startswith("initials=JQ;")]
+    assert found.one(id="status")["data-status"] == "todo"
+    assert found.one(data_signing_as=True).text == "JQ"
+    again = found.one("form", action=f"/r/{RICH}/signoff")
+    assert again.all(data_choose=True)
+    assert again.all("input", name="initials") == []
+    assert page(sign(client, RICH, "checked")).one(data_signoff="JQ")
+
+
+@pytest.mark.parametrize("sent", [{"status": ""}, {}, {"status": "approved"}])
+def test_a_form_sent_without_a_kind_of_sign_off_records_nothing(client, sent):
     as_tester(client, "MPE")
 
-    response = sign(client, RICH, "approved")
+    response = client.post(
+        f"/r/{RICH}/signoff",
+        data={**shown(client, RICH), "note": "the year looks wrong to me", **sent},
+        follow_redirects=True,
+    )
+    form = page(response).one("form", action=f"/r/{RICH}/signoff")
 
-    assert response.status_code == 400
+    assert response.status_code == 200
     assert export_rows(client) == []
+    assert form.all(data_choose=True)
+    assert "the year looks wrong to me" in form.one("textarea", name="note").text
+
+
+def test_the_form_asks_for_a_choice_only_after_it_was_sent_without_one(client):
+    form = page(client.get(f"/r/{RICH}")).one("form", action=f"/r/{RICH}/signoff")
+
+    assert form.all(data_choose=True) == []
 
 
 def test_a_problem_with_a_note_shows_on_the_record_and_on_the_problem_list(client):
