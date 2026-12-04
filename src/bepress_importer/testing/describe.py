@@ -19,6 +19,7 @@ from bepress_importer.testing.explain import (
     RESOURCE_TYPE,
 )
 
+CREATED = "/created"
 _TAGS = "/custom_fields/kcr:user_defined_tags"
 _DISCIPLINE = "/custom_fields/kcr:discipline"
 _DEPARTMENT = "/custom_fields/kcr:institution_department"
@@ -29,6 +30,7 @@ _LABELS = {
     CREATORS: "Creators",
     CONTRIBUTORS: "Contributors",
     "/metadata/publication_date": "Publication date",
+    "/created": "Created",
     "/metadata/publisher": "Publisher",
     "/metadata/description": "Description",
     "/metadata/additional_descriptions": "Additional descriptions",
@@ -56,6 +58,7 @@ _ORDER = (
     CREATORS,
     CONTRIBUTORS,
     "/metadata/publication_date",
+    "/created",
     "/metadata/publisher",
     "/metadata/description",
     "/metadata/additional_descriptions",
@@ -436,6 +439,9 @@ def _fields(record: dict) -> list[dict]:
         key=lambda pointer: (_GROUPS.index(pointer.split("/")[1]), pointer),
     )
     found[ACCESS] = _access(record.get("access"))
+    # when the record was made: the day of the import, unless the import
+    # gave the day the work was first deposited
+    found[CREATED] = _one(_text(record.get("created")))
     return [
         {"pointer": pointer, "label": label_for(pointer), "values": found[pointer]}
         for pointer in (*_ORDER, *others, ACCESS)

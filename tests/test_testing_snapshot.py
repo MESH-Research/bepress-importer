@@ -104,7 +104,7 @@ def record(recid, kc_id=None, title="A title", kind="textDocument-journalArticle
     """A record as the server's API gives it."""
     kc_id = kc_id or f"kc-{recid}"
     found = {
-        "id": kc_id, "created": updated, "updated": updated,
+        "id": kc_id, "created": "2026-10-01T00:00:00+00:00", "updated": updated,
         "links": {"self_html": f"{HOST}/records/{kc_id}"},
         "metadata": {
             "resource_type": {"id": kind, "title": {"en": kind_name}},

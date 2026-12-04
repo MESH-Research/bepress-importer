@@ -247,8 +247,8 @@ def test_every_field_has_a_pointer_its_label_and_values_of_text_and_url():
 
 def test_fields_come_in_a_fixed_reading_order():
     assert [f["label"] for f in fields_of(full_record())] == [
-        "Title", "Record type", "Creators", "Contributors", "Publication date", "Publisher",
-        "Description", "Additional descriptions", "Journal", "Imprint", "Identifiers", "DOI",
+        "Title", "Record type", "Creators", "Contributors", "Publication date", "Created",
+        "Publisher", "Description", "Additional descriptions", "Journal", "Imprint", "Identifiers", "DOI",
         "Import id", "Rights", "Copyright", "Languages", "Subjects", "Tags", "Discipline",
         "Department", "Access",
     ]
@@ -294,7 +294,7 @@ def test_the_server_s_machinery_is_not_a_field():
     found = pointers(full_record())
     assert not [
         p for p in found
-        if p.split("/")[1] not in ("metadata", "custom_fields", "pids", "access")
+        if p.split("/")[1] not in ("metadata", "custom_fields", "pids", "access", "created")
     ]
     assert "/pids/oai" not in found
 
@@ -934,3 +934,27 @@ def test_a_record_with_no_files_table_at_all_gives_no_files_and_says_so():
     described = describe_record(record)
     assert described["files"] == []
     assert described["files_note"]
+
+
+# --- the day the record was made ------------------------------------------------------
+
+
+def test_the_created_date_is_a_field():
+    record = {**full_record(), "created": "2018-02-27T08:26:11.000000+00:00"}
+
+    assert label_for("/created") == "Created"
+    assert texts(record, "/created") == ["2018-02-27T08:26:11.000000+00:00"]
+
+
+def test_the_created_date_comes_straight_after_the_publication_date():
+    record = {**full_record(), "created": "2018-02-27T08:26:11.000000+00:00"}
+
+    found = pointers(record)
+
+    assert found.index("/created") == found.index("/metadata/publication_date") + 1
+
+
+def test_a_record_without_a_created_date_has_no_such_field():
+    record = {key: value for key, value in full_record().items() if key != "created"}
+
+    assert "/created" not in pointers(record)
