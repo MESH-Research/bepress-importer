@@ -121,11 +121,11 @@ removed.
 ## Making the sample again
 
 After a fix and a re-import, run the command again from the importer, with
-this folder as its target:
+this folder as its target and the manifest it was made from:
 
 ```sh
 uv run --env-file=.env bepress-importer create-testing \
-    --app-directory=path/to/this/folder manifests/__NAME__.toml
+    --app-directory=path/to/this/folder path/to/the/manifest.toml
 ```
 
 The app and the data file are replaced; `.git`, `.env` and anything else you

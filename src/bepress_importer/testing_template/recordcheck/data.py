@@ -103,6 +103,30 @@ _SUMMARY_COLUMNS = (
 )
 
 
+def _listed(value) -> list:
+    """A list as the JSON gives it; nothing, where it is left out or null."""
+    return list(value) if isinstance(value, list | tuple) else []
+
+
+def _named(part: dict) -> dict:
+    """A field, or a cell's target, with a label: its pointer if it has none."""
+    return {**part, "label": part.get("label") or part.get("pointer") or ""}
+
+
+def _cell(cell: dict) -> dict:
+    """A cell as the pages are given it: its targets always a list."""
+    return {**cell, "targets": [_named(target) for target in _listed(cell.get("targets"))]}
+
+
+def _field(field: dict) -> dict:
+    """A field as the pages are given it: its values and columns always lists."""
+    return {
+        **_named(field),
+        "values": _listed(field.get("values")),
+        "columns": _listed(field.get("columns")),
+    }
+
+
 class DataFile:
     """The data file, opened read-only for each question asked of it."""
 
@@ -181,11 +205,11 @@ class DataFile:
         imported = json.loads(imported_json)
         return Record(
             *summary,
-            cells=tuple(json.loads(source_json)),
-            fields=tuple(imported.get("fields") or ()),
-            files=tuple(imported.get("files") or ()),
+            cells=tuple(_cell(cell) for cell in _listed(json.loads(source_json))),
+            fields=tuple(_field(field) for field in _listed(imported.get("fields"))),
+            files=tuple(_listed(imported.get("files"))),
             files_note=imported.get("files_note") or "",
-            files_columns=tuple(imported.get("files_columns") or ()),
+            files_columns=tuple(_listed(imported.get("files_columns"))),
         )
 
     def unmatched(self) -> list[Unmatched]:

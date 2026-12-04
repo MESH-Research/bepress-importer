@@ -143,6 +143,26 @@ def test_a_record_without_files_columns_has_none(data):
     assert "restricted" in record.files_note
 
 
+def test_lists_left_out_of_a_record_or_given_as_null_are_read_as_empty(tmp_path):
+    data = DataFile(fixtures.sparse_data_file(tmp_path / "sparse" / "testing.sqlite3"))
+
+    record = data.record(1)
+
+    assert [cell["targets"] for cell in record.cells] == [
+        [],
+        [],
+        [{"pointer": "/metadata/publication_date", "label": "/metadata/publication_date"}],
+    ]
+    assert [(f["label"], f["values"], f["columns"]) for f in record.fields] == [
+        ("Title", [], []),
+        ("/metadata/publication_date", [{"text": "1999"}], []),
+        ("/metadata/subjects", [], ["keywords"]),
+    ]
+    assert [f["name"] for f in record.files] == ["no-type.bin", "no-size.bin", "bare.bin"]
+    assert record.files_columns == ()
+    assert record.cells[1]["value"] == "kept by hand"
+
+
 def test_an_unknown_record_id_gives_nothing(data):
     assert data.record(999) is None
 
@@ -655,13 +675,26 @@ def test_actions_are_appended_and_none_is_changed(data, store):
     assert rows == [("MPE", "problem", "no abstract"), ("MPE", "checked", "")]
 
 
-def test_the_sign_offs_file_lets_readers_and_a_writer_work_together(data, store):
-    store.add(data.records()[0], "MPE", "checked")
+def test_someone_reading_the_sign_offs_does_not_keep_a_tester_from_signing(data, store):
+    first, second = data.records()[:2]
+    store.add(first, "MPE", "checked")
+    # A reader part-way through the file: a long export, or a copy being taken.
+    reader = sqlite3.connect(store.path, isolation_level=None)
+    try:
+        reader.execute("BEGIN")
+        before = reader.execute("SELECT record_key FROM signoffs ORDER BY id").fetchall()
 
-    with sqlite3.connect(store.path) as conn:
-        mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
+        store.add(second, "JQ", "checked")
 
-    assert mode == "wal"
+        during = reader.execute("SELECT record_key FROM signoffs ORDER BY id").fetchall()
+        reader.execute("COMMIT")
+        after = reader.execute("SELECT record_key FROM signoffs ORDER BY id").fetchall()
+    finally:
+        reader.close()
+
+    assert before == during == [(first.key,)]  # what the reader sees does not shift under it
+    assert after == [(first.key,), (second.key,)]
+    assert store.view(data.records()).status(second.key) == "checked"
 
 
 def test_several_threads_can_sign_at_once(data, store):

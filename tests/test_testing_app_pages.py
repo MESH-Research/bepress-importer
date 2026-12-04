@@ -959,6 +959,50 @@ def test_a_record_lists_its_files_with_links_that_open_in_a_new_tab(client):
     assert pdf.all("img") == [] and pdf.all("audio") == [] and pdf.all("video") == []
 
 
+def test_a_record_with_parts_of_its_description_left_out_is_still_shown(tmp_path, signoffs_path):
+    path = fixtures.sparse_data_file(tmp_path / "sparse" / "testing.sqlite3")
+    client = make_client(path, signoffs_path)
+
+    response = client.get("/r/1")
+    found = page(response)
+
+    assert response.status_code == 200
+    assert [(c["data-column"], c["data-fate"]) for c in found.all(data_column=True)] == [
+        ("title", "not-imported"),
+        ("notes", "not-imported"),
+        ("publication_date", "imported"),
+    ]
+    went = found.one(data_column="publication_date").one(data_target=True)
+    assert went["data-present"] == "yes"
+    assert "/metadata/publication_date" in went.text  # a field with no name goes by its pointer
+    fields = found.all(data_field=True)
+    assert [(f["data-pointer"], f["data-columns"]) for f in fields] == [
+        ("/metadata/title", ""),
+        ("/metadata/publication_date", ""),
+        ("/metadata/subjects", "keywords"),
+    ]
+    assert [len(f.one("ul").all("li")) for f in fields] == [0, 1, 0]
+    assert "1999" in fields[1].text
+    assert [f["data-file"] for f in found.all(data_file=True)] == [
+        "no-type.bin",
+        "no-size.bin",
+        "bare.bin",
+    ]
+    assert page(sign(client, 1, "checked", initials="MPE")).one(data_signoff="MPE")
+
+
+def test_a_file_says_its_type_and_its_size_or_whichever_is_known(tmp_path, signoffs_path):
+    path = fixtures.sparse_data_file(tmp_path / "sparse" / "testing.sqlite3")
+    files = page(make_client(path, signoffs_path).get("/r/1")).one(id="files")
+
+    def said(name: str) -> str:
+        return files.one(data_file=name).text.removeprefix(name).strip()
+
+    assert said("no-type.bin") == "4.9 KB"
+    assert said("no-size.bin") == "application/octet-stream"
+    assert said("bare.bin") == ""
+
+
 def test_images_are_shown_and_audio_and_video_load_nothing_until_played(client):
     files = page(client.get(f"/r/{RICH}")).one(id="files")
     base = f"{fixtures.SERVER}/records/lty7001-x9k2m/files"

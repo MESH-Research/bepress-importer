@@ -478,6 +478,54 @@ def small_data_file(path, *, records=None, meta=None) -> Path:
     )
 
 
+# --- a record with parts of its JSON left out -------------------------------------
+
+SPARSE = "sparse"
+
+
+def sparse_record() -> dict:
+    """A record whose cells, fields and files say less than the schema
+    describes: keys left out, and null where a list is expected."""
+    server_id = "rse1-x9k2m"
+    cells = [
+        {"column": "title", "letter": "A", "value": "A sparse record", "targets": None},
+        {"column": "notes", "letter": "B", "value": "kept by hand"},
+        {
+            "column": "publication_date",
+            "letter": "C",
+            "value": "1999",
+            "targets": [{"pointer": DATE["pointer"]}],
+        },
+    ]
+    fields = [
+        {"pointer": TITLE["pointer"], "label": "Title"},
+        {"pointer": DATE["pointer"], "values": [{"text": "1999"}], "columns": None},
+        {"pointer": SUBJECTS["pointer"], "label": None, "values": None, "columns": ["keywords"]},
+    ]
+    files = [
+        {**file_entry(server_id, "no-type.bin", 5000, "", "other")},
+        {**file_entry(server_id, "no-size.bin", None, "application/octet-stream", "other")},
+        {"name": "bare.bin"},
+    ]
+    return record(
+        SPARSE,
+        "1",
+        title="A sparse record",
+        series="odds",
+        cells=cells,
+        fields=fields,
+        files=files,
+    )
+
+
+def sparse_data_file(path) -> Path:
+    return build_data_file(
+        path,
+        collections=[collection(SPARSE, "Odds and ends", 0, workbook="odds.xlsx")],
+        records=[sparse_record()],
+    )
+
+
 # --- a file that is there and cannot be used ------------------------------------
 
 UNUSABLE = (
