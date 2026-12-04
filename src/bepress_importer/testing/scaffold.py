@@ -39,12 +39,29 @@ def check_target(directory: str | Path) -> None:
         return
     if not directory.is_dir():
         raise ScaffoldError(f"{directory} is a file, not a folder")
+    _refuse_links(directory, [MARKER])
     if (directory / MARKER).is_file() or not any(directory.iterdir()):
         return
     raise ScaffoldError(
         f"{directory} already holds other things and was not made by this command "
         f"(it has no {MARKER} file): name a new or empty folder"
     )
+
+
+def _refuse_links(directory: Path, names: list[str]) -> None:
+    """Raise ScaffoldError if writing any of `names` (paths from `directory`)
+    would go through a symbolic link: the file itself or a folder on the way
+    to it. Whatever a link points at is not this command's to write to.
+    `directory` itself may be a link to a folder."""
+    for name in names:
+        path = directory
+        for part in Path(name).parts:
+            path = path / part
+            if path.is_symlink():
+                raise ScaffoldError(
+                    f"{path} is a symbolic link, and nothing is written through one: "
+                    "remove it, or name another folder"
+                )
 
 
 def _template_files(template: Path) -> list[str]:
@@ -99,11 +116,16 @@ def write_app(directory: str | Path, *, name: str, details: dict[str, str],
     the MARKER file. The `data/` directory is made; the data file itself is
     not written here. `template` is the base app to copy (default: the one
     in this package).
+
+    Raises ScaffoldError, with nothing written, if the folder cannot be used
+    or anything that would be written is, or lies behind, a symbolic link.
     """
     directory = Path(directory)
     check_target(directory)
     template = template or template_dir()
     files = _template_files(template)
+    # Every place that will be written is checked before the first is.
+    _refuse_links(directory, [*files, MARKER, _DATA_DIRECTORY])
     for stale in set(_earlier_files(directory)) - set(files):
         _remove(directory, stale)
     for relative in files:

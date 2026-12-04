@@ -1,6 +1,7 @@
 """Behavioural tests for copying the base testing app into a folder of its own."""
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -266,3 +267,77 @@ class TestWritingItAgain:
     def test_the_data_file_is_left_for_the_caller_to_replace(self, target, template):
         data_file = write(target, template)
         assert data_file.read_bytes() == b"the first data"
+
+
+class TestSymlinksInTheFolder:
+    """A refresh never writes through a link to somewhere else."""
+
+    @pytest.fixture
+    def target(self, tmp_path, template):
+        target = tmp_path / "out"
+        write(target, template)
+        return target
+
+    @pytest.fixture
+    def outside(self, tmp_path):
+        return put(tmp_path / "elsewhere", {
+            "precious.txt": "not the folder's\n",
+            "recordcheck/app.py": "# somebody else's app\n",
+        })
+
+    def test_a_file_that_is_a_link_is_refused_and_what_it_points_at_is_unchanged(
+        self, target, template, outside
+    ):
+        (target / "README.md").unlink()
+        (target / "README.md").symlink_to(outside / "precious.txt")
+        with pytest.raises(ScaffoldError, match="README.md"):
+            write(target, template, name="other")
+        assert (outside / "precious.txt").read_text() == "not the folder's\n"
+
+    def test_a_refusal_leaves_the_folder_as_it_was(self, target, template, outside):
+        (target / "README.md").unlink()
+        (target / "README.md").symlink_to(outside / "precious.txt")
+        (template / "Dockerfile").write_text("FROM python:3.13-slim\n")
+        put(template, {"recordcheck/new.py": "X = 1\n"})
+        marker = (target / MARKER).read_text(encoding="utf-8")
+        with pytest.raises(ScaffoldError):
+            write(target, template, details={**DETAILS, "manifest": "other"})
+        assert (target / "Dockerfile").read_text() == "FROM python:3.12-slim\n"
+        assert not (target / "recordcheck/new.py").exists()
+        assert (target / MARKER).read_text(encoding="utf-8") == marker
+        assert (target / "README.md").is_symlink()
+
+    def test_a_folder_of_the_app_that_is_a_link_is_refused(self, target, template, outside):
+        shutil.rmtree(target / "recordcheck")
+        (target / "recordcheck").symlink_to(outside / "recordcheck", target_is_directory=True)
+        with pytest.raises(ScaffoldError, match="recordcheck"):
+            write(target, template)
+        assert tree(outside) == {
+            "precious.txt": b"not the folder's\n",
+            "recordcheck/app.py": b"# somebody else's app\n",
+        }
+
+    def test_a_data_folder_that_is_a_link_is_refused(self, target, template, outside):
+        (target / "data").rmdir()
+        (target / "data").symlink_to(outside, target_is_directory=True)
+        with pytest.raises(ScaffoldError, match="data"):
+            write(target, template)
+        assert sorted(path.name for path in outside.iterdir()) == ["precious.txt", "recordcheck"]
+
+    def test_a_marker_that_is_a_link_is_refused(self, target, template, outside):
+        (outside / "marker.json").write_text("{}")
+        (target / MARKER).unlink()
+        (target / MARKER).symlink_to(outside / "marker.json")
+        with pytest.raises(ScaffoldError, match=MARKER):
+            check_target(target)
+        with pytest.raises(ScaffoldError, match=MARKER):
+            write(target, template)
+        assert (outside / "marker.json").read_text() == "{}"
+
+    def test_a_link_to_the_folder_itself_can_be_used(self, tmp_path, template):
+        (tmp_path / "real").mkdir()
+        (tmp_path / "link").symlink_to(tmp_path / "real", target_is_directory=True)
+        data_file = write(tmp_path / "link", template)
+        assert (tmp_path / "real" / "Dockerfile").is_file()
+        assert data_file == tmp_path / "link" / "data" / "testing.sqlite3"
+        write(tmp_path / "link", template)
