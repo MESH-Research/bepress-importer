@@ -680,7 +680,7 @@ button:hover {
 
 .record-row {
   display: grid;
-  grid-template-columns: 1.6rem minmax(0, 1fr) 5.5rem minmax(4.5rem, auto);
+  grid-template-columns: 1.6rem minmax(0, 1fr) minmax(5.5rem, auto) minmax(4.5rem, auto);
   align-items: baseline;
   gap: 0 0.75rem;
   padding: 0.32rem 1.1rem;

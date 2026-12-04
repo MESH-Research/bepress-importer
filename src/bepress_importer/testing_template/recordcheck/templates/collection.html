@@ -58,8 +58,7 @@
     <li class="record-row" data-record="{{ row.record.id }}" data-status="{{ row.status }}" data-changed="{{ 'yes' if row.changed else 'no' }}">
       {{ status_mark(row.status, words=false) }}
       <a class="record-title" href="/r/{{ row.record.id }}">{{ row.record.title or 'Untitled' }}</a>
-      <span class="record-where">row {{ row.record.row_number }}</span>
-      {% if row.changed %}<span class="record-changed">{{ 'changed since it was reported' if row.status == 'problem' else 'changed since it was checked' }}</span>{% endif %}
+      <span class="record-where">row {{ row.record.row_number }}{% if row.changed %} <span class="record-changed">· {{ 'changed since it was reported' if row.status == 'problem' else 'changed since it was checked' }}</span>{% endif %}</span>
       <span class="record-signers">
         {%- for s in row.signers %}<span class="signer signer-{{ s.status }}{% if s.status == 'checked' and not s.in_date %} signer-cancelled{% endif %}">{{ s.initials }}</span>{% endfor -%}
       </span>
