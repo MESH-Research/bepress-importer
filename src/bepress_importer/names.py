@@ -27,6 +27,9 @@ _BODY = re.compile(
 )
 
 
+_UNNAMED = re.compile(r"\banonymous\b", re.IGNORECASE)
+
+
 def parse_name_list(text: str) -> list[dict]:
     """The people (or bodies) named in `text`, each as a KC Works
     `person_or_org`, in the order given.
@@ -83,6 +86,9 @@ def _person(family: str, given: str = "", suffix: str = "") -> dict:
 
 
 def _from_natural_order(text: str) -> dict:
+    if _UNNAMED.search(text):
+        # "Anonymous interviewee 1": a description, with no family name in it
+        return {"type": "personal", "name": text, "family_name": text}
     if _BODY.search(text):
         return {"type": "organizational", "name": text}
     tokens = text.split()

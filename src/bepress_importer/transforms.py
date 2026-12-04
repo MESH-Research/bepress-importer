@@ -11,6 +11,7 @@ import copy
 import html
 import re
 from collections.abc import Callable
+from datetime import UTC, datetime
 
 from bepress_importer import edtf as edtf_module
 from bepress_importer.doi import doi_reference, extract_doi, is_resolver_address
@@ -416,11 +417,25 @@ def doi_mention(value: str, row: dict[str, str], args: dict) -> object | None:
 
 @transform("name_list")
 def name_list(value: str, row: dict[str, str], args: dict) -> object | None:
-    """A free-text list of names → contributors with the role args.role."""
-    return [
-        {"person_or_org": name, "role": {"id": args["role"]}}
-        for name in parse_name_list(value)
-    ] or None
+    """A free-text list of names → contributors with the role args.role.
+
+    With args.affiliations, an institution written straight after a person
+    ("Adam Goodman, University of Illinois") is that person's affiliation
+    and not a contributor of its own."""
+    found: list[dict] = []
+    for name in parse_name_list(value):
+        last = found[-1] if found else None
+        if (
+            args.get("affiliations")
+            and name["type"] == "organizational"
+            and last is not None
+            and last["person_or_org"]["type"] == "personal"
+            and "affiliations" not in last
+        ):
+            last["affiliations"] = [{"name": name["name"]}]
+            continue
+        found.append({"person_or_org": name, "role": {"id": args["role"]}})
+    return found or None
 
 
 _ISBN_FORMS = (
@@ -567,3 +582,40 @@ def bare_link(value: str, row: dict[str, str], args: dict) -> object | None:
     if not _URL_RE.match(link):
         return None
     return {"identifier": link, "scheme": args["scheme"]} if "scheme" in args else link
+
+
+_TIMESTAMP_FORMS = ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%d")
+
+
+@transform("timestamp")
+def timestamp(value: str, row: dict[str, str], args: dict) -> object | None:
+    """A date and time ("2018-02-27 08:26:11"), or a date alone, → the UTC
+    timestamp KC Works takes for a record's `created` ("2018-02-27T08:26:11Z").
+    The export does not say which time zone its times are in: they are sent
+    as written. Anything that is not a date and time is omitted."""
+    for form in _TIMESTAMP_FORMS:
+        try:
+            moment = datetime.strptime(value, form).replace(tzinfo=UTC)
+        except ValueError:
+            continue
+        return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return None
+
+
+@transform("joined", accepts_empty=True)
+def joined(value: str, row: dict[str, str], args: dict) -> object | None:
+    """The cell and the cells of args.also_columns, in that order, as one
+    string joined by args.sep ("; " unless given). Empty cells and a value
+    already written are left out."""
+    cells = [value, *(row.get(column, "") for column in args.get("also_columns", []))]
+    parts = list(dict.fromkeys(" ".join(cell.split()) for cell in cells if cell.strip()))
+    return args.get("sep", "; ").join(parts) or None
+
+
+@transform("places")
+def places(value: str, row: dict[str, str], args: dict) -> object | None:
+    """A list of places → metadata.locations features, one {"place": ...}
+    for each. args.sep separates them (";" unless given, since a place is
+    often written "town, state")."""
+    names = [" ".join(part.split()) for part in value.split(args.get("sep", ";"))]
+    return [{"place": name} for name in dict.fromkeys(names) if name] or None

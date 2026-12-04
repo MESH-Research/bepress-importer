@@ -919,3 +919,131 @@ class TestAdditionalDescriptionLabel:
         assert apply("additional_description", "Albany Records") == [
             {"description": "Albany Records", "type": {"id": "other"}}
         ]
+
+
+class TestTimestamp:
+    def test_a_date_and_time_becomes_a_utc_timestamp(self):
+        assert apply("timestamp", "2018-02-27 08:26:11") == "2018-02-27T08:26:11Z"
+
+    def test_one_already_written_with_a_t_is_kept(self):
+        assert apply("timestamp", "2018-02-27T08:26:11") == "2018-02-27T08:26:11Z"
+        assert apply("timestamp", "2018-02-27T08:26:11Z") == "2018-02-27T08:26:11Z"
+
+    def test_a_date_alone_is_the_start_of_that_day(self):
+        assert apply("timestamp", "2018-02-27") == "2018-02-27T00:00:00Z"
+
+    @pytest.mark.parametrize(
+        "cell", ["last spring", "2018-13-45 08:00:00", "2018-02-27 25:00:00", "27/02/2018"]
+    )
+    def test_anything_else_is_omitted(self, cell):
+        assert apply("timestamp", cell) is None
+
+
+class TestJoined:
+    ARGS = MappingProxyType({"also_columns": ["department2"]})
+
+    def test_the_cell_and_the_other_columns_are_joined(self):
+        row = {"department": "English", "department2": "German Studies"}
+        assert apply("joined", "English", row, dict(self.ARGS)) == "English; German Studies"
+
+    def test_a_cell_alone_is_kept_as_it_is(self):
+        assert apply("joined", "English", {"department2": " "}, dict(self.ARGS)) == "English"
+
+    def test_the_other_column_alone_is_used(self):
+        assert apply("joined", "", {"department2": "German Studies"}, dict(self.ARGS)) == (
+            "German Studies"
+        )
+
+    def test_a_value_given_twice_is_written_once(self):
+        row = {"department2": "English"}
+        assert apply("joined", "English", row, dict(self.ARGS)) == "English"
+
+    def test_the_separator_can_be_chosen(self):
+        row = {"department2": "German Studies"}
+        args = {"also_columns": ["department2"], "sep": " / "}
+        assert apply("joined", "English", row, args) == "English / German Studies"
+
+    def test_nothing_anywhere_is_omitted(self):
+        assert apply("joined", "", {"department2": ""}, dict(self.ARGS)) is None
+
+
+class TestPlaces:
+    def test_each_place_is_a_location(self):
+        assert apply("places", "Mount Carmel, PA; Centralia, PA") == [
+            {"place": "Mount Carmel, PA"},
+            {"place": "Centralia, PA"},
+        ]
+
+    def test_one_place_is_one_location(self):
+        assert apply("places", " Shamokin, PA ") == [{"place": "Shamokin, PA"}]
+
+    def test_the_separator_can_be_chosen(self):
+        assert apply("places", "Alabama, Alaska, Arizona", args={"sep": ","}) == [
+            {"place": "Alabama"}, {"place": "Alaska"}, {"place": "Arizona"},
+        ]
+
+    def test_a_place_given_twice_is_written_once(self):
+        assert apply("places", "Lewisburg; Lewisburg") == [{"place": "Lewisburg"}]
+
+    def test_a_cell_of_separators_is_omitted(self):
+        assert apply("places", " ; ; ") is None
+
+
+class TestNameListAffiliations:
+    ARGS = MappingProxyType({"role": "speaker", "affiliations": True})
+
+    def test_an_institution_after_a_name_is_that_persons_affiliation(self):
+        assert apply(
+            "name_list", "Adam Goodman, University of Illinois -- Chicago", args=dict(self.ARGS)
+        ) == [
+            {
+                "person_or_org": {
+                    "type": "personal", "name": "Goodman, Adam",
+                    "given_name": "Adam", "family_name": "Goodman",
+                },
+                "role": {"id": "speaker"},
+                "affiliations": [{"name": "University of Illinois -- Chicago"}],
+            }
+        ]
+
+    def test_names_without_institutions_are_as_they_were(self):
+        found = apply("name_list", "Miko Peled, Michael Drexler", args=dict(self.ARGS))
+        assert [entry["person_or_org"]["name"] for entry in found] == [
+            "Peled, Miko", "Drexler, Michael",
+        ]
+        assert all("affiliations" not in entry for entry in found)
+
+    def test_an_institution_named_first_is_a_contributor_itself(self):
+        found = apply("name_list", "Duquesne University, Elaine Parsons", args=dict(self.ARGS))
+        assert [entry["person_or_org"]["name"] for entry in found] == [
+            "Duquesne University", "Parsons, Elaine",
+        ]
+
+    def test_unless_asked_an_institution_is_a_contributor_of_its_own(self):
+        found = apply(
+            "name_list", "Elaine Parsons, Duquesne University", args={"role": "editor"}
+        )
+        assert [entry["person_or_org"]["name"] for entry in found] == [
+            "Parsons, Elaine", "Duquesne University",
+        ]
+
+
+class TestNameListOfUnnamedPeople:
+    @pytest.mark.parametrize(
+        "cell, names",
+        [
+            ("Anonymous Wokenell representative", ["Anonymous Wokenell representative"]),
+            (
+                "Ellen Herman, Anonymous interviewee 1, Anonymous interviewee 2",
+                ["Herman, Ellen", "Anonymous interviewee 1", "Anonymous interviewee 2"],
+            ),
+            (
+                "Amanda Wooden and an anonymous member of the Bucknell community",
+                ["Wooden, Amanda", "an anonymous member of the Bucknell community"],
+            ),
+        ],
+    )
+    def test_someone_described_as_anonymous_is_named_as_described(self, cell, names):
+        found = apply("name_list", cell, args={"role": "speaker"})
+        assert [entry["person_or_org"]["name"] for entry in found] == names
+        assert all(entry["person_or_org"]["type"] == "personal" for entry in found)
