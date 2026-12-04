@@ -30,6 +30,9 @@
   --problem: #b42318;
   --problem-tint: #fbe9e7;
   --todo: #68727e;
+  --recheck: #8a5a00;
+  --recheck-fill: #f2b01e;
+  --recheck-tint: #fdf3d0;
 
   --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", "TeX Gyre Pagella",
     "URW Palladio L", P052, Georgia, "Times New Roman", serif;
@@ -357,6 +360,15 @@ button:hover {
   border-radius: 3px;
 }
 
+.status-recheck {
+  color: var(--recheck);
+}
+
+.status-recheck .status-glyph {
+  background: var(--recheck-fill);
+  color: var(--ink);
+}
+
 .status-todo {
   color: var(--todo);
   font-weight: 600;
@@ -388,6 +400,10 @@ button:hover {
 
 .bar-problem {
   background: var(--problem);
+}
+
+.bar-recheck {
+  background: var(--recheck-fill);
 }
 
 .bar-todo {
@@ -723,6 +739,12 @@ button:hover {
   background: var(--checked-tint);
 }
 
+.signer-cancelled {
+  color: var(--recheck);
+  background: var(--recheck-tint);
+  text-decoration: line-through;
+}
+
 .signer-problem {
   color: #fff;
   background: var(--problem);
@@ -788,6 +810,12 @@ button:hover {
 .record-status .status-problem .status-glyph {
   background: #fff;
   color: var(--problem);
+}
+
+.record-status .status-recheck {
+  background: var(--recheck-tint);
+  border-color: var(--recheck-fill);
+  color: var(--recheck);
 }
 
 .record-status .status-todo {
@@ -1375,6 +1403,19 @@ audio.file-view {
   margin-top: 0.2rem;
 }
 
+.made-cancelled {
+  color: var(--ink-soft);
+}
+
+.made-cancelled .status {
+  color: var(--todo);
+  text-decoration: line-through;
+}
+
+.made-cancelled .status-glyph {
+  background: var(--todo);
+}
+
 .made-stale-note {
   margin-top: 0.25rem;
   padding: 0.35rem 0.65rem;
@@ -1409,9 +1450,12 @@ audio.file-view {
   font-size: 1.1rem;
 }
 
+.count-recheck b {
+  color: var(--recheck);
+}
+
 .problem-changed,
-.record-changed,
-.count-changed {
+.record-changed {
   font-family: var(--sans);
   font-size: 0.88rem;
   color: var(--ink-soft);

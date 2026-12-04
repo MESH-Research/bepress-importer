@@ -18,7 +18,7 @@
       <option value="todo"{% if chosen.status == 'todo' %} selected{% endif %}>to do</option>
       <option value="checked"{% if chosen.status == 'checked' %} selected{% endif %}>checked</option>
       <option value="problem"{% if chosen.status == 'problem' %} selected{% endif %}>with a problem</option>
-      <option value="changed"{% if chosen.status == 'changed' %} selected{% endif %}>changed since signed</option>
+      <option value="recheck"{% if chosen.status == 'recheck' %} selected{% endif %}>to check again</option>
     </select>
   </label>
   <label>Series
@@ -50,7 +50,7 @@
   <summary>
     <span class="group-name"><span class="group-series">{{ group.series }}</span> <span class="group-type">{{ group.label }}</span></span>
     <span class="group-counts">
-      {{ group.rows | length }} {{ 'record' if group.rows | length == 1 else 'records' }}{% if group.counts.checked %}, {{ group.counts.checked }} checked{% endif %}{% if group.counts.problem %}, {{ group.counts.problem }} with a problem{% endif %}{% if group.counts.todo and (group.counts.checked or group.counts.problem) %}, {{ group.counts.todo }} to do{% endif %}
+      {{ group.rows | length }} {{ 'record' if group.rows | length == 1 else 'records' }}{% if group.counts.checked %}, {{ group.counts.checked }} checked{% endif %}{% if group.counts.problem %}, {{ group.counts.problem }} with a problem{% endif %}{% if group.counts.recheck %}, {{ group.counts.recheck }} to check again{% endif %}{% if group.counts.todo and (group.counts.checked or group.counts.problem or group.counts.recheck) %}, {{ group.counts.todo }} to do{% endif %}
     </span>
   </summary>
   <ol class="records">
@@ -59,9 +59,9 @@
       {{ status_mark(row.status, words=false) }}
       <a class="record-title" href="/r/{{ row.record.id }}">{{ row.record.title or 'Untitled' }}</a>
       <span class="record-where">row {{ row.record.row_number }}</span>
-      {% if row.changed %}<span class="record-changed">changed since signed</span>{% endif %}
+      {% if row.changed %}<span class="record-changed">{{ 'changed since it was reported' if row.status == 'problem' else 'changed since it was checked' }}</span>{% endif %}
       <span class="record-signers">
-        {%- for s in row.signers %}<span class="signer signer-{{ s.status }}">{{ s.initials }}</span>{% endfor -%}
+        {%- for s in row.signers %}<span class="signer signer-{{ s.status }}{% if s.status == 'checked' and not s.in_date %} signer-cancelled{% endif %}">{{ s.initials }}</span>{% endfor -%}
       </span>
     </li>
     {% endfor %}

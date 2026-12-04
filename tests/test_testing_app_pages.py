@@ -1814,8 +1814,8 @@ def test_a_problem_reported_on_an_earlier_version_is_kept_and_marked(
     unchanged = page(later.get(f"/r/{RICH}")).one(data_signoff="MPE")
     assert unchanged["data-in-date"] == "yes"
     overall = page(later.get("/")).one(data_progress="all")
-    assert (overall["data-problem"], overall["data-checked"], overall["data-changed"]) == (
-        "1", "1", "1",
+    assert (overall["data-problem"], overall["data-checked"], overall["data-recheck"]) == (
+        "1", "1", "0",
     )
 
 
@@ -1828,20 +1828,31 @@ def test_a_problem_reported_on_the_record_as_it_is_is_not_marked(client):
     assert problem["data-in-date"] == "yes"
 
 
-def test_the_list_can_be_narrowed_to_records_changed_since_they_were_signed(
+def test_a_record_checked_before_it_changed_is_to_be_checked_again(
     client, tmp_path, signoffs_path
 ):
     as_tester(client, "MPE")
-    sign(client, LICHENS, "checked")
+    sign(client, LICHENS, "checked", "all in order")
     sign(client, RICH, "checked")
     records = fixtures.small_records()
     records[1]["source"][0]["value"] = "Lichens on slate roofs and walls"
     again = fixtures.small_data_file(tmp_path / "again" / "testing.sqlite3", records=records)
     later = as_tester(make_client(again, signoffs_path), "MPE")
 
-    listed = page(later.get(f"/c/{FACULTY}?status=changed"))
-
-    assert [row["data-record"] for row in listed.all(data_record=True)] == [str(LICHENS)]
+    found = page(later.get(f"/r/{LICHENS}"))
+    assert found.one(id="status")["data-status"] == "recheck"
+    entry = found.one(data_signoff="MPE")  # cancelled, and still there to be read
+    assert (entry["data-status"], entry["data-in-date"]) == ("checked", "no")
+    assert "all in order" in entry.text
+    everything = page(later.get(f"/c/{FACULTY}"))
+    assert everything.one(data_record=str(LICHENS))["data-status"] == "recheck"
+    assert everything.one(data_record=str(RICH))["data-status"] == "checked"
+    narrowed = page(later.get(f"/c/{FACULTY}?status=recheck"))
+    assert [row["data-record"] for row in narrowed.all(data_record=True)] == [str(LICHENS)]
+    overall = page(later.get("/")).one(data_progress="all")
+    assert (overall["data-checked"], overall["data-recheck"], overall["data-todo"]) == (
+        "1", "1", "5",
+    )
 
 
 def test_signing_a_changed_record_again_clears_the_mark(client, tmp_path, signoffs_path):

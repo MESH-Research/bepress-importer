@@ -1,6 +1,7 @@
 {% macro status_mark(status, words=true) -%}
 <span class="status status-{{ status }}">
   {%- if status == 'checked' %}<span class="status-glyph" aria-hidden="true">✓</span>{% if words %} Checked{% else %}<span class="sr">Checked</span>{% endif %}
+  {%- elif status == 'recheck' %}<span class="status-glyph" aria-hidden="true">↻</span>{% if words %} Check again{% else %}<span class="sr">Check again</span>{% endif %}
   {%- elif status == 'problem' %}<span class="status-glyph" aria-hidden="true">!</span>{% if words %} Problem{% else %}<span class="sr">Problem</span>{% endif %}
   {%- else %}<span class="status-glyph" aria-hidden="true"></span>{% if words %} To do{% else %}<span class="sr">To do</span>{% endif %}
   {%- endif -%}
@@ -8,9 +9,10 @@
 {%- endmacro %}
 
 {% macro bar(p) -%}
-<span class="bar" role="img" aria-label="{{ p.checked }} checked, {{ p.problem }} with a problem, {{ p.todo }} to do">
+<span class="bar" role="img" aria-label="{{ p.checked }} checked, {{ p.problem }} with a problem, {% if p.recheck %}{{ p.recheck }} to check again, {% endif %}{{ p.todo }} to do">
   {%- if p.checked %}<span class="bar-checked" style="flex-grow: {{ p.checked }}"></span>{% endif -%}
   {%- if p.problem %}<span class="bar-problem" style="flex-grow: {{ p.problem }}"></span>{% endif -%}
+  {%- if p.recheck %}<span class="bar-recheck" style="flex-grow: {{ p.recheck }}"></span>{% endif -%}
   {%- if p.todo or not p.total %}<span class="bar-todo" style="flex-grow: {{ p.todo or 1 }}"></span>{% endif -%}
 </span>
 {%- endmacro %}
@@ -19,13 +21,13 @@
 <span class="counts">
   <span class="count count-checked"><b>{{ '{:,}'.format(p.checked) }}</b> checked</span>
   <span class="count count-problem{% if not p.problem %} count-none{% endif %}"><b>{{ '{:,}'.format(p.problem) }}</b> {{ 'problem' if p.problem == 1 else 'problems' }}</span>
+  {% if p.recheck %}<span class="count count-recheck"><b>{{ '{:,}'.format(p.recheck) }}</b> to check again</span>{% endif %}
   <span class="count count-todo"><b>{{ '{:,}'.format(p.todo) }}</b> to do</span>
-  {% if p.changed %}<span class="count count-changed"><b>{{ '{:,}'.format(p.changed) }}</b> changed since signed</span>{% endif %}
 </span>
 {%- endmacro %}
 
 {% macro progress_attrs(slug, p) -%}
-data-progress="{{ slug }}" data-total="{{ p.total }}" data-checked="{{ p.checked }}" data-problem="{{ p.problem }}" data-todo="{{ p.todo }}" data-changed="{{ p.changed }}"
+data-progress="{{ slug }}" data-total="{{ p.total }}" data-checked="{{ p.checked }}" data-problem="{{ p.problem }}" data-todo="{{ p.todo }}" data-recheck="{{ p.recheck }}"
 {%- endmacro %}
 
 {% macro moment(stamp) -%}

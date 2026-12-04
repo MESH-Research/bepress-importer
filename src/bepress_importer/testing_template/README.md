@@ -104,9 +104,9 @@ removed.
     since. It says nothing about later rows.
   - `counts` is `yes` only for the rows that decide the statuses and the
     progress shown in the app: a tester's latest row for a record that is
-    still in the sample, and not a withdrawal, whether or not the record
-    has changed since. A row that the same tester later replaced or
-    withdrew has `no`. Filter on this column to count what has been checked.
+    still in the sample, and not a withdrawal. A problem counts whether or
+    not the record has changed since; a check counts only while it is in
+    date. A row that the same tester later replaced or withdrew has `no`. Filter on this column to count what has been checked.
 
   The file is UTF-8 with a byte-order mark, so Excel opens it with accented
   letters intact.
@@ -136,13 +136,14 @@ The sign-offs stay on the volume. A sign-off remembers the version of the
 record it was made on:
 
 - a record whose row and imported form have not changed keeps its sign-offs;
-- a record that has changed keeps them too. A problem reported on it is
-  still in the list of problems, and a record signed as checked is still
-  checked: nothing a tester wrote is lost or stops counting. Each such
-  sign-off is marked as made on an earlier version, the record is marked
-  "changed since signed" in its collection's list (which can be narrowed to
-  just those records), and the tester who signed it signs it again once it
-  has been looked at afresh;
+- a problem reported on a record that has since changed still stands. It
+  stays in the list of problems, marked as reported on an earlier version,
+  until the tester who reported it signs the record again (as checked, once
+  the fix has been looked at, or with what is still wrong);
+- a check made on a record that has since changed is cancelled. It is still
+  shown on the record's page, struck through, and counts for nothing: the
+  record is "check again" (yellow), is counted apart from the records still
+  to do, can be listed by itself, and is offered as the next record to do;
 - a sign-off for a record that is no longer in the sample is kept in the
   file and in `/export.csv`, and shown nowhere else.
 

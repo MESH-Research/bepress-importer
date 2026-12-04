@@ -298,13 +298,18 @@ Sign-offs for record keys no longer in the data file are kept and not shown.
 
 Each sign-off stores the fingerprint of the record it was made on. When the
 data is regenerated after a fix and a re-import, a record whose row or
-imported form has changed has a new fingerprint. Its earlier sign-offs
-still stand (revised 2026-12-04: a fix to the import changes most records,
-and the problems reported on them must stay listed so that they can be
-returned to and signed off): a reported problem stays in the problem list
-and a checked record stays checked, each marked as made on an earlier
-version, and the record is marked as changed since it was signed. A record
-that has not changed keeps its sign-offs unmarked.
+imported form has changed has a new fingerprint. Revised 2026-12-04 (a fix
+to the import changes most records, and the problems reported on them must
+stay listed so that they can be returned to and signed off):
+
+- a problem reported on an earlier version still stands, and stays in the
+  problem list marked as such, until its tester signs the record again;
+- a check made on an earlier version is cancelled: still listed on the
+  record's page, counting for nothing. The record has a status of its own,
+  "check again", between "to do" and "checked", unless someone has checked
+  it as it now is.
+
+A record that has not changed keeps its sign-offs.
 
 ### Personal data in the rows
 

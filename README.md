@@ -483,12 +483,11 @@ all, but in a second SQLite file on the container's volume, and are kept.
 
 Each record in the data file has a fingerprint of what a tester is shown:
 its row and its imported form. A sign-off remembers the fingerprint it was
-made on. A record that has not changed keeps its sign-offs. One whose row or
-record has changed keeps them too: a problem reported on it stays in the
-list of problems and a checked record stays checked, each marked as made on
-an earlier version, and the record is marked "changed since signed" (the
-collection's list can be narrowed to those records) until it is signed
-again.
+made on. A record that has not changed keeps its sign-offs. On one whose row
+or record has changed, a reported problem still stands and stays in the list
+of problems, marked as reported on an earlier version, until its tester
+signs again; a check is cancelled, though still shown, and the record is
+"check again" (yellow) until it is checked as it now is.
 
 Keep the seed, and do not make the sample smaller, and the sample stays as
 it was. Each record added to the import or removed from it since can change

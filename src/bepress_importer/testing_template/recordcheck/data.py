@@ -238,6 +238,10 @@ def neighbours(
         previous=records[at - 1] if at > 0 else None,
         next=records[at + 1] if at + 1 < len(records) else None,
         next_todo=next(
-            (r for r in later_then_earlier if statuses.get(r.key, "todo") == "todo"), None
+            (
+                r for r in later_then_earlier
+                if statuses.get(r.key, "todo") in ("todo", "recheck")
+            ),
+            None,
         ),
     )

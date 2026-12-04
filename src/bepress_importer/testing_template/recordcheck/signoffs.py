@@ -1,11 +1,13 @@
 """Keeping sign-offs: every action appended, none changed.
 
 `signoffs.sql` describes the file. A tester's sign-off on a record is their
-latest row for it; `withdrawn` ends it. It stands for as long as the record
-is in the data file, whatever is done to the record: when the record's
-fingerprint is no longer the one the sign-off was made on, the sign-off is
-out of date and the record is marked as changed since it was signed, but
-nothing a tester wrote stops counting until that tester signs again.
+latest row for it; `withdrawn` ends it. When the record's fingerprint is no
+longer the one a sign-off was made on, the record has changed since:
+
+- a reported problem still stands, until its tester signs again;
+- a check is cancelled: it is still shown, and counts for nothing, and the
+  record is to be checked again (`recheck`) unless someone has checked it
+  as it now is.
 """
 
 from __future__ import annotations
@@ -21,6 +23,8 @@ CHECKED = "checked"
 PROBLEM = "problem"
 WITHDRAWN = "withdrawn"
 TODO = "todo"
+# checked before it changed, and by nobody since: to be checked again
+RECHECK = "recheck"
 
 _SCHEMA = Path(__file__).with_name("signoffs.sql")
 _COLUMNS = "id, record_key, initials, status, note, fingerprint, created_at"
@@ -52,8 +56,8 @@ class Progress:
     checked: int
     problem: int
     todo: int
-    # of those checked or with a problem, how many have changed since
-    changed: int = 0
+    # checked before the record changed, and so to be checked again
+    recheck: int = 0
 
 
 @dataclass(frozen=True)
@@ -108,13 +112,24 @@ class SignoffView:
         version of it: it has changed since it was signed."""
         return any(not signoff.in_date for signoff in self._standing.get(record_key, ()))
 
+    def _counting(self, record_key: str) -> list[Signoff]:
+        """The standing sign-offs that decide the record's status: every
+        problem, and the checks made on the record as it now is."""
+        return [
+            signoff
+            for signoff in self._standing.get(record_key, ())
+            if signoff.in_date or signoff.status == PROBLEM
+        ]
+
     def status(self, record_key: str) -> str:
-        """`problem`, `checked` or `todo`."""
-        found = {signoff.status for signoff in self.current(record_key)}
+        """`problem`, `checked`, `recheck` or `todo`."""
+        found = {signoff.status for signoff in self._counting(record_key)}
         if PROBLEM in found:
             return PROBLEM
         if CHECKED in found:
             return CHECKED
+        if self._standing.get(record_key):
+            return RECHECK  # all that is left is a check the change cancelled
         return TODO
 
     def statuses(self) -> dict[str, str]:
@@ -122,26 +137,25 @@ class SignoffView:
         return {key: self.status(key) for key in self._by_key}
 
     def progress(self, collection_slug: str | None = None) -> Progress:
-        """How many records are checked, have a problem, or are still to do."""
-        counts = {CHECKED: 0, PROBLEM: 0, TODO: 0}
-        changed = 0
+        """How many records are checked, have a problem, are to be checked
+        again, or are still to do."""
+        counts = {CHECKED: 0, PROBLEM: 0, TODO: 0, RECHECK: 0}
         for record in self._records:
             if collection_slug is None or record.collection_slug == collection_slug:
                 counts[self.status(record.key)] += 1
-                changed += self.changed(record.key)
         return Progress(
             total=sum(counts.values()),
             checked=counts[CHECKED],
             problem=counts[PROBLEM],
             todo=counts[TODO],
-            changed=changed,
+            recheck=counts[RECHECK],
         )
 
     def testers(self) -> list[TesterCount]:
-        """What each tester's standing sign-offs come to, by initials."""
+        """What each tester's sign-offs that count come to, by initials."""
         counts: dict[str, dict[str, int]] = {}
         for record in self._records:
-            for signoff in self.current(record.key):
+            for signoff in self._counting(record.key):
                 mine = counts.setdefault(signoff.initials, {CHECKED: 0, PROBLEM: 0})
                 mine[signoff.status] += 1
         return [
@@ -160,10 +174,9 @@ class SignoffView:
 
     def counts(self, signoff: Signoff) -> bool:
         """Whether an action is one that decides a status: a tester's standing
-        sign-off on a record in the data file, on whichever version of it."""
-        return any(
-            signoff.id == standing.id for standing in self._standing.get(signoff.record_key, ())
-        )
+        sign-off on a record in the data file, and, if it is a check, one made
+        on the record as it now is."""
+        return any(signoff.id == counting.id for counting in self._counting(signoff.record_key))
 
     def rows(self) -> list[tuple[Signoff, object | None]]:
         """Every action ever recorded, oldest first, each with its record.

@@ -177,10 +177,10 @@
       {% if signoffs %}
       <ul class="made">
         {% for s in signoffs %}
-        <li class="made-one{% if not s.in_date %} made-stale{% endif %}" data-signoff="{{ s.initials }}" data-status="{{ s.status }}" data-in-date="{{ 'yes' if s.in_date else 'no' }}">
+        <li class="made-one{% if not s.in_date %} made-stale{% if s.status == 'checked' %} made-cancelled{% endif %}{% endif %}" data-signoff="{{ s.initials }}" data-status="{{ s.status }}" data-in-date="{{ 'yes' if s.in_date else 'no' }}">
           <p class="made-line">{{ status_mark(s.status) }} <b class="made-who">{{ s.initials }}</b> <span class="made-when">{{ moment(s.created_at) }}</span></p>
           {% if s.note %}<p class="made-note" data-note>{{ s.note }}</p>{% endif %}
-          {% if not s.in_date %}<p class="made-stale-note">Made on an earlier version of this record, which has changed since. It still stands: check the record again, and sign again to bring this up to date.</p>{% endif %}
+          {% if not s.in_date %}<p class="made-stale-note">{% if s.status == 'checked' %}Made on an earlier version of this record, which has changed since. It no longer counts: the record needs checking again.{% else %}Reported on an earlier version of this record, which has changed since. It still stands until {{ s.initials }} signs the record again.{% endif %}</p>{% endif %}
         </li>
         {% endfor %}
       </ul>

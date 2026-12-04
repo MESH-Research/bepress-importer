@@ -1,9 +1,9 @@
 -- The sign-offs file: every action a tester takes, appended and never changed.
 -- A tester's sign-off on a record is their latest row for it; 'withdrawn'
--- ends it. A sign-off stands for as long as its record is in the data file.
--- When its fingerprint is no longer the record's fingerprint there, it was
--- made on an earlier version of the record: it still counts, and the record
--- is shown as changed since it was signed.
+-- ends it. When a sign-off's fingerprint is no longer the record's
+-- fingerprint in the data file, it was made on an earlier version of the
+-- record. A problem reported then still stands. A check made then is
+-- cancelled: it is still shown, and the record is to be checked again.
 
 CREATE TABLE IF NOT EXISTS signoffs (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,

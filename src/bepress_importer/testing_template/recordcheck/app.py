@@ -18,6 +18,7 @@ from .data import Collection, DataFile, DataFileMissing, DataFileUnusable, Recor
 from .signoffs import (
     CHECKED,
     PROBLEM,
+    RECHECK,
     TODO,
     WITHDRAWN,
     SignoffError,
@@ -29,10 +30,7 @@ from .signoffs import (
 COOKIE = "initials"
 A_YEAR = 60 * 60 * 24 * 365
 FILES_POINTER = "/files"
-STATUSES = (TODO, CHECKED, PROBLEM)
-# Not a status but a way to narrow the list: the records that have changed
-# since they were signed.
-CHANGED = "changed"
+STATUSES = (TODO, RECHECK, CHECKED, PROBLEM)
 
 _ADDRESS = re.compile(r"https?://[^\s<>\"']+")
 _TRAILING = ".,;:!?)]}"
@@ -398,16 +396,13 @@ def create_app(
             "series": request.args.get("series", ""),
             "type": request.args.get("type", ""),
         }
-        if chosen["status"] not in (*STATUSES, CHANGED):
+        if chosen["status"] not in STATUSES:
             chosen["status"] = ""
         groups: dict[tuple[str, str], dict] = {}
         for record in records:
             status = view.status(record.key)
             changed = view.changed(record.key)
-            if chosen["status"] == CHANGED:
-                if not changed:
-                    continue
-            elif chosen["status"] and status != chosen["status"]:
+            if chosen["status"] and status != chosen["status"]:
                 continue
             if chosen["series"] and record.series != chosen["series"]:
                 continue
@@ -420,7 +415,7 @@ def create_app(
                     "type": record.resource_type,
                     "label": record.resource_type_label,
                     "rows": [],
-                    "counts": {TODO: 0, CHECKED: 0, PROBLEM: 0},
+                    "counts": {TODO: 0, RECHECK: 0, CHECKED: 0, PROBLEM: 0},
                 },
             )
             group["counts"][status] += 1
