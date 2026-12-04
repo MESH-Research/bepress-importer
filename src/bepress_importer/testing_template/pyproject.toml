@@ -1,0 +1,10 @@
+[project]
+name = "recordcheck"
+version = "1.0.0"
+description = "A small web app for checking imported records against the spreadsheet rows they were made from"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "flask>=3.0",
+    "gunicorn>=27",
+]

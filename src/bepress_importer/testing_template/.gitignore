@@ -1,0 +1,10 @@
+# The password.
+.env
+
+# Sign-offs made while running the app outside a container. The data file,
+# data/testing.sqlite3, is committed on purpose: the image is built from it.
+signoffs.sqlite3*
+
+.venv/
+__pycache__/
+*.pyc

@@ -1,0 +1,33 @@
+# The __NAME__ import check.
+#
+# Written for Coolify's Docker Compose build pack, and usable with plain
+# Docker Compose. No port is published on the host: Coolify's proxy reaches
+# the app on port 8000 inside its own network, once the domain has been
+# entered as https://<your domain>:8000. To run it on your own machine, see
+# README.md.
+
+services:
+  recordcheck:
+    build: .
+    restart: unless-stopped
+    environment:
+      # Required. The one password that lets testers in.
+      TESTING_PASSWORD: ${TESTING_PASSWORD:?}
+      # Optional. Any user name is accepted unless this is set.
+      TESTING_USERNAME: ${TESTING_USERNAME:-}
+    volumes:
+      # The sign-offs. They outlive the container and the image.
+      - signoffs:/data
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  signoffs:

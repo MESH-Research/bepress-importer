@@ -1,0 +1,19 @@
+# Only the app, its two dependency files and the data go into the image.
+.git
+.gitignore
+.env
+.env.*
+.venv
+.testing-framework
+.dockerignore
+Dockerfile
+docker-compose.yml
+README.md
+**/__pycache__
+**/*.pyc
+
+# Sign-offs made while running the app outside a container are not data.
+**/signoffs.sqlite3*
+**/*.sqlite3-journal
+**/*.sqlite3-wal
+**/*.sqlite3-shm
