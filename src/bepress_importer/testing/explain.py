@@ -125,7 +125,7 @@ def explain_row(profile: Profile, row: KeptRow) -> Explanation:
         if column in present:
             roles.setdefault(column, []).append(role)
 
-    feed(defaults.record_id_column, IDENTIFIERS)
+    # the row's id is shown as a field of its own, not among the identifiers
     feed(defaults.record_id_column, IMPORT_ID)
     feed(defaults.url_column, IDENTIFIERS)
     if block.resource_type is not None and not block.resource_type.constant:

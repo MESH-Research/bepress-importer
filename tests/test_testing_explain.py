@@ -618,9 +618,26 @@ def test_journal_and_imprint_columns_feed_those_fields(tmp_path):
         assert found.feeds[column] == (IMPRINT,), column
 
 
-def test_the_record_id_column_feeds_the_identifiers_and_the_import_id(tmp_path):
+def test_the_record_id_column_feeds_the_import_id_alone(tmp_path):
+    # a tester sees the row's id as a field of its own, not among the identifiers
     found = explain(tmp_path, SHEET, {"context_key": "42", "title": "T"})
-    assert found.feeds["context_key"] == (IDENTIFIERS, IMPORT_ID)
+    assert found.feeds["context_key"] == (IMPORT_ID,)
+
+
+def test_a_record_id_column_a_mapping_also_reads_feeds_that_mapping_s_target_too(tmp_path):
+    found = explain(
+        tmp_path,
+        SHEET + """
+  [[sheet.field]]
+  source = "context_key"
+  target = "/metadata/identifiers"
+  transform = "identifier"
+  args = { scheme = "other" }
+  append = true
+""",
+        {"context_key": "42", "title": "T"},
+    )
+    assert set(found.feeds["context_key"]) == {IMPORT_ID, IDENTIFIERS}
 
 
 def test_the_record_id_column_is_the_one_the_profile_names(tmp_path):
@@ -628,7 +645,7 @@ def test_the_record_id_column_is_the_one_the_profile_names(tmp_path):
         tmp_path, SHEET, {"context_key": "42", "article_id": "7"},
         head='[profile]\nname = "p"\n[defaults]\nrecord_id.column = "article_id"\n',
     )
-    assert found.feeds["article_id"] == (IDENTIFIERS, IMPORT_ID)
+    assert found.feeds["article_id"] == (IMPORT_ID,)
     assert "context_key" not in found.feeds
 
 
