@@ -324,6 +324,13 @@ class TestSymlinksInTheFolder:
             write(target, template)
         assert sorted(path.name for path in outside.iterdir()) == ["precious.txt", "recordcheck"]
 
+    def test_a_data_file_that_is_a_link_is_refused(self, target, template, outside):
+        (target / DATA_FILE).symlink_to(outside / "precious.txt")
+        with pytest.raises(ScaffoldError, match="testing.sqlite3"):
+            write(target, template)
+        assert (outside / "precious.txt").read_text() == "not the folder's\n"
+        assert (target / DATA_FILE).is_symlink()
+
     def test_a_marker_that_is_a_link_is_refused(self, target, template, outside):
         (outside / "marker.json").write_text("{}")
         (target / MARKER).unlink()

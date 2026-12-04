@@ -125,7 +125,7 @@ def write_app(directory: str | Path, *, name: str, details: dict[str, str],
     template = template or template_dir()
     files = _template_files(template)
     # Every place that will be written is checked before the first is.
-    _refuse_links(directory, [*files, MARKER, _DATA_DIRECTORY])
+    _refuse_links(directory, [*files, MARKER, DATA_FILE])
     for stale in set(_earlier_files(directory)) - set(files):
         _remove(directory, stale)
     for relative in files:
