@@ -129,6 +129,23 @@ def _named(value: dict) -> str:
     return ""
 
 
+# What a vocabulary keeps beside an entry's name, which nobody checks.
+_BOOKKEEPING = frozenset({"id", "props", "icon", "tags"})
+
+
+def _is_a_name(value: dict) -> bool:
+    """Whether a table is a name and nothing else a person would read: a
+    vocabulary entry, whatever bookkeeping comes with it. An award's number
+    or a licence's own description and link are more than a name."""
+    if not _named(value):
+        return False
+    more = set(value) - {"title"} - _BOOKKEEPING
+    if "id" in value:
+        # a vocabulary's note on its own entry
+        more.discard("description")
+    return not more
+
+
 def _text(value: object) -> str:
     """Anything the server holds, flattened to text a person can read."""
     if value is None:
@@ -140,11 +157,18 @@ def _text(value: object) -> str:
     if isinstance(value, list):
         return ", ".join(text for item in value if (text := _text(item)))
     if isinstance(value, dict):
-        return _named(value) or "; ".join(
+        if _is_a_name(value):
+            return _named(value)
+        if set(value) == {"en"} and isinstance(value["en"], str):
+            return value["en"]  # a text given in English only
+        # a table's title first, then its other parts
+        name = _named(value)
+        rest = "; ".join(
             f"{_words(str(key))}: {text}"
             for key in sorted(value, key=str)
-            if (text := _text(value[key]))
+            if not (name and key == "title") and (text := _text(value[key]))
         )
+        return "; ".join(part for part in (name, rest) if part)
     return str(value)
 
 
@@ -181,8 +205,8 @@ def _values(value: object) -> list[dict]:
     of a table, one value for anything else."""
     if isinstance(value, list):
         return [found for item in value for found in _one(_text(item))]
-    if isinstance(value, dict) and not _named(value):
-        return _parts(value)
+    if isinstance(value, dict) and not _is_a_name(value) and set(value) != {"en"}:
+        return _parts(value, ("title",) if _named(value) else ())
     return _one(_text(value))
 
 
@@ -288,10 +312,13 @@ def _identifier(entry: dict) -> list[dict]:
 
 
 def _right(entry: dict) -> list[dict]:
-    """A licence by its English name, linked to its text."""
+    """A licence by its English name, linked to its text; one that is not a
+    vocabulary's is shown with whatever else it says of itself."""
     props = _table(entry.get("props"))
     link = _link(_text(props.get("url"))) or _link(_text(entry.get("link")))
-    return _one(_named(entry) or _text(entry.get("id")) or _text(entry), link)
+    if _named(entry):
+        return _one(_text(entry), link)
+    return _one(_text(entry.get("id")) or _text(entry), link)
 
 
 def _additional_description(entry: dict) -> list[dict]:

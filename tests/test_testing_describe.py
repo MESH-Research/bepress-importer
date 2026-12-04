@@ -532,6 +532,114 @@ def test_an_unknown_metadata_key_is_labelled_from_its_key_and_flattened():
     assert "A-17" in described["values"][0]["text"]
 
 
+# A table with a title in English is only "just a name" when the rest of it
+# is a vocabulary's bookkeeping; anything else it holds is shown with the name.
+
+AWARD_PAGE = "https://fund.example.org/awards/755021"
+
+
+def funded_record(**award):
+    record = full_record()
+    record["metadata"]["funding"] = [
+        {
+            "funder": {"id": "00k4n6c32", "name": "The Invented Fund"},
+            "award": {"title": {"en": "Mapping Unreal Rivers"}, **award},
+        },
+    ]
+    return record
+
+
+def test_an_award_with_a_title_keeps_its_number_and_identifiers():
+    record = funded_record(
+        number="755021", identifiers=[{"scheme": "url", "identifier": AWARD_PAGE}]
+    )
+    values = field(record, "/metadata/funding")["values"]
+    assert len(values) == 1
+    for piece in ("The Invented Fund", "Mapping Unreal Rivers", "755021", AWARD_PAGE):
+        assert piece in values[0]["text"], piece
+
+
+def test_an_award_from_a_vocabulary_keeps_its_number_too():
+    record = funded_record(id="00k4n6c32::755021", number="755021")
+    text = texts(record, "/metadata/funding")[0]
+    assert "Mapping Unreal Rivers" in text
+    assert "Number: 755021" in text
+
+
+def test_an_award_with_only_a_title_reads_as_the_title():
+    text = texts(funded_record(), "/metadata/funding")[0]
+    assert "Award: Mapping Unreal Rivers" in text
+
+
+def test_a_titled_table_that_is_a_field_gives_its_title_then_its_other_parts():
+    record = full_record()
+    record["custom_fields"]["kcr:award"] = {
+        "number": "755021", "title": {"en": "Mapping Unreal Rivers"},
+    }
+    assert texts(record, "/custom_fields/kcr:award") == [
+        "Title: Mapping Unreal Rivers", "Number: 755021",
+    ]
+
+
+def test_a_vocabulary_entry_reads_as_its_name_alone_wherever_it_is():
+    record = full_record()
+    entry = {
+        "id": "cc-by-4.0", "title": {"en": "Creative Commons Attribution 4.0 International"},
+        "description": {"en": "Share and adapt with credit."}, "icon": "cc-by-icon",
+        "props": {"url": "https://creativecommons.org/licenses/by/4.0/legalcode"},
+        "tags": ["recommended"],
+    }
+    record["custom_fields"]["kcr:chosen"] = entry
+    record["custom_fields"]["kcr:choices"] = [entry, {"id": "eng", "title": {"en": "English"}}]
+    name = "Creative Commons Attribution 4.0 International"
+    assert texts(record, "/custom_fields/kcr:chosen") == [name]
+    assert texts(record, "/custom_fields/kcr:choices") == [name, "English"]
+
+
+def test_a_text_given_only_in_english_reads_as_the_text():
+    record = full_record()
+    record["custom_fields"]["kcr:note"] = {"en": "Just this."}
+    record["custom_fields"]["kcr:thing"] = {"summary": {"en": "In short."}, "size": "small"}
+    assert texts(record, "/custom_fields/kcr:note") == ["Just this."]
+    assert texts(record, "/custom_fields/kcr:thing") == ["Size: small", "Summary: In short."]
+
+
+def test_a_vocabulary_licence_with_an_icon_still_reads_as_its_title_alone():
+    record = full_record()
+    record["metadata"]["rights"][0]["icon"] = "cc-by-icon"
+    assert field(record, "/metadata/rights")["values"] == [
+        {
+            "text": "Creative Commons Attribution 4.0 International",
+            "url": "https://creativecommons.org/licenses/by/4.0/legalcode",
+        }
+    ]
+
+
+def test_a_licence_of_the_depositor_s_own_keeps_its_description_and_link():
+    record = full_record()
+    record["metadata"]["rights"] = [
+        {
+            "title": {"en": "Open Thing Licence"},
+            "description": {"en": "Reuse with thanks."},
+            "link": "https://licences.example.org/open-thing",
+        }
+    ]
+    values = field(record, "/metadata/rights")["values"]
+    assert len(values) == 1
+    assert values[0]["url"] == "https://licences.example.org/open-thing"
+    assert values[0]["text"].startswith("Open Thing Licence")
+    assert "Description: Reuse with thanks." in values[0]["text"]
+    assert "https://licences.example.org/open-thing" in values[0]["text"]
+
+
+def test_a_licence_of_the_depositor_s_own_with_only_a_title_reads_as_the_title():
+    record = full_record()
+    record["metadata"]["rights"] = [{"title": {"en": "Open Thing Licence"}}]
+    assert field(record, "/metadata/rights")["values"] == [
+        {"text": "Open Thing Licence", "url": None}
+    ]
+
+
 def test_a_list_gives_one_value_for_each_item():
     record = full_record()
     record["metadata"]["sizes"] = ["24 pages", "3 maps"]
