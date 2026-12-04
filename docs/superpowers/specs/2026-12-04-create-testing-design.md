@@ -176,13 +176,17 @@ collections from `publication` too), else the block's `collection` name. The rec
 the server record's `metadata.resource_type.id`.
 
 From a stratum of n records, `--per-kind` records or `--percent` per cent of
-n (rounded up) are drawn, whichever is more. The draw is random, with a
-generator seeded from `--seed` (default: the manifest name) and the stratum's name,
-over the stratum's records in order of their source id. The same manifest, data and seed
-give the same sample, so regenerating keeps the sign-offs meaningful.
-A stratum with fewer records than that gives all it has. A larger
-`--per-kind` or `--percent` only adds records to the sample a smaller one
-draws, so the sample can be widened later without losing sign-offs.
+n (rounded up) are taken, whichever is more; a stratum with fewer gives all
+it has. Which ones is decided by ranking every record by a hash of `--seed`
+(default: the manifest name), the stratum's name and the record's source id,
+and taking the lowest. So the same manifest, data and seed give the same
+sample; a larger `--per-kind` or `--percent` only adds records; and adding
+or removing a record (after a fix and a re-import) changes the sample by at
+most that record's place, so sign-offs keep meaning what they meant.
+
+Where a sampled record's files are restricted, the collection listing leaves
+its file list out even for a key that may see it; the record is then read by
+itself with the key so that its files can be listed.
 
 ### The data file (`data/testing.sqlite3`)
 
