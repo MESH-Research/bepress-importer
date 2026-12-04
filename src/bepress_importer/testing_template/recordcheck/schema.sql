@@ -63,9 +63,11 @@ CREATE INDEX records_collection ON records (collection_slug, position);
 --    "files": [{"name": "a.pdf", "size": 12345, "mimetype": "application/pdf",
 --               "url": "https://…/records/<id>/files/a.pdf",
 --               "kind": "document"}],
+--    "files_columns": ["front_end_url", "native_filename"],
 --    "files_note": ""}
 -- "fields" are in reading order. "columns" are the spreadsheet columns that
--- feed the field (they may be blank in this row). File "kind" is one of
+-- feed the field (they may be blank in this row); "files_columns" are those
+-- the files come from. File "kind" is one of
 -- image, audio, video, document, other. "files_note" is text to show above
 -- the files ("The files of this record are restricted…"), or "".
 
