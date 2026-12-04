@@ -251,8 +251,11 @@ def source_order(source_id: str) -> tuple[int, int, str]:
 
 
 def _reading_order(pair: tuple[KeptRow, dict]) -> tuple:
+    """Series and record type first; within them, the order of the
+    spreadsheet (sheet, then row), which a tester has open beside the app."""
     row, record = pair
-    return (row.series, resource_type(record), source_order(row.source_id))
+    return (row.series, resource_type(record), row.sheet, row.row_number,
+            source_order(row.source_id))
 
 
 def _source(profile: Profile, row: KeptRow, withhold: tuple[str, ...]) -> list[dict]:

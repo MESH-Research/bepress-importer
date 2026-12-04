@@ -7,6 +7,7 @@ import sqlite3
 import stat
 from pathlib import Path
 
+import openpyxl
 import pytest
 
 from bepress_importer.manifest import CollectionSpec
@@ -469,11 +470,13 @@ class TestRecords:
             "server_url": f"{HOST}/records/kc-201",
         }
 
-    def test_they_are_in_reading_order_by_series_type_and_source_id(self, connection):
+    def test_they_are_by_series_and_type_then_in_spreadsheet_order(self, connection):
         ordered = rows_of(connection, "records", "position")
+        # Rows 2, 5 and 6 of the sheet, then the thesis on row 3.
         assert [row["key"] for row in ordered] == [
-            "inst-works:9", "inst-works:101", "inst-works:103", "inst-works:201",
+            "inst-works:101", "inst-works:103", "inst-works:9", "inst-works:201",
         ]
+        assert [row["row_number"] for row in ordered] == [2, 5, 6, 3]
         positions = [row["position"] for row in ordered]
         assert positions == sorted(set(positions))
 
@@ -482,7 +485,37 @@ class TestRecords:
         data.sampled.reverse()
         connection = written(tmp_path, [data])
         assert [row["key"] for row in rows_of(connection, "records", "position")] == [
-            "inst-works:9", "inst-works:101", "inst-works:103",
+            "inst-works:101", "inst-works:103", "inst-works:9",
+        ]
+
+    def test_rows_of_several_sheets_go_by_sheet_name_then_row(self, tmp_path):
+        book = openpyxl.Workbook()
+        cells = {
+            "Later": [("Late One", "30"), ("Late Two", "10")],
+            "Earlier": [("Early One", "40"), ("Early Two", "20")],
+        }
+        for name, rows in cells.items():
+            page = book.create_sheet(name)
+            page.append(COLUMNS.split(","))
+            for title, recid in rows:
+                page.append([title, "", "fac_journ", "published", "article", "Ada",
+                             "Okafor", "", "", recid, "", ""])
+        del book["Sheet"]
+        book.save(tmp_path / "works.xlsx")
+        (tmp_path / "profile.toml").write_text(PROFILE, encoding="utf-8")
+        profile = load_profile(tmp_path / "profile.toml")
+        data = CollectionData(
+            spec=CollectionSpec(name="Works", slug="inst-works", parent="inst",
+                                file=str(tmp_path / "works.xlsx")),
+            profile=profile,
+            rows=kept_rows(read_workbook(tmp_path / "works.xlsx"), profile),
+            records=tuple(record(recid) for recid in ("10", "20", "30", "40")),
+        )
+        match(data)
+        data.sampled = list(data.matched)
+        ordered = rows_of(written(tmp_path, [data]), "records", "position")
+        assert [(row["sheet"], row["row_number"], row["source_id"]) for row in ordered] == [
+            ("Earlier", 2, "40"), ("Earlier", 3, "20"), ("Later", 2, "30"), ("Later", 3, "10"),
         ]
 
     def test_positions_run_on_from_one_collection_to_the_next(self, tmp_path):
