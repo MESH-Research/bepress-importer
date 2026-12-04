@@ -1718,10 +1718,21 @@ require_columns = ["context_key", "state", "document_type"]
   args = { season_column = "season", fallback_columns = ["start_date", "date_posted"] }
   required = true
 
+  # some of these collections (the BIPP papers, art exhibitions, student
+  # project reports) were described in the `description` column, with
+  # `abstract` left empty. It is the abstract there; where a row has both,
+  # `abstract` is applied after it and so wins
+  [[sheet.field]]
+  source = "description"
+  target = "/metadata/description"
+  transform = "strip_html"
+  append = true
+
   [[sheet.field]]
   source = "abstract"
   target = "/metadata/description"
   transform = "strip_html"
+  append = true
 
   [[sheet.field]]
   source = "keywords"

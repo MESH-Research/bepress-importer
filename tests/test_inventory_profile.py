@@ -455,6 +455,52 @@ class TestCopyrightHoldsOnlyRightsStatements:
         assert record["metadata"]["description"] == "The real abstract."
 
 
+class TestDescriptionColumnIsTheAbstract:
+    """Some collections were described in `description`, with `abstract` left empty."""
+
+    SUMMARY = "This article uses a rural-urban migrant survey to assess social disadvantage."
+
+    def convert(self, profile, **cells):
+        columns = (*IMPORT_COLUMNS, "description")
+        row = {column: "" for column in columns}
+        row.update(
+            context_key="1", state="published", author1_fname="Ada", author1_lname="Lovelace",
+            title="A title", publication_date="2019-01-01",
+            publication="bipp-faculty-scholarship", document_type="journalarticle",
+        )
+        row.update(cells)
+        table = Table(name="Content Inventory", columns=columns, rows=(row,))
+        result = convert_workbook(Workbook(tables=(table,)), profile, as_of=AS_OF)
+        return records_by_id(result)["1"]
+
+    @pytest.mark.parametrize("publication,document_type", [
+        ("bipp-faculty-scholarship", "journalarticle"),
+        ("bipp-working-papers", "whitepaper"),
+        ("art-faculty-exhibitions", "exhibition"),
+        ("student-project-reports", "report"),
+        ("bipp-student-scholarship", "report"),
+    ])
+    def test_a_description_is_imported_as_the_abstract(self, profile, publication, document_type):
+        record = self.convert(
+            profile, publication=publication, document_type=document_type,
+            description=self.SUMMARY,
+        )
+        assert record["metadata"]["description"] == self.SUMMARY
+
+    def test_markup_is_taken_out_of_it(self, profile):
+        record = self.convert(profile, description=f"<p>{self.SUMMARY}</p>")
+        assert record["metadata"]["description"] == self.SUMMARY
+
+    def test_the_abstract_is_preferred_when_a_row_has_both(self, profile):
+        record = self.convert(
+            profile, description=self.SUMMARY, abstract="<p>The real abstract.</p>"
+        )
+        assert record["metadata"]["description"] == "The real abstract."
+
+    def test_a_row_with_neither_has_no_description(self, profile):
+        assert "description" not in self.convert(profile)["metadata"]
+
+
 class TestCleanedDocumentTypes:
     """Bucknell's cleaned export names some types the way KC Works does."""
 
