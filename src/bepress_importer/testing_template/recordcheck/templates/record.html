@@ -1,0 +1,183 @@
+{% extends "base.html" %}
+{% from "_parts.html" import status_mark, moment %}
+{% block title %}{{ record.title or 'Untitled' }} | {% endblock %}
+{% block main_class %}page page-wide{% endblock %}
+{% macro walk(place) %}
+<nav class="walk walk-{{ place }}" aria-label="Other records{% if place == 'foot' %}, again{% endif %}">
+  {% if near.previous %}<a rel="prev" href="/r/{{ near.previous.id }}">Previous</a>{% else %}<span class="walk-none">Previous</span>{% endif %}
+  <span class="walk-place">{{ near.index }} of {{ near.total }}</span>
+  {% if near.next %}<a rel="next" href="/r/{{ near.next.id }}">Next</a>{% else %}<span class="walk-none">Next</span>{% endif %}
+  {% if near.next_todo %}<a class="walk-todo" data-nav="next-todo" href="/r/{{ near.next_todo.id }}">Next to do</a>{% endif %}
+</nav>
+{% endmacro %}
+{% block main %}
+<header class="page-head record-head">
+  <div class="record-head-top">
+    <p class="crumbs">
+      <a href="/">Overview</a>
+      <a href="/c/{{ record.collection_slug }}">{{ collection.name if collection else record.collection_slug }}</a>
+      <span>{{ record.series }}, {{ record.resource_type_label }}</span>
+    </p>
+    {{ walk('head') }}
+  </div>
+  <h1>{{ record.title or 'Untitled' }}</h1>
+  <p id="status" class="record-status" data-status="{{ status }}">
+    {{ status_mark(status) }}
+    {% if status == 'todo' %}<a href="#signoffs">Sign it off below</a>{% endif %}
+  </p>
+</header>
+
+<div class="compare">
+  <section id="source" class="side side-source" aria-labelledby="source-h">
+    <header class="side-head">
+      <h2 id="source-h">Spreadsheet row</h2>
+      <p class="rowmark"><span class="rowmark-word">Row</span> <span class="rowmark-number" data-row-number="{{ record.row_number }}">{{ record.row_number }}</span></p>
+      <p class="side-where">of sheet <b>{{ record.sheet }}</b> in <b>{{ record.workbook }}</b></p>
+    </header>
+    <ol class="cells">
+      {% for cell in record.cells %}
+      {% set fate = 'imported' if cell.targets else ('steers' if cell.role else 'not-imported') %}
+      <li class="cell cell-{{ fate }}" tabindex="0" data-column="{{ cell.column }}" data-fate="{{ fate }}" data-targets="{{ cell.targets | map(attribute='pointer') | join(' ') }}"{% if cell.withheld %} data-withheld="yes"{% endif %}>
+        <span class="cell-letter" data-letter title="Column {{ cell.letter }}">{{ cell.letter }}</span>
+        <div class="cell-body">
+          <p class="cell-top">
+            <span class="cell-name">{{ cell.column }}</span>
+            <span class="cell-fate">
+              {% for target in cell.targets %}
+              {% set present = target.pointer in anchors %}
+              <a class="went{% if not present %} went-nowhere{% endif %}" data-target="{{ target.pointer }}" data-present="{{ 'yes' if present else 'no' }}"{% if present %} href="#{{ anchors[target.pointer] }}"{% endif %}><span class="sr">imported as </span>{{ target.label }}{% if not present %} <span class="went-note">(not on the record)</span>{% endif %}</a>
+              {% endfor %}
+              {% if cell.role %}<span class="steers">{{ cell.role }}</span>{% endif %}
+              {% if not cell.targets and not cell.role %}<span class="unused">not imported</span>{% endif %}
+            </span>
+          </p>
+          {% if cell.withheld %}
+          <p class="cell-value cell-withheld">Filled, but its value was withheld from this tool.</p>
+          {% else %}
+          <p class="cell-value">{{ cell.value | linked }}</p>
+          {% endif %}
+        </div>
+      </li>
+      {% endfor %}
+    </ol>
+    <p class="side-foot">Blank cells are left out.</p>
+  </section>
+
+  <section id="imported" class="side side-imported" aria-labelledby="imported-h">
+    <header class="side-head">
+      <h2 id="imported-h">Imported record</h2>
+      <p class="live"><a href="{{ record.server_url }}" target="_blank" rel="noopener noreferrer">Open the live record</a> <span class="hint">(new tab)</span></p>
+    </header>
+    <div class="fields">
+      {% for field in record.fields %}
+      <div class="field" id="field-{{ loop.index }}" tabindex="0" data-field data-pointer="{{ field.pointer }}" data-columns="{{ field.columns | join(' ') }}">
+        <p class="field-top">
+          <span class="field-label">{{ field.label }}</span>
+          <span class="field-from">
+            {% if field.columns %}
+            <span class="sr">from </span>
+            {%- for column in field.columns %}
+            <span class="from{% if column not in letters %} from-blank{% endif %}">{{ column }}{% if column in letters %} <span class="from-letter">{{ letters[column] }}</span>{% endif %}</span>
+            {%- endfor %}
+            {% else %}
+            <span class="from-none">not from a column</span>
+            {% endif %}
+          </span>
+        </p>
+        <ul class="field-values">
+          {% for value in field['values'] %}
+          <li>{% if value.url | web_address %}<a href="{{ value.url }}" target="_blank" rel="noopener noreferrer">{{ value.text }}</a>{% else %}{{ value.text | linked }}{% endif %}</li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endfor %}
+    </div>
+
+    <section id="files" class="files" tabindex="0" data-pointer="{{ files_pointer }}" data-columns="{{ record.files_columns | join(' ') }}" aria-labelledby="files-h">
+      <p class="field-top">
+        <span class="field-label" id="files-h">Files</span>
+        <span class="field-from">
+          {% for column in record.files_columns %}
+          <span class="from{% if column not in letters %} from-blank{% endif %}">{{ column }}{% if column in letters %} <span class="from-letter">{{ letters[column] }}</span>{% endif %}</span>
+          {% endfor %}
+        </span>
+      </p>
+      {% if record.files_note %}<p class="files-note">{{ record.files_note }}</p>{% endif %}
+      {% if record.files %}
+      <ul class="file-list">
+        {% for file in record.files %}
+        <li class="file file-{{ file.kind }}" data-file="{{ file.name }}">
+          <p class="file-line">
+            {% if file.url | web_address %}<a class="file-name" href="{{ file.url }}" target="_blank" rel="noopener noreferrer">{{ file.name }}</a>{% else %}<span class="file-name">{{ file.name }}</span>{% endif %}
+            <span class="file-facts">{{ file.mimetype }}{% if file.size | file_size %}, {{ file.size | file_size }}{% endif %}</span>
+          </p>
+          {% if show_media and file.url | web_address %}
+          {% if file.kind == 'image' %}
+          <a class="file-view" href="{{ file.url }}" target="_blank" rel="noopener noreferrer"><img src="{{ file.url }}" alt="{{ file.name }}" loading="lazy"></a>
+          {% elif file.kind == 'audio' %}
+          <audio class="file-view" controls preload="none" src="{{ file.url }}"></audio>
+          {% elif file.kind == 'video' %}
+          <video class="file-view" controls preload="none" src="{{ file.url }}"></video>
+          {% endif %}
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% elif not record.files_note %}
+      <p class="files-none">No files are listed for this record.</p>
+      {% endif %}
+    </section>
+  </section>
+</div>
+
+<section id="signoffs" class="signoff" aria-labelledby="signoffs-h">
+  <h2 id="signoffs-h">Sign-off</h2>
+  <div class="signoff-grid">
+    <form class="signoff-form" method="post" action="/r/{{ record.id }}/signoff">
+      {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+      {% if mine %}
+      <p class="mine">
+        You ({{ mine.initials }}) signed this record as
+        <b>{{ 'checked' if mine.status == 'checked' else 'having a problem' }}</b>{% if not mine.in_date %}, on an earlier version of it{% endif %}.
+        Signing again replaces that.
+      </p>
+      {% endif %}
+      {% if not tester %}
+      <p class="form-row">
+        <label for="signoff-initials">Your initials</label>
+        <input id="signoff-initials" name="initials" required maxlength="6" size="6" autocomplete="off" autocapitalize="characters" spellcheck="false" value="{{ request.form.get('initials', '') }}">
+        <span class="hint">They are remembered on this device.</span>
+      </p>
+      {% endif %}
+      <p class="form-row">
+        <label for="signoff-note">Note <span class="hint">(needed when there is a problem: say what is wrong)</span></label>
+        <textarea id="signoff-note" name="note" rows="3">{{ note }}</textarea>
+      </p>
+      <p class="form-actions">
+        <button class="button button-checked" type="submit" name="status" value="checked">The two sides agree</button>
+        <button class="button button-problem" type="submit" name="status" value="problem">There is a problem</button>
+        {% if mine %}<button class="button button-quiet" type="submit" name="status" value="withdrawn" formnovalidate>Withdraw my sign-off</button>{% endif %}
+      </p>
+    </form>
+
+    <div class="signoff-made">
+      <h3>Signed so far</h3>
+      {% if signoffs %}
+      <ul class="made">
+        {% for s in signoffs %}
+        <li class="made-one{% if not s.in_date %} made-stale{% endif %}" data-signoff="{{ s.initials }}" data-status="{{ s.status }}" data-in-date="{{ 'yes' if s.in_date else 'no' }}">
+          <p class="made-line">{{ status_mark(s.status) }} <b class="made-who">{{ s.initials }}</b> <span class="made-when">{{ moment(s.created_at) }}</span></p>
+          {% if s.note %}<p class="made-note">{{ s.note }}</p>{% endif %}
+          {% if not s.in_date %}<p class="made-stale-note">Made on an earlier version of this record. It no longer counts: the record needs checking again.</p>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="hint">Nobody has signed this record yet.</p>
+      {% endif %}
+    </div>
+  </div>
+  {{ walk('foot') }}
+</section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='app.js') }}" defer></script>{% endblock %}

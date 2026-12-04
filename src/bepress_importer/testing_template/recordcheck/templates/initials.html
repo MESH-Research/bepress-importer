@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Your initials | {% endblock %}
+{% block who %}{% endblock %}
+{% block main %}
+<header class="page-head">
+  <h1>Your initials</h1>
+  <p class="alert" role="alert">{{ error }}</p>
+</header>
+<form class="initials-form" method="post" action="/initials">
+  <input type="hidden" name="next" value="{{ next }}">
+  <p class="form-row">
+    <label for="initials">Initials</label>
+    <input id="initials" name="initials" required maxlength="6" size="6" autocomplete="off" autocapitalize="characters" spellcheck="false" autofocus>
+  </p>
+  <p class="form-actions"><button class="button" type="submit">Use these initials</button></p>
+</form>
+{% endblock %}

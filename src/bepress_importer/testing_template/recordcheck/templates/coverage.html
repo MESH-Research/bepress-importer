@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}Coverage | {% endblock %}
+{% block main %}
+<header class="page-head">
+  <p class="crumbs"><a href="/">Overview</a></p>
+  <h1>What the sample was drawn from</h1>
+  <p class="lede">
+    Each spreadsheet row that the import keeps should have one record on the server.
+    The sample is drawn from the rows that do{% if meta.per_kind and meta.percent %}: at least {{ meta.per_kind }} records, and at least {{ meta.percent }}%, of every series and record type{% endif %}.
+  </p>
+</header>
+
+<div class="table-scroll">
+<table class="plain-table coverage">
+  <thead>
+    <tr>
+      <th scope="col">Collection</th>
+      <th scope="col" class="num">Rows in the workbook</th>
+      <th scope="col" class="num">Rows imported</th>
+      <th scope="col" class="num">Records on the server</th>
+      <th scope="col" class="num">Rows with a record</th>
+      <th scope="col" class="num">In this sample</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for section in sections %}
+    {% if section.heading %}<tr class="coverage-parent"><th scope="rowgroup" colspan="6">{{ section.heading.name }}</th></tr>{% endif %}
+    {% for c in section.collections %}
+    <tr data-coverage="{{ c.slug }}">
+      <th scope="row"><a href="/c/{{ c.slug }}">{{ c.name }}</a>{% if c.workbook %} <span class="hint">{{ c.workbook }}</span>{% endif %}</th>
+      <td class="num">{{ '{:,}'.format(c.rows_read) }}</td>
+      <td class="num">{{ '{:,}'.format(c.rows_kept) }}</td>
+      <td class="num">{{ '{:,}'.format(c.server_records) }}</td>
+      <td class="num">{{ '{:,}'.format(c.matched) }}</td>
+      <td class="num">{{ '{:,}'.format(c.sampled) }}</td>
+    </tr>
+    {% endfor %}
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<section aria-labelledby="rows-without-h">
+  <h2 id="rows-without-h">Rows with no record on the server <span class="hint">({{ rows_without | length }})</span></h2>
+  {% if rows_without %}
+  <div class="table-scroll">
+  <table class="plain-table">
+    <thead><tr><th scope="col">Collection</th><th scope="col">Sheet</th><th scope="col" class="num">Row</th><th scope="col">Id</th><th scope="col">Title</th></tr></thead>
+    <tbody>
+      {% for u in rows_without %}
+      <tr data-unmatched="{{ u.kind }}">
+        <td>{{ names.get(u.collection_slug, u.collection_slug) }}</td>
+        <td>{{ u.sheet or '' }}</td>
+        <td class="num">{{ u.row_number if u.row_number is not none else '' }}</td>
+        <td>{{ u.source_id or '' }}</td>
+        <td>{{ u.title or '' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="hint">Every imported row has its record.</p>
+  {% endif %}
+</section>
+
+<section aria-labelledby="records-without-h">
+  <h2 id="records-without-h">Records on the server with no row <span class="hint">({{ records_without | length }})</span></h2>
+  {% if records_without %}
+  <div class="table-scroll">
+  <table class="plain-table">
+    <thead><tr><th scope="col">Collection</th><th scope="col">Record</th><th scope="col">Title</th></tr></thead>
+    <tbody>
+      {% for u in records_without %}
+      <tr data-unmatched="{{ u.kind }}">
+        <td>{{ names.get(u.collection_slug, u.collection_slug) }}</td>
+        <td>{% if u.server_url | web_address %}<a href="{{ u.server_url }}" target="_blank" rel="noopener noreferrer">{{ u.server_id or u.server_url }}</a>{% else %}{{ u.server_id or '' }}{% endif %}</td>
+        <td>{{ u.title or '' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="hint">Every record on the server has its row.</p>
+  {% endif %}
+</section>
+{% endblock %}

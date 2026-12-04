@@ -1,0 +1,32 @@
+{% macro status_mark(status, words=true) -%}
+<span class="status status-{{ status }}">
+  {%- if status == 'checked' %}<span class="status-glyph" aria-hidden="true">✓</span>{% if words %} Checked{% else %}<span class="sr">Checked</span>{% endif %}
+  {%- elif status == 'problem' %}<span class="status-glyph" aria-hidden="true">!</span>{% if words %} Problem{% else %}<span class="sr">Problem</span>{% endif %}
+  {%- else %}<span class="status-glyph" aria-hidden="true"></span>{% if words %} To do{% else %}<span class="sr">To do</span>{% endif %}
+  {%- endif -%}
+</span>
+{%- endmacro %}
+
+{% macro bar(p) -%}
+<span class="bar" role="img" aria-label="{{ p.checked }} checked, {{ p.problem }} with a problem, {{ p.todo }} to do">
+  {%- if p.checked %}<span class="bar-checked" style="flex-grow: {{ p.checked }}"></span>{% endif -%}
+  {%- if p.problem %}<span class="bar-problem" style="flex-grow: {{ p.problem }}"></span>{% endif -%}
+  {%- if p.todo or not p.total %}<span class="bar-todo" style="flex-grow: {{ p.todo or 1 }}"></span>{% endif -%}
+</span>
+{%- endmacro %}
+
+{% macro counts(p) -%}
+<span class="counts">
+  <span class="count count-checked"><b>{{ '{:,}'.format(p.checked) }}</b> checked</span>
+  <span class="count count-problem"><b>{{ '{:,}'.format(p.problem) }}</b> {{ 'problem' if p.problem == 1 else 'problems' }}</span>
+  <span class="count count-todo"><b>{{ '{:,}'.format(p.todo) }}</b> to do</span>
+</span>
+{%- endmacro %}
+
+{% macro progress_attrs(slug, p) -%}
+data-progress="{{ slug }}" data-total="{{ p.total }}" data-checked="{{ p.checked }}" data-problem="{{ p.problem }}" data-todo="{{ p.todo }}"
+{%- endmacro %}
+
+{% macro moment(stamp) -%}
+<time datetime="{{ stamp }}">{{ stamp | when }}</time>
+{%- endmacro %}

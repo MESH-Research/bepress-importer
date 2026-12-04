@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% from "_parts.html" import bar, counts, progress_attrs, status_mark %}
+{% block title %}{{ collection.name }} | {% endblock %}
+{% block main %}
+<header class="page-head">
+  <p class="crumbs"><a href="/">Overview</a></p>
+  <h1>{{ collection.name }}</h1>
+  <div class="collection-progress" {{ progress_attrs(collection.slug, progress) }}>
+    {{ bar(progress) }}
+    {{ counts(progress) }}
+  </div>
+</header>
+
+<form class="filters" method="get" action="/c/{{ collection.slug }}">
+  <label>Show
+    <select name="status">
+      <option value="">every record</option>
+      <option value="todo"{% if chosen.status == 'todo' %} selected{% endif %}>to do</option>
+      <option value="checked"{% if chosen.status == 'checked' %} selected{% endif %}>checked</option>
+      <option value="problem"{% if chosen.status == 'problem' %} selected{% endif %}>with a problem</option>
+    </select>
+  </label>
+  <label>Series
+    <select name="series">
+      <option value="">all</option>
+      {% for name in series %}
+      <option value="{{ name }}"{% if chosen.series == name %} selected{% endif %}>{{ name }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Type
+    <select name="type">
+      <option value="">all</option>
+      {% for id, label in types %}
+      <option value="{{ id }}"{% if chosen.type == id %} selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <button type="submit">Show</button>
+  {% if chosen.status or chosen.series or chosen.type %}<a class="filters-clear" href="/c/{{ collection.slug }}">Show everything</a>{% endif %}
+</form>
+
+{% if not groups %}
+<p class="empty">No record matches. <a href="/c/{{ collection.slug }}">Show every record of this collection.</a></p>
+{% endif %}
+
+{% for group in groups %}
+<details class="group" open data-group data-series="{{ group.series }}" data-type="{{ group.type }}" data-count="{{ group.rows | length }}">
+  <summary>
+    <span class="group-name"><span class="group-series">{{ group.series }}</span> <span class="group-type">{{ group.label }}</span></span>
+    <span class="group-counts">
+      {{ group.rows | length }} {{ 'record' if group.rows | length == 1 else 'records' }}{% if group.counts.checked %}, {{ group.counts.checked }} checked{% endif %}{% if group.counts.problem %}, {{ group.counts.problem }} with a problem{% endif %}{% if group.counts.todo and (group.counts.checked or group.counts.problem) %}, {{ group.counts.todo }} to do{% endif %}
+    </span>
+  </summary>
+  <ol class="records">
+    {% for row in group.rows %}
+    <li class="record-row" data-record="{{ row.record.id }}" data-status="{{ row.status }}">
+      {{ status_mark(row.status, words=false) }}
+      <a class="record-title" href="/r/{{ row.record.id }}">{{ row.record.title or 'Untitled' }}</a>
+      <span class="record-where">row {{ row.record.row_number }}</span>
+      <span class="record-signers">
+        {%- for s in row.signers %}<span class="signer signer-{{ s.status }}">{{ s.initials }}</span>{% endfor -%}
+      </span>
+    </li>
+    {% endfor %}
+  </ol>
+</details>
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,477 @@
+"""The pages: overview, collections, records, problems, coverage, sign-off."""
+
+from __future__ import annotations
+
+import csv
+import io
+import os
+import re
+from dataclasses import dataclass
+from datetime import datetime
+
+from flask import Flask, Response, abort, g, redirect, render_template, request, url_for
+from markupsafe import Markup, escape
+
+from .auth import allowed
+from .data import Collection, DataFile, DataFileMissing, Record, neighbours
+from .signoffs import (
+    CHECKED,
+    PROBLEM,
+    TODO,
+    WITHDRAWN,
+    SignoffError,
+    Signoffs,
+    SignoffsUnavailable,
+    clean_initials,
+)
+
+COOKIE = "initials"
+A_YEAR = 60 * 60 * 24 * 365
+FILES_POINTER = "/files"
+STATUSES = (TODO, CHECKED, PROBLEM)
+
+_ADDRESS = re.compile(r"https?://[^\s<>\"']+")
+_TRAILING = ".,;:!?)]}"
+
+EXPORT_COLUMNS = (
+    "record_key",
+    "collection",
+    "series",
+    "type",
+    "title",
+    "row_number",
+    "server_url",
+    "initials",
+    "status",
+    "note",
+    "created_at",
+    "in_date",
+)
+
+
+@dataclass(frozen=True)
+class Section:
+    """Collections shown together: under their parent's name, or under none."""
+
+    heading: Collection | None
+    collections: tuple[Collection, ...]
+
+
+def sections(collections: list[Collection]) -> list[Section]:
+    """The collections as they are listed: a parent that holds no records of
+    its own is the heading of its children, not a row among them."""
+    slugs = {c.slug for c in collections}
+    children: dict[str | None, list[Collection]] = {}
+    for c in collections:
+        parent = c.parent_slug if c.parent_slug in slugs else None
+        children.setdefault(parent, []).append(c)
+
+    def descendants(slug: str) -> list[Collection]:
+        found = []
+        for child in children.get(slug, []):
+            found.append(child)
+            found.extend(descendants(child.slug))
+        return found
+
+    made: list[Section] = []
+    for top in children.get(None, []):
+        below = descendants(top.slug)
+        has_records = bool(top.workbook) or top.sampled > 0
+        if below:
+            rows = ([top] if has_records else []) + below
+            made.append(Section(top, tuple(rows)))
+        elif made and made[-1].heading is None:
+            made[-1] = Section(None, (*made[-1].collections, top))
+        else:
+            made.append(Section(None, (top,)))
+    return made
+
+
+def linked(text) -> Markup:
+    """Text with the web addresses in it made into links. Everything else,
+    markup included, stays text."""
+    text = "" if text is None else str(text)
+    parts = []
+    at = 0
+    for found in _ADDRESS.finditer(text):
+        address = found.group().rstrip(_TRAILING)
+        end = found.start() + len(address)
+        parts.append(escape(text[at : found.start()]))
+        parts.append(
+            Markup('<a href="{0}" target="_blank" rel="noopener noreferrer">{0}</a>').format(
+                address
+            )
+        )
+        at = end
+    parts.append(escape(text[at:]))
+    return Markup("").join(parts)
+
+
+def web_address(url) -> str | None:
+    """The address, if it is one a link may point at."""
+    if isinstance(url, str) and url.startswith(("http://", "https://")):
+        return url
+    return None
+
+
+def file_size(size) -> str:
+    """A number of bytes as a person reads it: 2.3 MB."""
+    if not isinstance(size, int | float) or size < 0:
+        return ""
+    amount = float(size)
+    for unit in ("bytes", "KB", "MB", "GB", "TB"):
+        if amount < 1024 or unit == "TB":
+            break
+        amount /= 1024
+    if unit == "bytes":
+        return f"{int(amount)} bytes"
+    return f"{amount:.1f} {unit}" if amount < 10 else f"{amount:.0f} {unit}"
+
+
+def when(stamp) -> str:
+    """An ISO 8601 time as a person reads it: 30 Nov 2026, 09:15 UTC."""
+    try:
+        moment = datetime.fromisoformat(stamp)
+    except (TypeError, ValueError):
+        return str(stamp or "")
+    zone = " UTC" if moment.utcoffset() is not None and not moment.utcoffset() else ""
+    return f"{moment.day} {moment:%b %Y, %H:%M}{zone}"
+
+
+def _local(target: str | None) -> str:
+    """Where to go back to on this site; the front page if `target` leads off it."""
+    if not target or not target.startswith("/") or target.startswith("//") or "\\" in target:
+        return "/"
+    return target
+
+
+_PLAIN = Markup(
+    "<!doctype html>\n"
+    '<html lang="en"><head><meta charset="utf-8">'
+    '<meta name="viewport" content="width=device-width, initial-scale=1">'
+    "<title>{heading}</title></head>"
+    '<body style="font: 1.1rem/1.5 Georgia, serif; max-width: 34rem; margin: 15vh auto;'
+    ' padding: 0 1rem"><h1 style="font-size: 1.5rem">{heading}</h1><p>{message}</p></body></html>\n'
+)
+
+
+def _plain(status: int, heading: str, message: str) -> Response:
+    """A page that needs nothing but itself: no data file, no style sheet."""
+    body = _PLAIN.format(heading=heading, message=message)
+    return Response(str(body), status=status, mimetype="text/html")
+
+
+def create_app(
+    data_path: str | None = None,
+    signoffs_path: str | None = None,
+    password: str | None = None,
+    username: str | None = None,
+) -> Flask:
+    """The app. Each argument falls back to its environment variable:
+    `TESTING_DATA`, `TESTING_SIGNOFFS`, `TESTING_PASSWORD`, `TESTING_USERNAME`.
+    """
+    app = Flask(__name__)
+    data = DataFile(data_path or os.environ.get("TESTING_DATA") or "data/testing.sqlite3")
+    signoffs = Signoffs(
+        signoffs_path or os.environ.get("TESTING_SIGNOFFS") or "/data/signoffs.sqlite3"
+    )
+    password = password or os.environ.get("TESTING_PASSWORD") or ""
+    username = username or os.environ.get("TESTING_USERNAME") or None
+
+    app.jinja_env.filters["linked"] = linked
+    app.jinja_env.filters["web_address"] = web_address
+    app.jinja_env.filters["file_size"] = file_size
+    app.jinja_env.filters["when"] = when
+    app.jinja_env.trim_blocks = True
+    app.jinja_env.lstrip_blocks = True
+
+    # --- who gets in ---------------------------------------------------------
+
+    @app.before_request
+    def let_in():
+        if request.endpoint == "healthz":
+            return None
+        if not password:
+            return _plain(
+                503,
+                "No password has been set",
+                "Set TESTING_PASSWORD in the environment of this app and start it again."
+                " Until then nothing is shown.",
+            )
+        if not allowed(request.authorization, password, username):
+            response = _plain(
+                401, "A password is needed", "Ask whoever sent you this address for it."
+            )
+            response.headers["WWW-Authenticate"] = 'Basic realm="Record check", charset="UTF-8"'
+            return response
+        if request.method == "POST" and request.headers.get("Sec-Fetch-Site") == "cross-site":
+            abort(403)
+        return None
+
+    @app.after_request
+    def never_stale(response):
+        if request.endpoint != "static":
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.errorhandler(DataFileMissing)
+    def no_data(error):
+        return _plain(
+            503,
+            "There is no data to check",
+            f"{error} Make it with `bepress-importer create-testing`, or set TESTING_DATA"
+            " to where it is.",
+        )
+
+    @app.errorhandler(SignoffsUnavailable)
+    def no_signoffs(error):
+        return _plain(
+            503,
+            "The sign-offs cannot be read or written",
+            f"{error} Set TESTING_SIGNOFFS to a file in a directory this app may write to.",
+        )
+
+    @app.errorhandler(404)
+    def not_found(error):
+        return render_template("missing.html"), 404
+
+    # --- what every page knows ---------------------------------------------------
+
+    def meta() -> dict[str, str]:
+        if "meta" not in g:
+            try:
+                g.meta = data.meta()
+            except DataFileMissing:
+                return {}
+        return g.meta
+
+    def tester() -> str | None:
+        """The initials in the cookie, if they are initials."""
+        try:
+            return clean_initials(request.cookies.get(COOKIE, ""))
+        except SignoffError:
+            return None
+
+    @app.context_processor
+    def for_every_page():
+        return {
+            "check_title": meta().get("title") or "Import check",
+            "meta": meta(),
+            "tester": tester(),
+            "here": request.full_path.rstrip("?") if request.method == "GET" else request.path,
+        }
+
+    def remember(response, initials: str):
+        response.set_cookie(
+            COOKIE,
+            initials,
+            max_age=A_YEAR,
+            samesite="Lax",
+            httponly=True,
+            secure=request.is_secure,
+        )
+        return response
+
+    # --- the pages -----------------------------------------------------------------
+
+    @app.get("/healthz")
+    def healthz():
+        return Response("ok\n", mimetype="text/plain")
+
+    @app.get("/")
+    def overview():
+        records = data.records()
+        view = signoffs.view(records)
+        listed = sections(data.collections())
+        return render_template(
+            "overview.html",
+            sections=listed,
+            progress={
+                c.slug: view.progress(c.slug) for section in listed for c in section.collections
+            },
+            overall=view.progress(),
+            testers=view.testers(),
+            problems=len(view.problems()),
+        )
+
+    @app.get("/c/<slug>")
+    def collection(slug: str):
+        found = data.collection(slug)
+        if found is None:
+            abort(404)
+        records = data.records(slug)
+        view = signoffs.view(records)
+        chosen = {
+            "status": request.args.get("status", ""),
+            "series": request.args.get("series", ""),
+            "type": request.args.get("type", ""),
+        }
+        if chosen["status"] not in STATUSES:
+            chosen["status"] = ""
+        groups: dict[tuple[str, str], dict] = {}
+        for record in records:
+            status = view.status(record.key)
+            if chosen["status"] and status != chosen["status"]:
+                continue
+            if chosen["series"] and record.series != chosen["series"]:
+                continue
+            if chosen["type"] and record.resource_type != chosen["type"]:
+                continue
+            group = groups.setdefault(
+                (record.series, record.resource_type),
+                {
+                    "series": record.series,
+                    "type": record.resource_type,
+                    "label": record.resource_type_label,
+                    "rows": [],
+                    "counts": {TODO: 0, CHECKED: 0, PROBLEM: 0},
+                },
+            )
+            group["counts"][status] += 1
+            group["rows"].append(
+                {
+                    "record": record,
+                    "status": status,
+                    "signers": [s for s in view.current(record.key) if s.in_date],
+                }
+            )
+        return render_template(
+            "collection.html",
+            collection=found,
+            groups=list(groups.values()),
+            shown=sum(len(group["rows"]) for group in groups.values()),
+            progress=view.progress(slug),
+            chosen=chosen,
+            series=list(dict.fromkeys(r.series for r in records)),
+            types=list(dict.fromkeys((r.resource_type, r.resource_type_label) for r in records)),
+        )
+
+    def record_page(record: Record, *, error: str = "", note: str = "", status: int = 200):
+        siblings = data.records(record.collection_slug)
+        view = signoffs.view(siblings)
+        made = view.current(record.key)
+        who = tester()
+        letters = {cell["column"]: cell.get("letter", "") for cell in record.cells}
+        anchors = {}
+        for number, field in enumerate(record.fields, start=1):
+            anchors.setdefault(field.get("pointer"), f"field-{number}")
+        if record.files:
+            anchors[FILES_POINTER] = "files"
+        return (
+            render_template(
+                "record.html",
+                record=record,
+                collection=data.collection(record.collection_slug),
+                status=view.status(record.key),
+                signoffs=made,
+                mine=next((s for s in made if s.initials == who), None),
+                near=neighbours(siblings, record.id, view.statuses()),
+                letters=letters,
+                anchors=anchors,
+                files_pointer=FILES_POINTER,
+                show_media=not record.files_note,
+                error=error,
+                note=note,
+            ),
+            status,
+        )
+
+    @app.get("/r/<int:record_id>")
+    def record(record_id: int):
+        found = data.record(record_id)
+        if found is None:
+            abort(404)
+        return record_page(found)
+
+    @app.post("/r/<int:record_id>/signoff")
+    def signoff(record_id: int):
+        found = data.record(record_id)
+        if found is None:
+            abort(404)
+        typed = request.form.get("initials", "").strip()
+        status = request.form.get("status", "")
+        note = request.form.get("note", "")
+        try:
+            who = clean_initials(typed) if typed else tester()
+            if not who:
+                raise SignoffError("Type your initials, so that the sign-off has a name on it.")
+            standing = signoffs.view([found]).current(found.key)
+            if status != WITHDRAWN or any(s.initials == who for s in standing):
+                signoffs.add(found, who, status, note)
+        except SignoffError as refused:
+            return record_page(found, error=str(refused), note=note, status=400)
+        response = redirect(url_for("record", record_id=found.id) + "#signoffs", code=303)
+        return remember(response, who) if typed else response
+
+    @app.post("/initials")
+    def initials():
+        try:
+            who = clean_initials(request.form.get("initials", ""))
+        except SignoffError as refused:
+            return (
+                render_template(
+                    "initials.html",
+                    error=str(refused),
+                    next=_local(request.form.get("next")),
+                ),
+                400,
+            )
+        return remember(redirect(_local(request.form.get("next")), code=303), who)
+
+    @app.get("/problems")
+    def problems():
+        view = signoffs.view(data.records())
+        names = {c.slug: c.name for c in data.collections()}
+        return render_template("problems.html", problems=view.problems(), names=names)
+
+    @app.get("/export.csv")
+    def export():
+        view = signoffs.view(data.records())
+        names = {c.slug: c.name for c in data.collections()}
+        out = io.StringIO()
+        writer = csv.writer(out)
+        writer.writerow(EXPORT_COLUMNS)
+        for made, record in view.rows():
+            about = (
+                (
+                    names.get(record.collection_slug, record.collection_slug),
+                    record.series,
+                    record.resource_type_label,
+                    record.title,
+                    record.row_number,
+                    record.server_url,
+                )
+                if record is not None
+                else ("", "", "", "", "", "")
+            )
+            writer.writerow(
+                (
+                    made.record_key,
+                    *about,
+                    made.initials,
+                    made.status,
+                    made.note,
+                    made.created_at,
+                    "yes" if made.in_date else "no",
+                )
+            )
+        name = re.sub(r"[^A-Za-z0-9_-]+", "-", meta().get("manifest", "")).strip("-")
+        response = Response(out.getvalue(), mimetype="text/csv")
+        response.headers["Content-Disposition"] = (
+            f'attachment; filename="{name or "import"}-sign-offs.csv"'
+        )
+        return response
+
+    @app.get("/coverage")
+    def coverage():
+        unmatched = data.unmatched()
+        names = {c.slug: c.name for c in data.collections()}
+        return render_template(
+            "coverage.html",
+            sections=sections(data.collections()),
+            names=names,
+            rows_without=[u for u in unmatched if u.kind == "row-without-record"],
+            records_without=[u for u in unmatched if u.kind == "record-without-row"],
+        )
+
+    return app

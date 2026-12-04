@@ -27,6 +27,10 @@ class SignoffError(ValueError):
     """A sign-off that cannot be recorded; the message says why."""
 
 
+class SignoffsUnavailable(Exception):
+    """The sign-offs file cannot be made, read or written."""
+
+
 @dataclass(frozen=True)
 class Signoff:
     id: int
@@ -170,6 +174,9 @@ class Signoffs:
                 self._made = True
         return sqlite3.connect(self.path, timeout=30)
 
+    def _unavailable(self, error: Exception) -> SignoffsUnavailable:
+        return SignoffsUnavailable(f"The sign-offs file at {self.path} cannot be used: {error}.")
+
     def add(self, record, initials: str, status: str, note: str = "") -> Signoff:
         """Record that a tester checked a record, found a problem, or withdrew.
 
@@ -183,19 +190,25 @@ class Signoffs:
         if status == PROBLEM and not note:
             raise SignoffError("Say what the problem is, so that it can be put right.")
         created_at = datetime.now(UTC).isoformat(timespec="seconds")
-        with closing(self._connect()) as conn, conn:
-            made = conn.execute(
-                "INSERT INTO signoffs (record_key, initials, status, note, fingerprint,"
-                " created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (record.key, initials, status, note, record.fingerprint, created_at),
-            )
-            signoff_id = made.lastrowid
+        try:
+            with closing(self._connect()) as conn, conn:
+                made = conn.execute(
+                    "INSERT INTO signoffs (record_key, initials, status, note, fingerprint,"
+                    " created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    (record.key, initials, status, note, record.fingerprint, created_at),
+                )
+                signoff_id = made.lastrowid
+        except (OSError, sqlite3.Error) as error:
+            raise self._unavailable(error) from error
         return Signoff(
             signoff_id, record.key, initials, status, note, record.fingerprint, created_at, True
         )
 
     def view(self, records) -> SignoffView:
         """The sign-offs as they stand now, read against `records`."""
-        with closing(self._connect()) as conn:
-            rows = conn.execute(f"SELECT {_COLUMNS} FROM signoffs ORDER BY id").fetchall()
+        try:
+            with closing(self._connect()) as conn:
+                rows = conn.execute(f"SELECT {_COLUMNS} FROM signoffs ORDER BY id").fetchall()
+        except (OSError, sqlite3.Error) as error:
+            raise self._unavailable(error) from error
         return SignoffView(records, rows)

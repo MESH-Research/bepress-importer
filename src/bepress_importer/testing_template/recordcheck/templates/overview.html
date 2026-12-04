@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% from "_parts.html" import bar, counts, progress_attrs, moment %}
+{% block main %}
+<header class="page-head">
+  <h1>{{ check_title }}</h1>
+  <p class="lede">
+    A sample of the records imported into
+    {% if meta.server_url %}<a href="{{ meta.server_url }}" target="_blank" rel="noopener noreferrer">{{ meta.server_url | replace('https://', '') | replace('http://', '') }}</a>{% else %}the repository{% endif %},
+    each beside the spreadsheet row it was made from.
+    {% if meta.generated_at %}The sample was taken on {{ moment(meta.generated_at) }}.{% endif %}
+  </p>
+</header>
+
+<section class="overall" {{ progress_attrs('all', overall) }} aria-labelledby="overall-h">
+  <h2 id="overall-h">Progress</h2>
+  <p class="overall-figure">
+    <b>{{ '{:,}'.format(overall.checked + overall.problem) }}</b> of {{ '{:,}'.format(overall.total) }} records looked at
+  </p>
+  {{ bar(overall) }}
+  {{ counts(overall) }}
+</section>
+
+<section aria-labelledby="collections-h">
+  <h2 id="collections-h">Collections</h2>
+  <p class="hint">Choose a collection, open a record, compare the two sides, and sign it off.</p>
+  {% for section in sections %}
+  {% if section.heading %}<h3 class="parent-name">{{ section.heading.name }}</h3>{% endif %}
+  <ul class="collections">
+    {% for c in section.collections %}
+    {% set p = progress[c.slug] %}
+    <li class="collection-row" {{ progress_attrs(c.slug, p) }}>
+      <a class="collection-name" href="/c/{{ c.slug }}">{{ c.name }}</a>
+      <span class="collection-size">{{ '{:,}'.format(p.total) }} {{ 'record' if p.total == 1 else 'records' }}</span>
+      {{ bar(p) }}
+      {{ counts(p) }}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endfor %}
+</section>
+
+<div class="pair">
+  <section aria-labelledby="testers-h">
+    <h2 id="testers-h">Who has signed</h2>
+    {% if testers %}
+    <table class="plain-table">
+      <thead><tr><th scope="col">Initials</th><th scope="col" class="num">Checked</th><th scope="col" class="num">Problems</th></tr></thead>
+      <tbody>
+        {% for t in testers %}
+        <tr data-tester="{{ t.initials }}" data-checked="{{ t.checked }}" data-problem="{{ t.problem }}">
+          <th scope="row">{{ t.initials }}</th><td class="num">{{ t.checked }}</td><td class="num">{{ t.problem }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="hint">Nobody has signed a record yet.</p>
+    {% endif %}
+  </section>
+  <section aria-labelledby="more-h">
+    <h2 id="more-h">Results</h2>
+    <ul class="links">
+      <li><a href="/problems">Problems found</a> <span class="hint">({{ problems }})</span></li>
+      <li><a href="/export.csv">Every sign-off, as a spreadsheet (CSV)</a></li>
+      <li><a href="/coverage">What the sample was drawn from</a></li>
+    </ul>
+  </section>
+</div>
+{% endblock %}

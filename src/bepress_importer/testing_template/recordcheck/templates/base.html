@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>{% block title %}{% endblock %}{{ check_title }}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+{% block head %}{% endblock %}
+</head>
+<body class="{% block body_class %}{% endblock %}">
+<a class="skip" href="#main">Skip to the page</a>
+<header class="masthead">
+  <a class="masthead-title" href="/">{{ check_title }}</a>
+  <nav class="masthead-nav" aria-label="Pages">
+    <a href="/"{% if request.endpoint == 'overview' %} aria-current="page"{% endif %}>Overview</a>
+    <a href="/problems"{% if request.endpoint == 'problems' %} aria-current="page"{% endif %}>Problems</a>
+    <a href="/coverage"{% if request.endpoint == 'coverage' %} aria-current="page"{% endif %}>Coverage</a>
+  </nav>
+  {% block who %}
+  <details class="who">
+    {% if tester %}
+    <summary>Signing as <strong data-signing-as>{{ tester }}</strong><span class="who-change">Not you?</span></summary>
+    {% else %}
+    <summary><span class="who-change">Set your initials</span></summary>
+    {% endif %}
+    <form class="who-form" method="post" action="/initials">
+      <input type="hidden" name="next" value="{{ here }}">
+      <label for="who-initials">Initials</label>
+      <input id="who-initials" name="initials" required maxlength="6" size="6" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      <button type="submit">Use these</button>
+    </form>
+  </details>
+  {% endblock %}
+</header>
+<main id="main" class="{% block main_class %}page{% endblock %}">
+{% block main %}{% endblock %}
+</main>
+{% block scripts %}{% endblock %}
+</body>
+</html>

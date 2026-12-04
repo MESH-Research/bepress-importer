@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "_parts.html" import moment %}
+{% block title %}Problems | {% endblock %}
+{% block main %}
+<header class="page-head">
+  <p class="crumbs"><a href="/">Overview</a></p>
+  <h1>Problems found</h1>
+  <p class="lede">Every record a tester has signed as having a problem. <a href="/export.csv">Download every sign-off as a spreadsheet (CSV).</a></p>
+</header>
+{% if problems %}
+<ul class="problems">
+  {% for record, s in problems %}
+  <li class="problem" data-problem>
+    <p class="problem-record"><a href="/r/{{ record.id }}">{{ record.title or 'Untitled' }}</a></p>
+    <p class="problem-note">{{ s.note }}</p>
+    <p class="problem-facts">
+      <b>{{ s.initials }}</b>, {{ moment(s.created_at) }}.
+      {{ names.get(record.collection_slug, record.collection_slug) }}, {{ record.series }}, row {{ record.row_number }} of {{ record.workbook }}.
+    </p>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="empty">No problems have been reported.</p>
+{% endif %}
+{% endblock %}
