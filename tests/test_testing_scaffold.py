@@ -105,6 +105,20 @@ class TestCheckingTheTarget:
     def test_a_path_given_as_text_is_taken(self, tmp_path):
         check_target(str(tmp_path / "new"))
 
+    def test_a_link_to_nothing_in_the_folders_place_is_refused(self, tmp_path):
+        (tmp_path / "dangling").symlink_to(tmp_path / "gone")
+        with pytest.raises(ScaffoldError, match="dangling"):
+            check_target(tmp_path / "dangling")
+        assert (tmp_path / "dangling").is_symlink()
+        assert not (tmp_path / "gone").exists()
+
+    def test_a_link_to_a_file_in_the_folders_place_is_refused(self, tmp_path):
+        (tmp_path / "a-file").write_text("a file")
+        (tmp_path / "link").symlink_to(tmp_path / "a-file")
+        with pytest.raises(ScaffoldError, match="link"):
+            check_target(tmp_path / "link")
+        assert (tmp_path / "a-file").read_text() == "a file"
+
 
 class TestWritingTheApp:
     def test_every_file_of_the_template_is_copied(self, tmp_path, template):
@@ -126,6 +140,27 @@ class TestWritingTheApp:
         assert not (target / "recordcheck/stray.pyc").exists()
         assert not (target / ".venv").exists()
         assert not (target / ".env").exists()
+
+    def test_what_tools_leave_in_the_template_is_not_copied(self, tmp_path, template):
+        put(template, {
+            ".pytest_cache/v/cache/lastfailed": "{}",
+            ".ruff_cache/0.8.0/1234": b"\x00",
+            "recordcheck/.mypy_cache/3.12/app.data.json": "{}",
+            "recordcheck.egg-info/PKG-INFO": "Name: recordcheck\n",
+            ".git/config": "[core]\n",
+        })
+        target = tmp_path / "out"
+        write(target, template)
+        for name in (".pytest_cache", ".ruff_cache", "recordcheck/.mypy_cache",
+                     "recordcheck.egg-info", ".git"):
+            assert not (target / name).exists(), name
+        assert (target / "recordcheck/app.py").is_file()
+
+    def test_writing_to_a_link_to_nothing_is_refused(self, tmp_path, template):
+        (tmp_path / "dangling").symlink_to(tmp_path / "gone")
+        with pytest.raises(ScaffoldError, match="dangling"):
+            write(tmp_path / "dangling", template)
+        assert not (tmp_path / "gone").exists()
 
     def test_data_in_the_template_is_not_copied(self, tmp_path, template):
         target = tmp_path / "out"
@@ -252,6 +287,40 @@ class TestWritingItAgain:
         (target / MARKER).write_text(json.dumps(marker), encoding="utf-8")
         write(target, template)
         assert (tmp_path / "outside.txt").read_text() == "not the folder's"
+
+    @pytest.mark.parametrize("listed", [
+        ".env", "./.env", "recordcheck/../.env", ".git/config", ".git/objects/ab/cdef",
+        "data/testing.sqlite3", "notes/../notes/export.csv", "{target}/notes/export.csv",
+        "{target}/.env", MARKER,
+    ])
+    def test_a_marker_edited_by_hand_gets_nothing_of_the_owners_removed(
+        self, target, template, listed
+    ):
+        marker = json.loads((target / MARKER).read_text(encoding="utf-8"))
+        marker["files"].append(listed.replace("{target}", str(target)))
+        (target / MARKER).write_text(json.dumps(marker), encoding="utf-8")
+        before = tree(target)
+        data_file = write(target, template)
+        after = tree(target)
+        for name in (".env", ".git/config", ".git/objects/ab/cdef", "notes/export.csv",
+                     "data/testing.sqlite3"):
+            assert after[name] == before[name], name
+        assert data_file.read_bytes() == b"the first data"
+
+    def test_what_no_copy_could_have_written_is_not_removed(self, target, template):
+        kept = {
+            "recordcheck/__pycache__/app.cpython-312.pyc": b"\x00cache",
+            ".venv/lib/site.py": "import this\n",
+            "signoffs.sqlite3": b"sign-offs",
+            "data/signoffs.sqlite3": b"sign-offs",
+        }
+        put(target, kept)
+        marker = json.loads((target / MARKER).read_text(encoding="utf-8"))
+        marker["files"] += [*kept, "", 7, None]
+        (target / MARKER).write_text(json.dumps(marker), encoding="utf-8")
+        write(target, template)
+        for name in kept:
+            assert (target / name).is_file(), name
 
     def test_a_marker_that_cannot_be_read_does_not_stop_the_copy(self, target, template):
         (target / MARKER).write_text("not json", encoding="utf-8")

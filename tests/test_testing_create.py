@@ -671,6 +671,17 @@ class TestRefusals:
         assert tree(world.target) == {"notes.txt": b"mine"}
         assert world.server.requests == []
 
+    def test_a_link_to_nothing_in_the_folders_place_is_refused_before_anything_is_asked(
+        self, world, tmp_path
+    ):
+        world.target.symlink_to(tmp_path / "gone")
+        report, _ = run(world)
+        assert not report.success
+        assert str(world.target) in "\n".join(report.problems)
+        assert world.server.requests == []
+        assert world.target.is_symlink()
+        assert not (tmp_path / "gone").exists()
+
     def test_a_collection_the_server_cannot_list_stops_the_run(self, world):
         del world.server.collections["inst-mini"]
         report, _ = run(world)

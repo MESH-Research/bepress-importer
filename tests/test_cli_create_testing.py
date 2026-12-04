@@ -315,6 +315,15 @@ class TestRefusals:
         assert tree(world.target) == {"notes.txt": b"mine"}
         assert world.server.requests == []
 
+    def test_a_link_to_nothing_in_the_folders_place_is_refused(self, world, tmp_path):
+        world.target.symlink_to(tmp_path / "gone")
+        result = invoke(world)
+        assert result.exit_code != 0
+        assert str(world.target) in result.output
+        assert "Nothing was contacted or written." in result.output
+        assert world.server.requests == []
+        assert not (tmp_path / "gone").exists()
+
     def test_a_manifest_problem_and_a_missing_workbook_are_both_named(self, world):
         manifest = write_manifest(world.files, server="colour = 3")
         (world.files / "mini.csv").unlink()

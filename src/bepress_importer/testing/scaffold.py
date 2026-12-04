@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import shutil
 from fnmatch import fnmatch
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 # The file that marks a folder as one this command made.
 MARKER = ".testing-framework"
@@ -17,9 +17,13 @@ _NAMED = ("README.md", "docker-compose.yml", ".env.example")
 # What a template that has been run where it lies gathers: none of it is the
 # app, and some of it is somebody's data or password. The data folder is the
 # one at the template's root, where the app looks for its data file.
-_SKIPPED_DIRECTORIES = ("__pycache__", ".venv")
+# The same names are never removed from a folder made earlier, whatever its
+# marker says: a copy cannot have written them, so they are the owner's.
+_SKIPPED_DIRECTORIES = ("__pycache__", ".venv", ".git", ".pytest_cache", ".ruff_cache",
+                        ".mypy_cache", "*.egg-info")
 _DATA_DIRECTORY = DATA_FILE.split("/")[0]
-_SKIPPED_FILES = ("*.pyc", "*.sqlite3", "*.sqlite3-*", ".env", MARKER)
+_SKIPPED_FILES = ("*.pyc", "*.sqlite3", "*.sqlite3-*", ".env", ".git", "*.egg-info",
+                  MARKER)
 
 
 class ScaffoldError(Exception):
@@ -36,6 +40,11 @@ def check_target(directory: str | Path) -> None:
     exist, is an empty directory, or holds a MARKER file."""
     directory = Path(directory)
     if not directory.exists():
+        if directory.is_symlink():
+            raise ScaffoldError(
+                f"{directory} is a symbolic link to something that is not there: "
+                "remove it, or name another folder"
+            )
         return
     if not directory.is_dir():
         raise ScaffoldError(f"{directory} is a file, not a folder")
@@ -64,30 +73,45 @@ def _refuse_links(directory: Path, names: list[str]) -> None:
                 )
 
 
+def _is_of_the_app(name: str) -> bool:
+    """Whether `name`, a path from the root of a template or of a folder made
+    from one, is a file a copy writes: a plain path downwards that is none of
+    the things a copy leaves behind."""
+    path = PurePosixPath(name)
+    if not path.parts or path.is_absolute() or Path(name).is_absolute():
+        return False
+    if ".." in path.parts:
+        return False
+    folders = path.parts[:-1]
+    if folders[:1] == (_DATA_DIRECTORY,):
+        return False
+    if any(fnmatch(part, pattern) for part in folders for pattern in _SKIPPED_DIRECTORIES):
+        return False
+    return not any(fnmatch(path.name, pattern) for pattern in _SKIPPED_FILES)
+
+
 def _template_files(template: Path) -> list[str]:
     """The files of the app, by their path from the template's root."""
-    found = []
-    for path in sorted(template.rglob("*")):
-        relative = path.relative_to(template)
-        folders = relative.parts[:-1]
-        if not path.is_file() or any(part in _SKIPPED_DIRECTORIES for part in folders):
-            continue
-        if folders[:1] == (_DATA_DIRECTORY,):
-            continue
-        if any(fnmatch(path.name, pattern) for pattern in _SKIPPED_FILES):
-            continue
-        found.append(relative.as_posix())
-    return found
+    return [
+        name for path in sorted(template.rglob("*"))
+        if path.is_file() and _is_of_the_app(name := path.relative_to(template).as_posix())
+    ]
 
 
 def _earlier_files(directory: Path) -> list[str]:
-    """The files an earlier copy wrote into `directory`, as its marker lists them."""
+    """The files an earlier copy wrote into `directory`, as its marker lists
+    them. The marker is a file anyone can edit: whatever it lists that no
+    copy could have written (`.env`, anything under `.git`, the data file, a
+    path that is absolute or climbs with `..`) is passed over."""
     try:
         marker = json.loads((directory / MARKER).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
     files = marker.get("files") if isinstance(marker, dict) else None
-    return [name for name in files or [] if isinstance(name, str)]
+    return [
+        name for name in (files if isinstance(files, list) else [])
+        if isinstance(name, str) and _is_of_the_app(name)
+    ]
 
 
 def _remove(directory: Path, name: str) -> None:
@@ -108,9 +132,10 @@ def write_app(directory: str | Path, *, name: str, details: dict[str, str],
     """Copy the base app into `directory` and return where the data file goes.
 
     Every file of the template is written (replacing an earlier copy), with
-    nothing of the template's caches (`__pycache__`). Files of an earlier
-    copy that the template no longer has are removed; anything else in the
-    folder (`.git`, `.env`, …) is left as it is. `name` is the manifest's
+    nothing of what tools leave in it (`__pycache__`, `.pytest_cache`,
+    `*.egg-info`, …). Files of an earlier copy that the template no longer
+    has are removed; anything else in the folder (`.git`, `.env`, …) is left
+    as it is, whatever the marker says. `name` is the manifest's
     name: it replaces the placeholder `__NAME__` in the folder's README.md,
     docker-compose.yml and .env.example. `details` is written, as JSON, to
     the MARKER file. The `data/` directory is made; the data file itself is
