@@ -1,3 +1,9 @@
+## 1.12.2 (2026-12-03)
+
+### Fix
+
+- **hard-delete**: remove soft-deleted records along with published ones
+
 ## 1.12.1 (2026-12-02)
 
 ### Fix
