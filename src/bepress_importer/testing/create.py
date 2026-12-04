@@ -12,6 +12,7 @@ import requests
 from bepress_importer.manifest import Manifest
 
 DEFAULT_PER_KIND = 3
+DEFAULT_PERCENT = 10.0
 
 
 @dataclass
@@ -49,6 +50,7 @@ def create_testing(
     api_key: str | None,
     app_directory: str | Path,
     per_kind: int = DEFAULT_PER_KIND,
+    percent: float = DEFAULT_PERCENT,
     seed: str | None = None,
     only: tuple[str, ...] = (),
     withhold: tuple[str, ...] = (),
@@ -59,7 +61,8 @@ def create_testing(
 
     Reads every collection that has a workbook (or only those named in
     `only`, by full slug), reads its records from the server, pairs rows with
-    records, draws `per_kind` of every (collection, series, record type), and
+    records, draws a sample of every (collection, series, record type) (at
+    least `per_kind` records and at least `percent` per cent of them), and
     writes the app and its data file. `seed` defaults to the manifest's name.
     `withhold` are column name patterns whose values are kept out of the data
     file (see `snapshot.write_snapshot`).

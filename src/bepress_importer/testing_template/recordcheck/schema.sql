@@ -6,7 +6,7 @@ CREATE TABLE meta (
     value TEXT NOT NULL
 );
 -- keys: title, manifest, server_url, generated_at (ISO 8601, UTC), per_kind,
--- seed, importer_version
+-- percent, seed, importer_version
 
 CREATE TABLE collections (
     slug           TEXT PRIMARY KEY,

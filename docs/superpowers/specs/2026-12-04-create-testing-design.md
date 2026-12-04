@@ -71,8 +71,11 @@ Martin left the how to the builder; (1) is the builder's call.
 
 ## Decisions made with Martin
 
-- **Sampling:** up to 3 records for every sub-collection × Bepress series ×
-  record type (about 195 records for Bucknell). The number is an option.
+- **Sampling:** from every sub-collection × Bepress series × record type, at
+  least 3 records and at least 10% of its records, whichever is more (about
+  561 records for Bucknell: 400 faculty and staff, 104 theses, 43 student, 14
+  BU Press). Martin first chose a flat 3 per kind, then asked for a much
+  bigger proportion of the bigger groups. Both numbers are options.
 - **Sign-off:** "Checked" or "Problem found" with a note, initials on each;
   several signers per record; a problem list with CSV export.
 - **Deployment:** the generated folder is pushed to a private Git repository
@@ -121,7 +124,7 @@ version).
 
 ```
 bepress-importer create-testing MANIFEST_FILE --app-directory DIR
-    [--per-kind 3] [--seed TEXT] [--only SLUG]... [--withhold PATTERN]...
+    [--per-kind 3] [--percent 10] [--seed TEXT] [--only SLUG]... [--withhold PATTERN]...
     [--api-url URL] [--api-key-env NAME] [--api-key-file FILE]
 ```
 
@@ -172,18 +175,21 @@ else in the block's `collection_column` (the catch-all block names its
 collections from `publication` too), else the block's `collection` name. The record type is
 the server record's `metadata.resource_type.id`.
 
-From each stratum, `--per-kind` records are drawn at random with a generator
-seeded from `--seed` (default: the manifest name) and the stratum's name,
+From a stratum of n records, `--per-kind` records or `--percent` per cent of
+n (rounded up) are drawn, whichever is more. The draw is random, with a
+generator seeded from `--seed` (default: the manifest name) and the stratum's name,
 over the stratum's records in order of their source id. The same manifest, data and seed
 give the same sample, so regenerating keeps the sign-offs meaningful.
-A stratum with fewer records than `--per-kind` gives all it has.
+A stratum with fewer records than that gives all it has. A larger
+`--per-kind` or `--percent` only adds records to the sample a smaller one
+draws, so the sample can be widened later without losing sign-offs.
 
 ### The data file (`data/testing.sqlite3`)
 
 Read-only at run time. Tables (`schema.sql` is authoritative):
 
 - `meta(key, value)`: `title` ("Bucknell import check"), `manifest`,
-  `server_url`, `generated_at`, `per_kind`, `seed`, `importer_version`.
+  `server_url`, `generated_at`, `per_kind`, `percent`, `seed`, `importer_version`.
 - `collections(slug, name, parent_slug, position, workbook, rows_read,
   rows_kept, server_records, matched, sampled, server_url)`; the parent
   collection (no workbook) is a row too, with zero counts.
