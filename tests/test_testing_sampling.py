@@ -161,3 +161,56 @@ def test_the_draw_follows_the_caller_s_order_not_how_the_items_compare():
     words = sample([f"item-{n}" for n in range(200, 0, -1)], stratum=lambda text: A,
                    order=lambda text: int(text.split("-")[1]), per_kind=8, seed="s")
     assert [f"item-{n}" for n in numbers] == words
+
+
+# --- the sample when the records change ---------------------------------------
+#
+# Sign-offs are tied to sampled records and the data is regenerated after
+# fixes and re-imports, so a record coming or going must not redraw the rest.
+
+
+def test_adding_a_record_to_a_large_stratum_keeps_what_was_drawn():
+    before = draw(items_of({A: 1030}), per_kind=3, percent=10)
+    after = draw(items_of({A: 1031}), per_kind=3, percent=10)
+    assert len(before) == 103
+    assert len(set(before) & set(after)) >= 100
+
+
+def test_adding_a_record_anywhere_in_the_order_keeps_what_was_drawn():
+    items = [(A, n) for n in range(2, 2062, 2)]
+    before = draw(items, per_kind=3, percent=10)
+    after = draw([*items, (A, 1)], per_kind=3, percent=10)
+    assert len(before) == 103
+    assert len(set(before) & set(after)) >= 100
+
+
+def test_removing_a_record_that_was_not_drawn_changes_nothing():
+    items = items_of({A: 200, B: 40})
+    before = draw(items, per_kind=10)
+    for gone in [item for item in items if item not in before][:25]:
+        assert draw([item for item in items if item != gone], per_kind=10) == before
+
+
+def test_removing_a_record_that_was_drawn_keeps_all_the_others():
+    items = items_of({A: 200, B: 40})
+    before = draw(items, per_kind=10)
+    for gone in before:
+        after = draw([item for item in items if item != gone], per_kind=10)
+        assert set(before) - {gone} <= set(after)
+        assert per_stratum(after) == {A: 10, B: 10}
+
+
+def test_the_draw_is_the_same_in_every_process():
+    # Exact values on purpose: being the same from one run to the next is the
+    # behaviour. These were worked out once, by hand, from the rule in the
+    # design (rank by SHA-256 of seed, stratum name and order value; take the
+    # lowest), and would differ under anything that varies between processes.
+    found = draw(items_of({A: 40, C: 12}), per_kind=4)
+    assert found == [(C, 5), (C, 9), (C, 10), (C, 12), (A, 6), (A, 26), (A, 30), (A, 36)]
+
+
+def test_the_draw_from_text_ids_is_the_same_in_every_process():
+    items = [(("s",), f"rec-{n}") for n in range(1, 31)]
+    found = sample(items, stratum=lambda item: item[0], order=lambda item: item[1],
+                   per_kind=5, seed="pinned")
+    assert [text for _, text in found] == ["rec-10", "rec-21", "rec-4", "rec-5", "rec-6"]
