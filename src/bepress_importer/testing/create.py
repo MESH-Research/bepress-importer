@@ -35,6 +35,7 @@ from bepress_importer.testing.snapshot import (
     CollectionData,
     match,
     resource_type,
+    usual_mode,
     write_snapshot,
 )
 from bepress_importer.transforms import known_transforms
@@ -332,8 +333,10 @@ def _move_in(made: Path, data_file: Path) -> None:
             shutil.copyfileobj(source, target)
             target.flush()
             os.fsync(target.fileno())
-        # Made for its owner alone; the app may run as somebody else.
-        os.chmod(beside, 0o644)
+        # Made for its owner alone; given what a file made in the ordinary
+        # way has. The container's build copies it for the user the app runs
+        # as, so nothing wider is needed.
+        os.chmod(beside, usual_mode())
         os.replace(beside, data_file)
     finally:
         Path(beside).unlink(missing_ok=True)

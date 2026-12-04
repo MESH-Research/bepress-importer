@@ -147,6 +147,16 @@ def _title(record: dict) -> str:
     return str(_metadata(record).get("title") or "")
 
 
+def usual_mode() -> int:
+    """The permissions a file made in the ordinary way gets: what the umask
+    leaves of read and write for everybody. A file made by `tempfile` is its
+    owner's alone, and is given these when it is finished."""
+    # The umask can only be read by setting it: it is put back at once.
+    umask = os.umask(0)
+    os.umask(umask)
+    return 0o666 & ~umask
+
+
 def write_snapshot(path: str | Path, meta: dict[str, str],
                    collections: list[CollectionData],
                    withhold: tuple[str, ...] = ()) -> None:
@@ -181,8 +191,7 @@ def write_snapshot(path: str | Path, meta: dict[str, str],
             connection.close()
         with open(scratch, "rb") as written:
             os.fsync(written.fileno())
-        # Made for its owner alone; the app may run as somebody else.
-        os.chmod(scratch, 0o644)
+        os.chmod(scratch, usual_mode())
         os.replace(scratch, path)
     finally:
         Path(scratch).unlink(missing_ok=True)

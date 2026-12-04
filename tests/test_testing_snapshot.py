@@ -3,6 +3,7 @@ records in, a SQLite file as recordcheck/schema.sql describes it out."""
 
 import hashlib
 import json
+import os
 import sqlite3
 import stat
 from pathlib import Path
@@ -364,11 +365,16 @@ class TestTheFile:
         connection = written(tmp_path, [parent_collection()])
         assert len(rows_of(connection, "collections")) == 1
 
-    def test_it_can_be_read_by_whoever_runs_the_app(self, tmp_path):
-        # In the container the file belongs to one user and is read by another.
-        write_snapshot(tmp_path / "testing.sqlite3", META, [parent_collection()])
-        mode = stat.S_IMODE((tmp_path / "testing.sqlite3").stat().st_mode)
-        assert mode & 0o444 == 0o444
+    @pytest.mark.parametrize("umask, mode", [(0o077, 0o600), (0o022, 0o644)])
+    def test_it_has_the_permissions_the_umask_asks_for(self, tmp_path, umask, mode):
+        before = os.umask(umask)
+        try:
+            write_snapshot(tmp_path / "testing.sqlite3", META, [parent_collection()])
+            after = os.umask(umask)
+        finally:
+            os.umask(before)
+        assert stat.S_IMODE((tmp_path / "testing.sqlite3").stat().st_mode) == mode
+        assert after == umask
 
     def test_a_write_that_fails_leaves_the_earlier_file_and_nothing_else(self, tmp_path):
         folder = tmp_path / "data"

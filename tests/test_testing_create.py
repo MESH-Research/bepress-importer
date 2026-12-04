@@ -4,6 +4,7 @@ workbooks and a server in, a folder with the app and its data file out."""
 import csv
 import importlib.metadata
 import json
+import os
 import sqlite3
 import stat
 from collections import Counter
@@ -277,10 +278,28 @@ class TestTheFolder:
             "testing.sqlite3",
         ]
 
-    def test_the_data_file_can_be_read_by_whoever_runs_the_app(self, world):
-        run(world)
-        mode = stat.S_IMODE((world.target / DATA_FILE).stat().st_mode)
-        assert mode & 0o444 == 0o444
+    @pytest.mark.parametrize("umask, mode", [
+        (0o077, 0o600), (0o022, 0o644), (0o027, 0o640), (0o002, 0o664),
+    ])
+    def test_the_data_file_has_the_permissions_the_umask_asks_for(self, world, umask, mode):
+        before = os.umask(umask)
+        try:
+            run(world)
+            after = os.umask(umask)
+        finally:
+            os.umask(before)
+        assert stat.S_IMODE((world.target / DATA_FILE).stat().st_mode) == mode
+        assert after == umask  # the run leaves the umask as it found it
+
+    def test_a_data_file_made_again_takes_the_umask_of_the_day(self, world):
+        before = os.umask(0o022)
+        try:
+            run(world)
+            os.umask(0o077)
+            run(world)
+        finally:
+            os.umask(before)
+        assert stat.S_IMODE((world.target / DATA_FILE).stat().st_mode) == 0o600
 
     def test_nothing_on_the_server_is_changed(self, world):
         run(world)
