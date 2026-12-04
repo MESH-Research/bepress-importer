@@ -172,7 +172,7 @@ def convert(
               help="Machine-readable output: no pretty-printing, no color.")
 def show(input_file: str, profile_path: str, record_id: str, as_of: str | None,
          plain: bool) -> None:
-    """Dump one record's converted metadata straight from an export.
+    """Dump a record's converted metadata straight from an export.
 
     Converts the row on the fly — it need not appear in any conversion
     output — and prints its KC Works JSON to stdout, with required-but-empty
@@ -238,7 +238,7 @@ def _findings_for(wrangled, rule_names, record_id, as_of):
 @click.option("--record", "record_id", default=None)
 @click.option("--as-of", default=None)
 def check(data_dir, log_path, rule_names, record_id, as_of) -> None:
-    """Run validation rules read-only; exit 1 if there are findings."""
+    """Run validation rules read-only; exit 1 on any finding."""
     from bepress_importer.wrangle.session import render_finding
 
     _, _, wrangled = _current_state(data_dir, log_path)
@@ -762,49 +762,26 @@ def hard_delete_command(collection_slug, confirmed, production_confirmed, cascad
         raise SystemExit(1)
 
 
-@cli.command("import")
-@click.argument("manifest_file", type=click.Path(exists=True, dir_okay=False))
-@click.option("--dry-run", is_flag=True,
-              help="Create, change and upload nothing: look the collections up, run "
-                   "the conversions, and say what would be sent. Needs no key.")
-@click.option("--api-url", default=None,
-              help="The KC Works instance (overrides [server] url in the manifest).")
-@click.option("--api-key-env", default=None,
-              help="Environment variable holding the bearer token (overrides the "
-                   "manifest; default: KCWORKS_IMPORT_API_KEY).")
-@click.option("--api-key-file", type=click.Path(dir_okay=False), default=None,
-              help="Read the bearer token from this file (overrides the manifest).")
-@click.option("--only", "only", multiple=True, metavar="SLUG",
-              help="Convert and upload only this collection (repeatable; the slug as "
-                   "it is on the server). Every collection is still checked.")
-@click.option("--yes-i-want-to-run-this-on-production", "production_confirmed",
-              is_flag=True,
-              help="Required for a real run when the instance is works.hcommons.org.")
-def import_command(manifest_file, dry_run, api_url, api_key_env, api_key_file, only,
-                   production_confirmed) -> None:
-    """Run a whole import from a manifest.
+def _checked_manifest(manifest_file, api_url, api_key_env, api_key_file, only,
+                      doing: str = "run", also=None):
+    """The manifest of a command that works from one, checked before anything
+    is contacted or written: (manifest, server, key file, key variable).
 
-    Makes the collections and sub-collections that are missing on the
-    server, converts each collection's workbook, and uploads every converted
-    record file into its collection. Writes a run log, a list of everything
-    that did not get in, and a summary under the manifest's output
-    directory, and exits non-zero if anything failed.
+    Every problem is found before any is reported: the manifest's own, the
+    files it names, the server and --only; then whatever `also` returns (one
+    line for each further thing in the command's way). Raises
+    click.ClickException naming them all.
     """
-    import os
     from dataclasses import replace
 
-    from bepress_importer.hard_delete import is_production
     from bepress_importer.manifest import (
         ManifestError,
         expand,
         load_manifest,
         missing_paths,
     )
-    from bepress_importer.pipeline import run_manifest
     from bepress_importer.upload import API_KEY_ENV
 
-    # Every problem is found before any is reported: the manifest's own, the
-    # files it names, the server and --only.
     problems: list[str] = []
     try:
         manifest = load_manifest(manifest_file)
@@ -843,12 +820,67 @@ def import_command(manifest_file, dry_run, api_url, api_key_env, api_key_file, o
                 f"--only {slug}: not a collection of the manifest "
                 f"(they are {', '.join(known)})"
             )
+    if also is not None:
+        problems += also()
     if problems:
         raise click.ClickException(
-            f"{manifest_file} cannot be run:\n"
+            f"{manifest_file} cannot be {doing}:\n"
             + "\n".join(f"  - {problem}" for problem in problems)
             + "\nNothing was contacted or written."
         )
+    return manifest, api_url, key_file, key_env
+
+
+def _api_key_if_at_hand(key_file: str | None, key_env: str) -> str | None:
+    """The key for a command that only reads: used if there is one, and done
+    without otherwise."""
+    import os
+
+    if key_file:
+        api_key = Path(key_file).read_text(encoding="utf-8").strip() or None
+        source = f"the file {key_file}"
+    else:
+        api_key = os.environ.get(key_env, "").strip() or None
+        source = f"the environment variable {key_env}"
+    if api_key:
+        _checked_api_key(api_key, source)
+    return api_key
+
+
+@cli.command("import")
+@click.argument("manifest_file", type=click.Path(exists=True, dir_okay=False))
+@click.option("--dry-run", is_flag=True,
+              help="Create, change and upload nothing: look the collections up, run "
+                   "the conversions, and say what would be sent. Needs no key.")
+@click.option("--api-url", default=None,
+              help="The KC Works instance (overrides [server] url in the manifest).")
+@click.option("--api-key-env", default=None,
+              help="Environment variable holding the bearer token (overrides the "
+                   "manifest; default: KCWORKS_IMPORT_API_KEY).")
+@click.option("--api-key-file", type=click.Path(dir_okay=False), default=None,
+              help="Read the bearer token from this file (overrides the manifest).")
+@click.option("--only", "only", multiple=True, metavar="SLUG",
+              help="Convert and upload only this collection (repeatable; the slug as "
+                   "it is on the server). Every collection is still checked.")
+@click.option("--yes-i-want-to-run-this-on-production", "production_confirmed",
+              is_flag=True,
+              help="Required for a real run when the instance is works.hcommons.org.")
+def import_command(manifest_file, dry_run, api_url, api_key_env, api_key_file, only,
+                   production_confirmed) -> None:
+    """Run a whole import from a manifest.
+
+    Makes the collections and sub-collections that are missing on the
+    server, converts each collection's workbook, and uploads every converted
+    record file into its collection. Writes a run log, a list of everything
+    that did not get in, and a summary under the manifest's output
+    directory, and exits non-zero if anything failed.
+    """
+    from bepress_importer.hard_delete import is_production
+    from bepress_importer.pipeline import run_manifest
+
+    manifest, api_url, key_file, key_env = _checked_manifest(
+        manifest_file, api_url, api_key_env, api_key_file, only,
+    )
     if is_production(api_url) and not dry_run and not production_confirmed:
         raise click.ClickException(
             f"{api_url} is the PRODUCTION instance. To import into it, also pass "
@@ -857,15 +889,7 @@ def import_command(manifest_file, dry_run, api_url, api_key_env, api_key_file, o
         )
 
     if dry_run:
-        # A dry run uses a key if one is at hand, and goes without otherwise.
-        if key_file:
-            api_key = Path(key_file).read_text(encoding="utf-8").strip() or None
-            source = f"the file {key_file}"
-        else:
-            api_key = os.environ.get(key_env, "").strip() or None
-            source = f"the environment variable {key_env}"
-        if api_key:
-            _checked_api_key(api_key, source)
+        api_key = _api_key_if_at_hand(key_file, key_env)
     else:
         api_key = _read_api_key(key_env, key_file, None)
         if not api_key:
@@ -877,4 +901,77 @@ def import_command(manifest_file, dry_run, api_url, api_key_env, api_key_file, o
         manifest, api_url=api_url, api_key=api_key, dry_run=dry_run, only=tuple(only),
     )
     if not report.success:
+        raise SystemExit(1)
+
+
+@cli.command("create-testing")
+@click.argument("manifest_file", type=click.Path(exists=True, dir_okay=False))
+@click.option("--app-directory", "app_directory", required=True,
+              type=click.Path(file_okay=False),
+              help="The folder to write. A new or empty one is filled; one this "
+                   "command made earlier is refreshed, keeping what was added to it.")
+@click.option("--per-kind", "per_kind", type=click.IntRange(min=0), default=3,
+              show_default=True,
+              help="Records to sample of every kind (collection, series and record "
+                   "type), at least.")
+@click.option("--percent", type=click.FloatRange(0, 100), default=10, show_default=True,
+              help="Share of every kind to sample, at least. The larger of this and "
+                   "--per-kind is taken.")
+@click.option("--seed", default=None,
+              help="Decides which records are drawn (default: the manifest's name). "
+                   "The same seed draws the same sample.")
+@click.option("--only", "only", multiple=True, metavar="SLUG",
+              help="Read only this collection (repeatable; the slug as it is on the "
+                   "server).")
+@click.option("--withhold", "withhold", multiple=True, metavar="PATTERN",
+              help="Keep the values of these columns out of the folder (repeatable; "
+                   "a column name, * for any run of characters: 'author*_email').")
+@click.option("--api-url", default=None,
+              help="The KC Works instance (overrides [server] url in the manifest).")
+@click.option("--api-key-env", default=None,
+              help="Environment variable holding the bearer token (overrides the "
+                   "manifest; default: KCWORKS_IMPORT_API_KEY).")
+@click.option("--api-key-file", type=click.Path(dir_okay=False), default=None,
+              help="Read the bearer token from this file (overrides the manifest).")
+def create_testing_command(manifest_file, app_directory, per_kind, percent, seed, only,
+                           withhold, api_url, api_key_env, api_key_file) -> None:
+    """Make a folder in which people check a sample of an import.
+
+    Reads each collection's workbook and its records on the server, pairs
+    every row with the record made from it, and writes a small web app (with
+    a Dockerfile) that shows a sample of them side by side for people to
+    sign off. Nothing on the server is changed, and no key is needed: one
+    that is at hand is used, and without it restricted records are not seen.
+
+    The folder holds the client's data: it belongs in a private repository
+    of its own, never in this one.
+    """
+    from bepress_importer import kc_collections
+    from bepress_importer.testing.create import create_testing
+    from bepress_importer.testing.scaffold import ScaffoldError, check_target
+
+    def folder_problems() -> list[str]:
+        try:
+            check_target(app_directory)
+        except ScaffoldError as exc:
+            return [f"--app-directory: {exc}"]
+        return []
+
+    manifest, api_url, key_file, key_env = _checked_manifest(
+        manifest_file, api_url, api_key_env, api_key_file, only, doing="used",
+        also=folder_problems,
+    )
+    report = create_testing(
+        manifest, api_url=api_url, api_key=_api_key_if_at_hand(key_file, key_env),
+        app_directory=app_directory, per_kind=per_kind, percent=percent, seed=seed,
+        only=tuple(only), withhold=tuple(withhold),
+        session=kc_collections.make_session(), echo=click.echo,
+    )
+    if not report.success:
+        click.echo(
+            "The folder was not made:\n"
+            + "\n".join(f"  - {problem}" for problem in report.problems)
+            + "\nNothing was written.",
+            err=True,
+        )
         raise SystemExit(1)
