@@ -208,9 +208,15 @@ def sign(client, record_id, status, note="", **more):
 
 
 def export_rows(client) -> list[dict]:
+    return list(csv.DictReader(io.StringIO(export_text(client))))
+
+
+def export_text(client) -> str:
+    """The export as a spreadsheet program reads it: a byte-order mark at
+    the start says how it is encoded and is not part of the first cell."""
     response = client.get("/export.csv")
     assert response.status_code == 200
-    return list(csv.DictReader(io.StringIO(response.get_data(as_text=True))))
+    return response.get_data().decode("utf-8-sig")
 
 
 # --- the password -------------------------------------------------------------
@@ -1670,7 +1676,7 @@ def test_the_export_is_csv_with_a_header_and_a_line_for_every_action(client):
     sign(client, MEADOWS, "checked", "fine")
 
     response = client.get("/export.csv")
-    lines = list(csv.reader(io.StringIO(response.get_data(as_text=True))))
+    lines = list(csv.reader(io.StringIO(export_text(client))))
 
     assert response.mimetype == "text/csv"
     assert "attachment" in response.headers["Content-Disposition"]
@@ -1687,6 +1693,7 @@ def test_the_export_is_csv_with_a_header_and_a_line_for_every_action(client):
         "note",
         "created_at",
         "in_date",
+        "counts",
     ]
     assert len(lines) == 5
     rows = export_rows(client)
@@ -1705,8 +1712,65 @@ def test_the_export_is_csv_with_a_header_and_a_line_for_every_action(client):
     assert first["server_url"] == f"{fixtures.SERVER}/records/lty7002-x9k2m"
     assert first["note"] == 'the title is cut short, after "roofs"'
     assert first["created_at"].startswith("20")
-    assert {r["in_date"] for r in rows} == {"yes"}
+    assert {r["in_date"] for r in rows} == {"yes"}  # all made on the records as they are
+    assert [r["counts"] for r in rows] == ["no", "no", "no", "yes"]
     assert rows[3]["collection"] == "Theses and dissertations"
+
+
+def test_the_export_marks_only_the_sign_off_that_took_the_place_of_another(client):
+    as_tester(client, "MPE")
+    sign(client, RICH, "checked")
+    sign(client, RICH, "problem", "no abstract")
+
+    rows = export_rows(client)
+
+    assert [(r["status"], r["counts"]) for r in rows] == [("checked", "no"), ("problem", "yes")]
+    assert sum(r["counts"] == "yes" for r in rows) == 1
+    assert page(client.get("/")).one(data_progress="all")["data-problem"] == "1"
+
+
+def test_the_export_marks_nothing_once_a_sign_off_is_withdrawn(client):
+    as_tester(client, "MPE")
+    sign(client, RICH, "checked")
+    sign(client, RICH, "withdrawn")
+
+    assert [r["counts"] for r in export_rows(client)] == ["no", "no"]
+
+
+def test_the_export_marks_each_testers_standing_sign_off(client):
+    as_tester(client, "MPE")
+    sign(client, RICH, "checked")
+    as_tester(client, "JQ")
+    sign(client, RICH, "checked")
+
+    assert [(r["initials"], r["counts"]) for r in export_rows(client)] == [
+        ("MPE", "yes"),
+        ("JQ", "yes"),
+    ]
+
+
+def test_the_export_opens_in_a_spreadsheet_program_with_its_accents_whole(tmp_path, signoffs_path):
+    title = "Études sur les marées à Saint-Malo: ça dépend, naïvement"
+    path = fixtures.build_data_file(
+        tmp_path / "accents" / "testing.sqlite3",
+        collections=[fixtures.collection("solo", "Thèses", 0, workbook="solo.xlsx")],
+        records=[fixtures.record("solo", "1", title=title, series="thèses")],
+    )
+    client = as_tester(make_client(path, signoffs_path), "MPE")
+    sign(client, 1, "problem", "le titre est tronqué")
+
+    response = client.get("/export.csv")
+    body = response.get_data()
+    [row] = csv.DictReader(io.StringIO(body.decode("utf-8-sig")))
+
+    assert body.startswith(b"\xef\xbb\xbf")  # without it Excel reads Windows-1252
+    assert not body.startswith(b"\xef\xbb\xbf\xef\xbb\xbf")
+    assert response.headers["Content-Type"] == "text/csv; charset=utf-8"
+    disposition = response.headers["Content-Disposition"]
+    assert disposition.startswith("attachment") and ".csv" in disposition
+    assert (row["title"], row["collection"], row["series"]) == (title, "Thèses", "thèses")
+    assert row["note"] == "le titre est tronqué"
+    assert row["record_key"] == "solo:1"
 
 
 @pytest.mark.parametrize(
@@ -1765,10 +1829,10 @@ def test_the_export_keeps_sign_offs_whose_record_has_changed_or_gone(
 
     rows = export_rows(later)
 
-    assert [(r["record_key"], r["in_date"]) for r in rows] == [
-        (f"{FACULTY}:7002", "no"),
-        (f"{FACULTY}:7001", "yes"),
-        (f"{PRESS}:9001", "no"),
+    assert [(r["record_key"], r["in_date"], r["counts"]) for r in rows] == [
+        (f"{FACULTY}:7002", "no", "no"),
+        (f"{FACULTY}:7001", "yes", "yes"),
+        (f"{PRESS}:9001", "no", "no"),
     ]
     assert (rows[2]["title"], rows[2]["collection"], rows[2]["row_number"]) == ("", "", "")
     assert page(later.get("/")).one(data_progress="all")["data-checked"] == "1"

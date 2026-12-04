@@ -46,7 +46,8 @@ EXPORT_COLUMNS = (
     "status",
     "note",
     "created_at",
-    "in_date",
+    "in_date",  # made on the record as the data file now holds it
+    "counts",  # decides the record's status: in date, and not replaced or withdrawn
 )
 
 
@@ -552,10 +553,13 @@ def create_app(
                     inert(made.note),
                     made.created_at,
                     "yes" if made.in_date else "no",
+                    "yes" if view.counts(made) else "no",
                 )
             )
         name = re.sub(r"[^A-Za-z0-9_-]+", "-", meta().get("manifest", "")).strip("-")
-        response = Response(out.getvalue(), mimetype="text/csv")
+        # The byte-order mark is for Excel, which otherwise reads the file as
+        # Windows-1252 and garbles every accent.
+        response = Response(out.getvalue().encode("utf-8-sig"), mimetype="text/csv")
         response.headers["Content-Disposition"] = (
             f'attachment; filename="{name or "import"}-sign-offs.csv"'
         )

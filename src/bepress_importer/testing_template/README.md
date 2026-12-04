@@ -94,10 +94,21 @@ in `/data/signoffs.sqlite3` on the volume. Nothing is ever changed or
 removed.
 
 - **Problems** in the app lists every record signed as having a problem.
-- `/export.csv` (linked from the overview) gives every sign-off as a
-  spreadsheet: the record, its collection, series, type, title and row
-  number, the address of the live record, who signed, the status, the note,
-  when, and whether the sign-off still counts.
+- `/export.csv` (linked from the overview) gives every action as a
+  spreadsheet, one row each, oldest first: the record, its collection,
+  series, type, title and row number, the address of the live record, who
+  signed, the status, the note and when. Two last columns say what the row
+  is worth now:
+  - `in_date` is `yes` when the row was made on the record as it is in the
+    sample now, and `no` when the record has changed or left the sample
+    since. It says nothing about later rows.
+  - `counts` is `yes` only for the rows that decide the statuses and the
+    progress shown in the app: a tester's latest row for a record, in date
+    and not a withdrawal. A row that the same tester later replaced or
+    withdrew has `no`. Filter on this column to count what has been checked.
+
+  The file is UTF-8 with a byte-order mark, so Excel opens it with accented
+  letters intact.
 - For a copy of the file itself:
 
   ```sh

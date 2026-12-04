@@ -148,6 +148,13 @@ class SignoffView:
             if signoff.status == PROBLEM
         ]
 
+    def counts(self, signoff: Signoff) -> bool:
+        """Whether an action is one that decides a status: a tester's standing
+        sign-off on a record in the data file, made on its current version."""
+        return signoff.in_date and any(
+            signoff.id == standing.id for standing in self._standing.get(signoff.record_key, ())
+        )
+
     def rows(self) -> list[tuple[Signoff, object | None]]:
         """Every action ever recorded, oldest first, each with its record.
 

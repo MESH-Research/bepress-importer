@@ -525,6 +525,55 @@ def test_the_export_says_which_actions_are_out_of_date(data, store, tmp_path):
     ]
 
 
+def test_only_a_testers_latest_action_on_a_record_counts(data, store):
+    records = by_key(data)
+    store.add(records[fixtures.RICH_KEY], "MPE", "checked")
+    store.add(records[fixtures.RICH_KEY], "MPE", "problem", "no abstract")
+    store.add(records[fixtures.RICH_KEY], "JQ", "checked")
+    store.add(records[f"{FACULTY}:7002"], "MPE", "checked")
+
+    view = store.view(data.records())
+
+    assert [(s.initials, s.status, view.counts(s)) for s, _ in view.rows()] == [
+        ("MPE", "checked", False),
+        ("MPE", "problem", True),
+        ("JQ", "checked", True),
+        ("MPE", "checked", True),
+    ]
+
+
+def test_nothing_counts_once_a_sign_off_is_withdrawn(data, store):
+    record = by_key(data)[fixtures.RICH_KEY]
+    store.add(record, "MPE", "checked")
+    store.add(record, "MPE", "withdrawn")
+
+    view = store.view(data.records())
+
+    assert [view.counts(s) for s, _ in view.rows()] == [False, False]
+
+
+def test_actions_on_an_earlier_version_or_a_record_that_has_gone_do_not_count(
+    data, store, tmp_path
+):
+    records = by_key(data)
+    store.add(records[f"{FACULTY}:7002"], "MPE", "checked")
+    store.add(records[f"{FACULTY}:7003"], "MPE", "checked")
+    store.add(records[f"{PRESS}:9001"], "MPE", "checked")
+    remade = [r for r in fixtures.small_records() if r["collection_slug"] != PRESS]
+    remade[1]["source"][0]["value"] = "Lichens on slate roofs and walls"
+    again = DataFile(
+        fixtures.small_data_file(tmp_path / "again" / "testing.sqlite3", records=remade)
+    )
+
+    view = store.view(again.records())
+
+    assert [(s.record_key, view.counts(s)) for s, _ in view.rows()] == [
+        (f"{FACULTY}:7002", False),
+        (f"{FACULTY}:7003", True),
+        (f"{PRESS}:9001", False),
+    ]
+
+
 def test_sign_offs_for_records_no_longer_in_the_data_file_are_kept_and_ignored(
     data, store, tmp_path
 ):
