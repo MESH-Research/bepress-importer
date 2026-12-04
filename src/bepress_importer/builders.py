@@ -25,6 +25,13 @@ def _get(row: dict[str, str], column: str | None) -> str:
 
 _CLASS_YEAR_RE = re.compile(r"^['‘’`]\d{2}$")
 _EMAIL_RE = re.compile(r"^\S+@\S+\.\S+$")
+# What KC Works takes as an identifier of scheme "email" (its EMAIL_REGEX):
+# an address it would refuse would have the whole record refused.
+_KC_EMAIL_RE = re.compile(
+    r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?"
+    r"(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*"
+)
+_ADDRESS_SPLIT = re.compile(r"[;,\s]+")
 
 
 def _corporate_authors(row: dict[str, str], column: str | None) -> dict[int, str]:
@@ -99,6 +106,15 @@ def build_creators(row: dict[str, str], config: AuthorColumns) -> list[dict]:
                 person_or_org["given_name"] = given
             if lname:
                 person_or_org["family_name"] = lname
+
+        if config.emails:
+            addresses = [
+                {"scheme": "email", "identifier": address}
+                for address in dict.fromkeys(_ADDRESS_SPLIT.split(_get(row, prefix + "email")))
+                if _KC_EMAIL_RE.fullmatch(address)
+            ]
+            if addresses:
+                person_or_org["identifiers"] = addresses
 
         creator: dict = {"person_or_org": person_or_org, "role": {"id": "author"}}
         if institution and not corporate:

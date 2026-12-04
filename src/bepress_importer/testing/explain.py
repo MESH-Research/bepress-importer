@@ -41,7 +41,8 @@ class Explanation:
 
 
 # The parts of an author's name and affiliation that make a creator
-# (`builders.build_creators`); the other author columns are not imported.
+# (`builders.build_creators`); the other author columns are not imported,
+# but for the address, which is when the profile asks for it.
 _AUTHOR_PARTS = ("fname", "mname", "lname", "suffix", "institution", "is_corporate")
 
 # The parts of a record that are one field to a tester however deep a
@@ -153,8 +154,9 @@ def explain_row(profile: Profile, row: KeptRow) -> Explanation:
                 feed(column, pointer)
 
     authors = defaults.authors
+    parts = (*_AUTHOR_PARTS, "email") if authors.emails else _AUTHOR_PARTS
     for n in range(1, authors.max + 1):
-        for part in _AUTHOR_PARTS:
+        for part in parts:
             feed(f"{authors.prefix}{n}_{part}", CREATORS)
     feed(authors.json_column, CREATORS)
     if block.contributors is not None:

@@ -331,3 +331,26 @@ class TestMediaSettings:
     def test_settings_that_cannot_be_used_are_refused(self, tmp_path, body):
         with pytest.raises(ProfileError, match=r"\[media"):
             load_profile(write_profile(tmp_path, body))
+
+
+class TestAuthorEmailSetting:
+    BODY = """
+[profile]
+name = "p"
+
+[defaults.author_columns]
+prefix = "author"
+max = 3
+{setting}
+
+[[sheet]]
+match = "*"
+"""
+
+    def test_a_profile_can_ask_for_authors_addresses(self, tmp_path):
+        path = write_profile(tmp_path, self.BODY.format(setting="emails = true"))
+        assert load_profile(path).defaults.authors.emails is True
+
+    def test_they_are_left_out_unless_it_does(self, tmp_path):
+        path = write_profile(tmp_path, self.BODY.format(setting=""))
+        assert load_profile(path).defaults.authors.emails is False

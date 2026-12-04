@@ -887,3 +887,27 @@ def test_a_blank_cell_s_column_is_still_named(tmp_path):
     assert found.feeds["title"] == ("/metadata/title",)
     assert found.feeds["season"] == ("/metadata/publication_date",)
     assert found.feeds["src_journal"] == (JOURNAL,)
+
+
+EMAILS_HEAD = HEAD + """
+[defaults.author_columns]
+prefix = "author"
+max = 2
+emails = true
+"""
+
+
+def test_an_authors_address_feeds_the_creators_when_the_profile_imports_it(tmp_path):
+    cells = {"context_key": "1", "author1_lname": "Kell", "author1_email": "a@b.edu"}
+
+    found = explain(tmp_path, SHEET, cells, head=EMAILS_HEAD)
+
+    assert found.feeds["author1_email"] == (CREATORS,)
+
+
+def test_an_authors_address_feeds_nothing_when_the_profile_leaves_it_out(tmp_path):
+    cells = {"context_key": "1", "author1_lname": "Kell", "author1_email": "a@b.edu"}
+
+    found = explain(tmp_path, SHEET, cells)
+
+    assert "author1_email" not in found.feeds

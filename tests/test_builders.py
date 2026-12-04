@@ -298,3 +298,55 @@ class TestCreatorPositions:
 
     def test_no_authors_no_positions(self):
         assert creator_positions({}, AUTHORS) == []
+
+
+class TestAuthorEmails:
+    WITH_EMAILS = AuthorColumns(prefix="author", max=5, emails=True)
+
+    def test_an_authors_address_is_an_identifier_of_theirs(self):
+        row = {
+            "author1_fname": "Anna", "author1_lname": "Kell",
+            "author1_email": "akk007@bucknell.edu",
+            "author2_fname": "Joseph", "author2_lname": "Meiser",
+        }
+        first, second = build_creators(row, self.WITH_EMAILS)
+        assert first["person_or_org"]["identifiers"] == [
+            {"scheme": "email", "identifier": "akk007@bucknell.edu"}
+        ]
+        assert "identifiers" not in second["person_or_org"]
+
+    def test_several_addresses_in_one_cell_are_all_kept(self):
+        row = {
+            "author1_fname": "Anna", "author1_lname": "Kell",
+            "author1_email": "akk007@bucknell.edu; anna@example.org",
+        }
+        [creator] = build_creators(row, self.WITH_EMAILS)
+        assert creator["person_or_org"]["identifiers"] == [
+            {"scheme": "email", "identifier": "akk007@bucknell.edu"},
+            {"scheme": "email", "identifier": "anna@example.org"},
+        ]
+
+    def test_a_corporate_authors_address_is_kept_too(self):
+        row = {
+            "author1_lname": "Bucknell Farm", "author1_is_corporate": "TRUE",
+            "author1_email": "farm@bucknell.edu",
+        }
+        [creator] = build_creators(row, self.WITH_EMAILS)
+        assert creator["person_or_org"] == {
+            "type": "organizational", "name": "Bucknell Farm",
+            "identifiers": [{"scheme": "email", "identifier": "farm@bucknell.edu"}],
+        }
+
+    def test_text_that_kc_works_would_not_take_as_an_address_is_left_out(self):
+        for cell in ("not known", "anna at bucknell", "anna@", "anna@büro.example"):
+            row = {"author1_fname": "Anna", "author1_lname": "Kell", "author1_email": cell}
+            [creator] = build_creators(row, self.WITH_EMAILS)
+            assert "identifiers" not in creator["person_or_org"], cell
+
+    def test_addresses_are_left_out_unless_the_profile_asks_for_them(self):
+        row = {
+            "author1_fname": "Anna", "author1_lname": "Kell",
+            "author1_email": "akk007@bucknell.edu",
+        }
+        [creator] = build_creators(row, AUTHORS)
+        assert "identifiers" not in creator["person_or_org"]

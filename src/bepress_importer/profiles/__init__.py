@@ -50,6 +50,9 @@ class AuthorColumns:
     # a column holding the author list as JSON; corporate authors appear only
     # there in some exports (their numbered columns are left blank)
     json_column: str | None = None
+    # whether {prefix}N_email is imported, as an identifier (scheme "email")
+    # of that author
+    emails: bool = False
 
 
 @dataclass(frozen=True)
@@ -367,6 +370,7 @@ def _parse_defaults(raw: dict, path: Path) -> Defaults:
             prefix=authors_raw.get("prefix", "author"),
             max=authors_raw.get("max", 32),
             json_column=authors_raw.get("json_column"),
+            emails=bool(authors_raw.get("emails", False)),
         ),
         doi_pid=doi_pid,
         affiliations=_parse_affiliations(raw.get("affiliations"), path),
