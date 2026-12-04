@@ -51,6 +51,7 @@ def create_testing(
     per_kind: int = DEFAULT_PER_KIND,
     seed: str | None = None,
     only: tuple[str, ...] = (),
+    withhold: tuple[str, ...] = (),
     session: requests.Session | None = None,
     echo: Callable[[str], None] = print,
 ) -> CreateReport:
@@ -60,6 +61,8 @@ def create_testing(
     `only`, by full slug), reads its records from the server, pairs rows with
     records, draws `per_kind` of every (collection, series, record type), and
     writes the app and its data file. `seed` defaults to the manifest's name.
+    `withhold` are column name patterns whose values are kept out of the data
+    file (see `snapshot.write_snapshot`).
     Progress and the closing summary are told through `echo`.
 
     If the target folder cannot be used, a workbook cannot be read or a

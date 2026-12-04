@@ -21,8 +21,9 @@ class KeptRow:
     cells: dict[str, str]
     # The profile block the row is routed to.
     block: SheetProfile
-    # The Bepress series: the value of the column the block's `select` routes
-    # on, or the block's `collection` name when it has no select ("" if neither).
+    # The Bepress series: the row's value in the column the block's `select`
+    # routes on, else in the block's `collection_column`; when the block has
+    # neither, or the cell is blank, the block's `collection` name ("" if none).
     series: str
     # The value of the profile's record id column, stripped.
     source_id: str

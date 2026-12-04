@@ -53,11 +53,14 @@ def match(data: CollectionData) -> None:
 
 
 def write_snapshot(path: str | Path, meta: dict[str, str],
-                   collections: list[CollectionData]) -> None:
+                   collections: list[CollectionData],
+                   withhold: tuple[str, ...] = ()) -> None:
     """Write the data file at `path` (replacing one that is there).
 
     One `collections` row per entry, in order; one `records` row per sampled
     pair, with `source_json` and `imported_json` as schema.sql describes
-    them; one `unmatched` row per leftover.
+    them; one `unmatched` row per leftover. `withhold` are column name
+    patterns (as `fnmatch` reads them, e.g. "author*_email"): a filled cell
+    of such a column is listed with "withheld": true and no value.
     """
     raise NotImplementedError

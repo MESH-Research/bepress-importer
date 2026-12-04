@@ -121,7 +121,7 @@ version).
 
 ```
 bepress-importer create-testing MANIFEST_FILE --app-directory DIR
-    [--per-kind 3] [--seed TEXT] [--only SLUG]...
+    [--per-kind 3] [--seed TEXT] [--only SLUG]... [--withhold PATTERN]...
     [--api-url URL] [--api-key-env NAME] [--api-key-file FILE]
 ```
 
@@ -167,13 +167,14 @@ numbering, blank rows skipped as now), default empty so nothing else changes.
 ### The sample
 
 A stratum is (sub-collection slug, series, record type). The series is the
-value of the column the profile's `select` routes on (`publication`), or the
-block's `collection` name when the block has no select. The record type is
+row's value in the column the block's `select` routes on (`publication`),
+else in the block's `collection_column` (the catch-all block names its
+collections from `publication` too), else the block's `collection` name. The record type is
 the server record's `metadata.resource_type.id`.
 
 From each stratum, `--per-kind` records are drawn at random with a generator
 seeded from `--seed` (default: the manifest name) and the stratum's name,
-over the stratum's records in id order. The same manifest, data and seed
+over the stratum's records in order of their source id. The same manifest, data and seed
 give the same sample, so regenerating keeps the sign-offs meaningful.
 A stratum with fewer records than `--per-kind` gives all it has.
 
@@ -190,6 +191,8 @@ Read-only at run time. Tables (`schema.sql` is authoritative):
   resource_type_label, title, source_id, workbook, sheet, row_number,
   server_id, server_url, position, source_json, imported_json)`.
   `key` is `<collection_slug>:<source_id>` and is what sign-offs refer to.
+  `fingerprint` is a hash of `source_json` and `imported_json`: it changes
+  whenever what a tester is shown changes.
 - `unmatched(collection_slug, kind, source_id, sheet, row_number, server_id,
   server_url, title)`, `kind` being `row-without-record` or
   `record-without-row`.
@@ -234,7 +237,8 @@ and of KC Works' record shape stays in the generator.
   identifiers;
 - the select column and the filter column steer the import (a `role`).
 
-Every other filled column is "not imported". This says what the profile
+Any other argument of a transform whose name ends in `_column` or
+`_columns` counts the same way. Every other filled column is "not imported". This says what the profile
 does with a column, not whether a value survived its transform: a tester
 seeing a filled source column beside an empty imported field is exactly the
 finding the tool is for.
@@ -281,6 +285,23 @@ in the sign-offs file; a tester's sign-off on a record is their latest row
 a problem, else "checked" if anyone's is checked, else "to do".
 
 Sign-offs for record keys no longer in the data file are kept and not shown.
+
+Each sign-off stores the fingerprint of the record it was made on. When the
+data is regenerated after a fix and a re-import, a record whose row or
+imported form has changed has a new fingerprint: its earlier sign-offs are
+still listed on its page, marked as made on an earlier version, and count
+for nothing, so the record is "to do" again. A record that has not changed
+keeps its sign-offs.
+
+### Personal data in the rows
+
+The workbooks hold columns that are not imported and name people
+(`submitted_by`, `author<N>_email`). They are shown by default: the tool is
+for seeing the whole original row, behind a password, and the data is the
+client's own. `--withhold PATTERN` (repeatable, a column name pattern such
+as `author*_email`) keeps the values of matching columns out of the data
+file; the cell is still listed, as "withheld", so a tester knows it was
+filled.
 
 Configuration, all by environment variable:
 

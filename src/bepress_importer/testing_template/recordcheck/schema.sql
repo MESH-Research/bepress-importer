@@ -38,17 +38,23 @@ CREATE TABLE records (
     server_url          TEXT NOT NULL,         -- the record's page on the server
     position            INTEGER NOT NULL,      -- reading order within the file
     source_json         TEXT NOT NULL,         -- see below
-    imported_json       TEXT NOT NULL          -- see below
+    imported_json       TEXT NOT NULL,         -- see below
+    -- Changes whenever what a tester is shown changes: the first 16 hex
+    -- digits of the SHA-256 of source_json followed by imported_json. A
+    -- sign-off remembers the fingerprint it was made on.
+    fingerprint         TEXT NOT NULL
 );
 CREATE INDEX records_collection ON records (collection_slug, position);
 
 -- source_json: the row's filled cells, in spreadsheet order:
 --   [{"column": "title", "letter": "A", "value": "…",
 --     "targets": [{"pointer": "/metadata/title", "label": "Title"}],
---     "role": null}]
+--     "role": null, "withheld": false}]
 -- "targets" are the imported fields the column feeds (empty: not imported).
 -- "role" is text for a column that steers the import rather than being
 -- imported ("decides which mapping rules apply"), otherwise null.
+-- "withheld" is true for a filled cell whose value was held back when the
+-- file was made (`create-testing --withhold`); its "value" is then "".
 --
 -- imported_json: the record as the server holds it:
 --   {"fields": [{"pointer": "/metadata/title", "label": "Title",
