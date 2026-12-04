@@ -383,8 +383,11 @@ uv run bepress-importer create-testing --app-directory=test-framework-bucknell m
 The command reads each collection's workbook as `convert` reads it (the same
 sheets, the same rows), reads every record of the collection from the server,
 and pairs a row with the record that carries its id as `import-recid`. It
-sends only GET requests: nothing on the server changes. It then writes a
-folder holding:
+then draws the sample. Where a sampled record's files are restricted, the
+server's listing of the collection leaves its file list out, even for a key
+that may see it: with a key, the command reads each such record by itself to
+get the list. It sends only GET requests: nothing on the server changes. It
+then writes a folder holding:
 
 - the app (Flask, with a `Dockerfile` and a `docker-compose.yml`), copied
   from this package;
@@ -394,9 +397,15 @@ folder holding:
 
 It ends by printing, for each collection, the rows read, the rows the profile
 keeps, the records on the server, how many were paired and how many are in
-the sample; then any rows without a record and records without a row; then
-what to do next. The exit status is non-zero, and no folder is written, if a
-workbook or a collection could not be read.
+the sample; then any rows without a record and records without a row;
+whether the server was read with the key; how many file lists of records
+with restricted files were read one by one, and how many such records still
+have none; then what to do next. The exit status is non-zero, and no folder
+is written, if a workbook or a collection could not be read.
+
+The server lets a listing reach a collection's first 10,000 records and no
+further. A collection that holds more cannot be read in full, so the run
+stops and says so.
 
 ### Options
 
@@ -404,14 +413,19 @@ workbook or a collection could not be read.
   not exist, or is empty, is created and filled. One that the command made
   earlier is refreshed: the app and the data file are replaced, and anything
   else in it (`.git`, `.env`) is left alone. Any other folder that is not
-  empty is refused, with nothing written.
+  empty is refused, with nothing written, as is a file or a symbolic link
+  that points at nothing.
 - **`--per-kind N`** (default 3) and **`--percent P`** (default 10) set the
   size of the sample. A kind is a collection, a Bepress series and a record
   type together. From each kind, `N` records or `P` per cent of them are
   taken, whichever is more; a kind with fewer than that gives all it has.
 - **`--seed TEXT`** (default: the manifest's name) decides which records are
-  drawn. The same manifest, data and seed give the same sample. A larger
-  `--per-kind` or `--percent` only adds records to what a smaller one draws.
+  drawn. Every record is ranked by a hash of the seed, its kind and its id
+  in the workbook, and the lowest ranked of each kind are taken. So the same
+  manifest, data and seed give the same sample; a larger `--per-kind` or
+  `--percent` only adds records to what a smaller one draws; and a record
+  added to the import, or removed from it, leaves the rest of the sample as
+  it was.
 - **`--only SLUG`** (repeatable; the slug with its prefix) reads only those
   collections. The others are listed in the app with nothing to check. A
   collection with no workbook (a parent) cannot be named: it has no records
@@ -425,11 +439,15 @@ workbook or a collection could not be read.
 - **`--api-url`**, **`--api-key-env`** and **`--api-key-file`** are as for
   `import`. The key is optional, as it is for `import --dry-run`: one that
   is at hand is used, and the server is read anonymously otherwise. Without
-  a key that may see them, restricted records and the file lists of
-  restricted files are not in what the server answers, so those records
-  show as rows without a record and those files are missing from the app.
-  If the server turns the key away for reading, the collection is read again
-  without it. The command says which of these happened.
+  a key that may see them, restricted records are not in what the server
+  answers, so they show as rows without a record; and the file list of a
+  record whose files are restricted cannot be read, so the app says its
+  files are restricted and lists none. If the server turns the key away for
+  reading, the collection is read again without it, and the key is not
+  tried on single records either. The command says which of these happened,
+  and how many sampled records are left without a file list. A collection
+  the server will not list without a key that may see it stops the run;
+  `--only` can leave such a collection out.
 
 The manifest is checked as `import` checks it: every problem is named before
 anything is contacted or written.
@@ -438,7 +456,8 @@ anything is contacted or written.
 
 - An overview: progress for the whole import and for each collection, and
   who has signed how many.
-- A collection's sampled records, grouped by series and record type, each
+- A collection's sampled records, grouped by series and record type and,
+  within a group, in the order of the spreadsheet (sheet, then row), each
   with its status.
 - A record: on the left its spreadsheet row (workbook, sheet, row number,
   and each filled cell with its column letter and name), on the right the
@@ -468,8 +487,9 @@ made on. A record that has not changed keeps its sign-offs. One whose row or
 record has changed is "to do" again: its earlier sign-offs are still listed
 on its page, marked as made on an earlier version, and count for nothing.
 
-Keep the seed, and do not make the sample smaller, and the same records are
-drawn each time.
+Keep the seed, and do not make the sample smaller, and the sample stays as
+it was. Each record added to the import or removed from it since can change
+at most one place in the sample; the rest of it is as it was.
 
 ### Client data
 
