@@ -10,6 +10,25 @@
   {% if near.next_todo %}<a class="walk-todo" data-nav="next-todo" href="/r/{{ near.next_todo.id }}">Next to do</a>{% endif %}
 </nav>
 {% endmacro %}
+{% macro sources(columns, none_text='') %}
+{% set filled = columns | select('in', letters) | list %}
+{% set blank = columns | reject('in', letters) | list %}
+<span class="field-from{% if filled | length > 2 %} field-from-many{% endif %}">
+  {% if columns %}<span class="from-word">from</span>{% endif %}
+  {% for column in filled %}
+  <span class="from" data-from="{{ column }}">{{ column }} <span class="from-letter" data-letter>{{ letters[column] }}</span></span>
+  {% endfor %}
+  {% if blank %}
+  <details class="from-blanks">
+    <summary>{{ 'and ' if filled }}{{ blank | length }} {{ 'column' if blank | length == 1 else 'columns' }} blank in this row</summary>
+    <span class="from-blank-list">
+      {% for column in blank %}<span class="from from-blank" data-from="{{ column }}">{{ column }}</span>{% endfor %}
+    </span>
+  </details>
+  {% endif %}
+  {% if not columns and none_text %}<span class="from-none">{{ none_text }}</span>{% endif %}
+</span>
+{% endmacro %}
 {% block main %}
 <header class="page-head record-head">
   <div class="record-head-top">
@@ -71,19 +90,10 @@
     <div class="fields">
       {% for field in record.fields %}
       <div class="field" id="field-{{ loop.index }}" tabindex="0" data-links="{{ field_links[loop.index0] | join(' ') }}" data-field data-pointer="{{ field.pointer }}" data-columns="{{ field.columns | join(' ') }}">
-        <p class="field-top">
+        <div class="field-top">
           <span class="field-label">{{ field.label }}</span>
-          <span class="field-from">
-            {% if field.columns %}
-            <span class="sr">from </span>
-            {%- for column in field.columns %}
-            <span class="from{% if column not in letters %} from-blank{% endif %}">{{ column }}{% if column in letters %} <span class="from-letter">{{ letters[column] }}</span>{% endif %}</span>
-            {%- endfor %}
-            {% else %}
-            <span class="from-none">not from a column</span>
-            {% endif %}
-          </span>
-        </p>
+          {{ sources(field.columns, 'not from a column') }}
+        </div>
         <ul class="field-values">
           {% for value in field['values'] %}
           <li>{% if value.url | web_address %}<a href="{{ value.url }}" target="_blank" rel="noopener noreferrer">{{ value.text }}</a>{% else %}{{ value.text | linked }}{% endif %}</li>
@@ -94,14 +104,10 @@
     </div>
 
     <section id="files" class="files" tabindex="0" data-links="{{ files_links | join(' ') }}" data-pointer="{{ files_pointer }}" data-columns="{{ record.files_columns | join(' ') }}" aria-labelledby="files-h">
-      <p class="field-top">
+      <div class="field-top">
         <span class="field-label" id="files-h">Files</span>
-        <span class="field-from">
-          {% for column in record.files_columns %}
-          <span class="from{% if column not in letters %} from-blank{% endif %}">{{ column }}{% if column in letters %} <span class="from-letter">{{ letters[column] }}</span>{% endif %}</span>
-          {% endfor %}
-        </span>
-      </p>
+        {{ sources(record.files_columns) }}
+      </div>
       {% if record.files_note %}<p class="files-note">{{ record.files_note }}</p>{% endif %}
       {% if record.files %}
       <ul class="file-list">
@@ -134,6 +140,7 @@
   <h2 id="signoffs-h">Sign-off</h2>
   <div class="signoff-grid">
     <form class="signoff-form" method="post" action="/r/{{ record.id }}/signoff">
+      <p class="signoff-how">If the two sides above agree, mark the record as checked. If something is wrong or missing, say what in the note and report a problem.</p>
       {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
       {% if mine %}
       <p class="mine">
@@ -154,8 +161,8 @@
         <textarea id="signoff-note" name="note" rows="3">{{ note }}</textarea>
       </p>
       <p class="form-actions">
-        <button class="button button-checked" type="submit" name="status" value="checked">The two sides agree</button>
-        <button class="button button-problem" type="submit" name="status" value="problem">There is a problem</button>
+        <button class="button button-checked" type="submit" name="status" value="checked">Mark as checked</button>
+        <button class="button button-problem" type="submit" name="status" value="problem">Report a problem</button>
         {% if mine %}<button class="button button-quiet" type="submit" name="status" value="withdrawn" formnovalidate>Withdraw my sign-off</button>{% endif %}
       </p>
     </form>

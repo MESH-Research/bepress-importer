@@ -5,9 +5,11 @@ Everything here is invented. The files are made by executing the app's own
 from what the generator writes.
 
 Run as a script to write the larger demonstration file used when looking at
-the pages by hand:
+the pages by hand, with some sign-offs if a second path is given, and with
+its files linked under another address if a third is:
 
-    uv run python tests/testing_app_data.py /tmp/demo/testing.sqlite3
+    uv run python tests/testing_app_data.py /tmp/demo/testing.sqlite3 \
+        /tmp/demo/signoffs.sqlite3 http://127.0.0.1:8766
 """
 
 from __future__ import annotations
@@ -473,6 +475,352 @@ def small_data_file(path, *, records=None, meta=None) -> Path:
     )
 
 
+# --- a larger file, for looking at the pages by hand ------------------------------
+
+STUDENT = "larkspur-student"
+
+_SUBJECTS = [
+    "Tidal marshes",
+    "Slate roofs",
+    "Hedgerows",
+    "Moths",
+    "Water meadows",
+    "Bell-ringing",
+    "Drystone walls",
+    "Chalk streams",
+    "Coppiced woodland",
+    "Parish boundaries",
+    "Lichens",
+    "Salt pans",
+    "Orchards",
+    "Canal locks",
+    "Weather diaries",
+    "Field names",
+]
+_ANGLES = [
+    "a survey of {} in the northern estuary",
+    "{} and the people who keep them",
+    "counting {} over nine seasons",
+    "what the parish records say about {}",
+    "{}: a comparison of three valleys",
+    "notes towards a history of {}",
+    "{} after the enclosure, with maps and a gazetteer of every site visited",
+]
+_PEOPLE = [
+    ("Ottoline", "Quillfeather"),
+    ("Barnaby", "Thistlewood"),
+    ("Marguerite", "Ashdown"),
+    ("Caspian", "Wetherby"),
+    ("Philippa", "Larkin-Rhodes"),
+    ("Ignatius", "Fennimore"),
+]
+
+LONG_ABSTRACT = (
+    "This paper reports nine seasons of counts of rails, sparrows and wrens on the tidal "
+    "marshes of the northern estuary, made on foot along fixed transects at dawn. "
+    "Counts were made by the same two observers throughout, and are set beside the tide "
+    "tables and the weather diary kept at the field station. We find that the number of "
+    "singing males follows the height of the spring tides in the weeks before nesting far "
+    "more closely than it follows temperature or rainfall, and that the effect is strongest "
+    "on the lower marsh, where a single high tide can take every nest.\n\n"
+    "The second half of the paper compares our counts with those made on the same marshes "
+    "in the 1950s by the Larkspur Field Club, whose notebooks survive in the college "
+    "archive. Allowing for the differences in method, the lower marsh holds about a third "
+    "of the birds it held then, and the upper marsh rather more. We discuss what this means "
+    "for the management of the sea wall, and give the full counts in an appendix so that "
+    "others may check our arithmetic. See also https://archive.example/field-club/notebooks "
+    "for the scanned notebooks."
+)
+
+
+def _title(number: int) -> str:
+    subject = _SUBJECTS[number % len(_SUBJECTS)]
+    text = _ANGLES[(number * 5 + number // 3) % len(_ANGLES)].format(subject.lower())
+    return text[0].upper() + text[1:]
+
+
+def _plain_record(slug, source_id, number, series, resource_type, label, workbook, row_number):
+    title = _title(number)
+    first, last = _PEOPLE[number % len(_PEOPLE)]
+    year = str(1998 + number % 27)
+    cells = [
+        cell("title", "A", title, [TITLE]),
+        cell("author1_fname", "B", first, [CREATORS]),
+        cell("author1_lname", "C", last, [CREATORS]),
+        cell("publication_date", "E", f"{year}-01-01", [DATE]),
+        cell("publication", "H", series, role=SERIES_ROLE),
+        cell("document_type", "J", label.lower(), [TYPE]),
+        cell("state", "L", "published", role=STATE_ROLE),
+        cell("submitted_by", "P", "A. Clerk"),
+        cell("context_key", "VM", source_id, [IMPORT_ID]),
+    ]
+    fields = [
+        field(TITLE, [title], ["title"]),
+        field(TYPE, [label], ["document_type"]),
+        field(
+            CREATORS,
+            [f"{last}, {first} — Author — Larkspur College"],
+            ["author1_fname", "author1_mname", "author1_lname", "author1_institution"],
+        ),
+        field(DATE, [year], ["publication_date"]),
+        field(PUBLISHER, ["Larkspur College"], []),
+        field(IMPORT_ID, [source_id], ["context_key"]),
+    ]
+    return record(
+        slug,
+        source_id,
+        title=title,
+        series=series,
+        resource_type=resource_type,
+        label=label,
+        row_number=row_number,
+        workbook=workbook,
+        cells=cells,
+        fields=fields,
+    )
+
+
+def demo_rich_record(server=SERVER) -> dict:
+    """Fifteen filled cells, a long abstract, files of every kind."""
+    server_id = "lty7001-x9k2m"
+    title = "Tidal marsh birds of the northern estuary: nine seasons of counts on foot"
+    files_base = f"{server}/records/{server_id}/files"
+    cells = [
+        cell("title", "A", title, [TITLE]),
+        cell("author1_fname", "B", "Ottoline", [CREATORS]),
+        cell("author1_lname", "C", "Quillfeather", [CREATORS]),
+        cell("author1_email", "D", "", [], withheld=True),
+        cell("author1_institution", "E", "Larkspur College", [CREATORS]),
+        cell("author2_fname", "G", "Barnaby", [CREATORS]),
+        cell("author2_lname", "H", "Thistlewood", [CREATORS]),
+        cell("publication_date", "M", "2019-04-01", [DATE]),
+        cell("abstract", "N", LONG_ABSTRACT, [DESCRIPTION]),
+        cell("keywords", "O", "rails; sparrows; tides; salt marsh", [SUBJECTS]),
+        cell("publication", "Q", "fac_journ", role=SERIES_ROLE),
+        cell("document_type", "R", "article", [TYPE]),
+        cell("source_publication", "S", "Journal of Estuarine Ornithology", [JOURNAL]),
+        cell("volnum", "T", "12", [JOURNAL]),
+        cell("doi", "U", "10.5555/jeo.2019.0412", [IDENTIFIERS]),
+        cell("fulltext_url", "W", f"{files_base}/birds.pdf", [FILES]),
+        cell("state", "X", "published", role=STATE_ROLE),
+        cell("submitted_by", "AB", "A. Clerk"),
+        cell("comments", "AC", "<p>Checked against the <i>print</i> issue & the PDF.</p>"),
+        cell("context_key", "VM", "7001", [IMPORT_ID]),
+    ]
+    fields = [
+        field(TITLE, [title], ["title"]),
+        field(TYPE, ["Journal article"], ["document_type"]),
+        field(
+            CREATORS,
+            [
+                (
+                    "Quillfeather, Ottoline — Author — Larkspur College",
+                    "https://orcid.example/0000-0001",
+                ),
+                "Thistlewood, Barnaby — Author",
+            ],
+            [
+                "author1_fname",
+                "author1_mname",
+                "author1_lname",
+                "author1_institution",
+                "author2_fname",
+                "author2_mname",
+                "author2_lname",
+                "author2_institution",
+            ],
+        ),
+        field(DATE, ["2019-04-01"], ["publication_date"]),
+        field(PUBLISHER, ["Larkspur College"], []),
+        field(DESCRIPTION, [LONG_ABSTRACT], ["abstract"]),
+        field(
+            IDENTIFIERS,
+            [("doi: 10.5555/jeo.2019.0412", "https://doi.example/10.5555/jeo.2019.0412")],
+            ["doi"],
+        ),
+        field(RIGHTS, ["Creative Commons Attribution 4.0 International"], ["distribution_license"]),
+        field(
+            JOURNAL,
+            ["Title: Journal of Estuarine Ornithology", "Volume: 12", "Pages: 41–67"],
+            ["source_publication", "volnum", "issnum", "fpage", "lpage"],
+        ),
+        field(IMPORT_ID, ["7001"], ["context_key"]),
+    ]
+    files = [
+        {
+            "name": "birds.pdf",
+            "size": 2_411_520,
+            "mimetype": "application/pdf",
+            "url": f"{files_base}/birds.pdf",
+            "kind": "document",
+        },
+        {
+            "name": "marsh-at-dawn.png",
+            "size": 380_112,
+            "mimetype": "image/png",
+            "url": f"{files_base}/marsh-at-dawn.png",
+            "kind": "image",
+        },
+        {
+            "name": "rail-call.mp3",
+            "size": 1_048_576,
+            "mimetype": "audio/mpeg",
+            "url": f"{files_base}/rail-call.mp3",
+            "kind": "audio",
+        },
+        {
+            "name": "transect-walk.mp4",
+            "size": 52_428_800,
+            "mimetype": "video/mp4",
+            "url": f"{files_base}/transect-walk.mp4",
+            "kind": "video",
+        },
+    ]
+    made = record(
+        FACULTY,
+        "7001",
+        title=title,
+        series="fac_journ",
+        row_number=14,
+        cells=cells,
+        fields=fields,
+        files=files,
+        files_columns=["fulltext_url"],
+    )
+    made["server_id"] = server_id
+    made["server_url"] = f"{server}/records/{server_id}"
+    return made
+
+
+def demo_records(server=SERVER) -> list[dict]:
+    records = [demo_rich_record(server)]
+    number = 1
+    plan = [
+        (
+            FACULTY,
+            "faculty.xlsx",
+            "fac_journ",
+            "textDocument-journalArticle",
+            "Journal article",
+            31,
+        ),
+        (FACULTY, "faculty.xlsx", "fac_journ", "textDocument-review", "Review", 3),
+        (FACULTY, "faculty.xlsx", "fac_books", "textDocument-book", "Book", 5),
+        (
+            FACULTY,
+            "faculty.xlsx",
+            "fac_conf",
+            "presentation-conferencePaper",
+            "Conference paper",
+            6,
+        ),
+        (THESES, "theses.xlsx", "masters_theses", "textDocument-thesis", "Thesis", 6),
+        (THESES, "theses.xlsx", "honors_theses", "textDocument-thesis", "Thesis", 4),
+        (STUDENT, "student.xlsx", "student_posters", "presentation-poster", "Poster", 4),
+        (STUDENT, "student.xlsx", "student_films", "audiovisual-video", "Video", 3),
+        (PRESS, "press.xlsx", "press_books", "textDocument-book", "Book", 4),
+    ]
+    for slug, workbook, series, resource_type, label, how_many in plan:
+        for _ in range(how_many):
+            number += 1
+            made = _plain_record(
+                slug,
+                str(7000 + number),
+                number,
+                series,
+                resource_type,
+                label,
+                workbook,
+                row_number=2 + number * 7 % 613,
+            )
+            if slug == THESES and series == "masters_theses" and number % 3 == 0:
+                made["imported"]["files"] = [
+                    file_entry(
+                        made["server_id"], "thesis.pdf", 4_812_330, "application/pdf", "document"
+                    )
+                ]
+                made["imported"]["files_note"] = (
+                    "The files of this record are restricted. Their links work only for"
+                    " someone who is logged in to the server and may see them."
+                )
+            records.append(made)
+    return records
+
+
+def demo_data_file(path, *, server=SERVER) -> Path:
+    """About seventy records in four collections under a parent."""
+    records = demo_records(server)
+    counts = {
+        FACULTY: (3055, 2980, 2981, 2979),
+        THESES: (1030, 1030, 1030, 1030),
+        STUDENT: (167, 160, 160, 160),
+        PRESS: (136, 136, 136, 136),
+    }
+    names = {
+        FACULTY: "Faculty and staff scholarship",
+        THESES: "Theses and dissertations",
+        STUDENT: "Student scholarship",
+        PRESS: "Larkspur College Press",
+    }
+    workbooks = {
+        FACULTY: "faculty.xlsx",
+        THESES: "theses.xlsx",
+        STUDENT: "student.xlsx",
+        PRESS: "press.xlsx",
+    }
+    collections = [collection(PARENT, "Larkspur College", 0)]
+    for position, slug in enumerate((FACULTY, THESES, STUDENT, PRESS), start=1):
+        rows_read, rows_kept, server_records, matched = counts[slug]
+        collections.append(
+            collection(
+                slug,
+                names[slug],
+                position,
+                parent=PARENT,
+                workbook=workbooks[slug],
+                rows_read=rows_read,
+                rows_kept=rows_kept,
+                server_records=server_records,
+                matched=matched,
+            )
+        )
+    meta = {**META, "server_url": server}
+    return build_data_file(
+        path, collections=collections, records=records, unmatched=small_unmatched(), meta=meta
+    )
+
+
+def demo_signoffs(signoffs_path, data_path) -> None:
+    """Sign some of the demonstration records, as a few testers would have."""
+    from types import SimpleNamespace
+
+    from bepress_importer.testing_template.recordcheck.data import DataFile
+    from bepress_importer.testing_template.recordcheck.signoffs import Signoffs
+
+    records = DataFile(data_path).records()
+    store = Signoffs(signoffs_path)
+    for index, found in enumerate(records):
+        if index in (2, 9, 40):
+            notes = {
+                2: "The second author is missing from the record.",
+                9: "Publication date is 2004 in the spreadsheet and 2014 in the record.",
+                40: "- the advisor is not on the record\n- the abstract stops half way",
+            }
+            store.add(found, "JQ" if index == 9 else "MPE", "problem", notes[index])
+        elif index == 5:
+            # signed before the record was imported again: no longer its fingerprint
+            earlier = SimpleNamespace(key=found.key, fingerprint="0" * 16)
+            store.add(earlier, "RD", "checked", "Agrees, apart from the capital letters.")
+        elif index % 3 == 0 or index < 8:
+            store.add(found, ("MPE", "JQ", "RD")[index % 3], "checked")
+            if index % 12 == 0:
+                store.add(found, "JQ", "checked", "Looked at the PDF as well.")
+
+
 if __name__ == "__main__":
     target = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("data/testing.sqlite3")
-    print(small_data_file(target))
+    server = sys.argv[3] if len(sys.argv) > 3 else SERVER
+    print(demo_data_file(target, server=server))
+    if len(sys.argv) > 2:
+        demo_signoffs(Path(sys.argv[2]), target)
+        print(sys.argv[2])

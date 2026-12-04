@@ -791,6 +791,21 @@ def test_each_imported_field_names_the_columns_it_came_from(client):
     assert "abstract" in imported.one(data_field=True, data_pointer="/metadata/description").text
 
 
+def test_columns_that_are_blank_in_this_row_are_set_apart_from_the_filled_ones(client):
+    imported = page(client.get(f"/r/{RICH}")).one(id="imported")
+
+    creators = imported.one(data_field=True, data_pointer="/metadata/creators")
+    aside = creators.one("details")
+    filled = [e["data-from"] for e in creators.all(data_from=True) if e not in aside.all()]
+    assert filled == ["author1_fname", "author1_lname"]
+    assert [e["data-from"] for e in aside.all(data_from=True)] == ["author1_institution"]
+    assert [e.text for e in creators.all(data_from="author1_fname")[0].all(data_letter=True)] == [
+        "B"
+    ]
+    title = imported.one(data_field=True, data_pointer="/metadata/title")
+    assert title.all("details") == []
+
+
 def test_an_imported_value_with_an_address_is_a_link(client):
     imported = page(client.get(f"/r/{RICH}")).one(id="imported")
 
@@ -940,6 +955,7 @@ def test_files_that_need_a_login_are_linked_and_not_shown(tmp_path, signoffs_pat
         "walk.mp4",
     ]
     assert len(found.all("a", target="_blank")) >= 3
+    assert "The files of this record are restricted: the links need a login." in found.text
     assert found.all("img") == [] and found.all("audio") == [] and found.all("video") == []
 
 

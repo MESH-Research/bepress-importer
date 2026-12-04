@@ -18,7 +18,7 @@
 {% macro counts(p) -%}
 <span class="counts">
   <span class="count count-checked"><b>{{ '{:,}'.format(p.checked) }}</b> checked</span>
-  <span class="count count-problem"><b>{{ '{:,}'.format(p.problem) }}</b> {{ 'problem' if p.problem == 1 else 'problems' }}</span>
+  <span class="count count-problem{% if not p.problem %} count-none{% endif %}"><b>{{ '{:,}'.format(p.problem) }}</b> {{ 'problem' if p.problem == 1 else 'problems' }}</span>
   <span class="count count-todo"><b>{{ '{:,}'.format(p.todo) }}</b> to do</span>
 </span>
 {%- endmacro %}
