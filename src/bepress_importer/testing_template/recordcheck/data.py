@@ -1,0 +1,194 @@
+"""Reading the data file: the sampled records of one import.
+
+The file is written once, by `bepress-importer create-testing`, as
+`schema.sql` describes it. The app only reads it.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+
+
+class DataFileMissing(Exception):
+    """There is no data file where the app was told to look."""
+
+
+@dataclass(frozen=True)
+class Collection:
+    slug: str
+    name: str
+    parent_slug: str | None
+    position: int
+    workbook: str | None
+    server_url: str | None
+    rows_read: int
+    rows_kept: int
+    server_records: int
+    matched: int
+    sampled: int
+
+
+@dataclass(frozen=True)
+class RecordSummary:
+    """A record without its row and its fields: enough to list it."""
+
+    id: int
+    key: str
+    collection_slug: str
+    series: str
+    resource_type: str
+    resource_type_label: str
+    title: str
+    source_id: str
+    workbook: str
+    sheet: str
+    row_number: int
+    server_id: str
+    server_url: str
+    position: int
+    fingerprint: str
+
+
+@dataclass(frozen=True)
+class Record(RecordSummary):
+    """A record with its spreadsheet row and what the server holds."""
+
+    cells: tuple[dict, ...]
+    fields: tuple[dict, ...]
+    files: tuple[dict, ...]
+    files_note: str
+    files_columns: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Unmatched:
+    collection_slug: str
+    kind: str
+    source_id: str | None
+    sheet: str | None
+    row_number: int | None
+    server_id: str | None
+    server_url: str | None
+    title: str | None
+
+
+@dataclass(frozen=True)
+class Neighbours:
+    """Where a record sits among the records of its collection."""
+
+    index: int
+    total: int
+    previous: RecordSummary | None
+    next: RecordSummary | None
+    next_todo: RecordSummary | None
+
+
+_COLLECTION_COLUMNS = (
+    "slug, name, parent_slug, position, workbook, server_url,"
+    " rows_read, rows_kept, server_records, matched, sampled"
+)
+_SUMMARY_COLUMNS = (
+    "id, key, collection_slug, series, resource_type, resource_type_label, title,"
+    " source_id, workbook, sheet, row_number, server_id, server_url, position, fingerprint"
+)
+
+
+class DataFile:
+    """The data file, opened read-only for each question asked of it."""
+
+    def __init__(self, path: str | Path):
+        self.path = Path(path)
+
+    @contextmanager
+    def _open(self) -> Iterator[sqlite3.Connection]:
+        if not self.path.is_file():
+            raise DataFileMissing(f"There is no data file at {self.path}.")
+        conn = sqlite3.connect(f"{self.path.resolve().as_uri()}?mode=ro", uri=True)
+        try:
+            yield conn
+        finally:
+            conn.close()
+
+    def meta(self) -> dict[str, str]:
+        with self._open() as conn:
+            return dict(conn.execute("SELECT key, value FROM meta"))
+
+    def collections(self) -> list[Collection]:
+        """Every collection, in manifest order."""
+        with self._open() as conn:
+            rows = conn.execute(
+                f"SELECT {_COLLECTION_COLUMNS} FROM collections ORDER BY position, slug"
+            )
+            return [Collection(*row) for row in rows]
+
+    def collection(self, slug: str) -> Collection | None:
+        with self._open() as conn:
+            row = conn.execute(
+                f"SELECT {_COLLECTION_COLUMNS} FROM collections WHERE slug = ?", (slug,)
+            ).fetchone()
+        return Collection(*row) if row else None
+
+    def records(self, collection_slug: str | None = None) -> list[RecordSummary]:
+        """The sampled records, of one collection or of all, in reading order."""
+        query = f"SELECT {_SUMMARY_COLUMNS} FROM records"
+        values: tuple = ()
+        if collection_slug is not None:
+            query += " WHERE collection_slug = ?"
+            values = (collection_slug,)
+        with self._open() as conn:
+            rows = conn.execute(query + " ORDER BY position, id", values)
+            return [RecordSummary(*row) for row in rows]
+
+    def record(self, record_id: int) -> Record | None:
+        with self._open() as conn:
+            row = conn.execute(
+                f"SELECT {_SUMMARY_COLUMNS}, source_json, imported_json FROM records WHERE id = ?",
+                (record_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        *summary, source_json, imported_json = row
+        imported = json.loads(imported_json)
+        return Record(
+            *summary,
+            cells=tuple(json.loads(source_json)),
+            fields=tuple(imported.get("fields") or ()),
+            files=tuple(imported.get("files") or ()),
+            files_note=imported.get("files_note") or "",
+            files_columns=tuple(imported.get("files_columns") or ()),
+        )
+
+    def unmatched(self) -> list[Unmatched]:
+        with self._open() as conn:
+            rows = conn.execute(
+                "SELECT collection_slug, kind, source_id, sheet, row_number, server_id,"
+                " server_url, title FROM unmatched ORDER BY id"
+            )
+            return [Unmatched(*row) for row in rows]
+
+
+def neighbours(
+    records: list[RecordSummary], record_id: int, statuses: dict[str, str]
+) -> Neighbours:
+    """The records before and after one, and the next one still to do.
+
+    `records` are those of one collection in reading order; `statuses` gives
+    each record key's status. The next record to do is looked for after this
+    one first, then from the top.
+    """
+    at = next(index for index, record in enumerate(records) if record.id == record_id)
+    later_then_earlier = records[at + 1 :] + records[:at]
+    return Neighbours(
+        index=at + 1,
+        total=len(records),
+        previous=records[at - 1] if at > 0 else None,
+        next=records[at + 1] if at + 1 < len(records) else None,
+        next_todo=next(
+            (r for r in later_then_earlier if statuses.get(r.key, "todo") == "todo"), None
+        ),
+    )
