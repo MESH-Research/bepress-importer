@@ -48,6 +48,9 @@ class FakeKCWorks(BaseAdapter):
         self.search_status = None  # force this status on every search
         self.search_refuses_key = False  # the search turns away a request with a key
         self.search_error = None  # raise this on every search
+        self.restricted = set()  # KC Works ids a listing shows only to the key
+        self.unlisted = set()  # KC Works ids a listing counts but never shows
+        self.listing_overlap = 0  # records each page of a listing repeats from the last
         self._requests_made = 0
 
     # -- building the fixture -------------------------------------------------
@@ -127,9 +130,11 @@ class FakeKCWorks(BaseAdapter):
 
     def _search(self, request, slug_or_id):
         """The records of one collection with one of the quoted values among
-        their identifiers, whatever the scheme, as the real search answers."""
+        their identifiers, whatever the scheme, as the real search answers.
+        Without a query, every record of the collection, a page at a time."""
         query = parse_qs(urlparse(request.url).query)
-        self.searches.append(query.get("q", [""])[0])
+        if "q" in query:
+            self.searches.append(query["q"][0])
         if self.search_error is not None:
             raise self.search_error
         if self.search_status is not None:
@@ -139,14 +144,38 @@ class FakeKCWorks(BaseAdapter):
         collection = self._find(slug_or_id)
         if collection is None:
             return 404, {"status": 404, "message": "The persistent identifier does not exist."}
-        wanted = set(re.findall(r'"([^"]*)"', self.searches[-1]))
         size = int(query.get("size", ["10"])[0])
+        if "q" not in query:
+            return self._list(request, collection, int(query.get("page", ["1"])[0]), size)
+        wanted = set(re.findall(r'"([^"]*)"', self.searches[-1]))
         hits = [
             record for record in self.records.values()
             if wanted & {i["identifier"] for i in record["metadata"]["identifiers"]}
             and record["parent"]["communities"]["default"] == collection["id"]
         ]
         return 200, {"hits": {"total": len(hits), "hits": hits[:size]}}
+
+    def _list(self, request, collection, page, size):
+        """One page of a collection's records, newest first. Restricted
+        records are there only for a request that carries the key."""
+        records = sorted(
+            (
+                record for record in self.records.values()
+                if record["parent"]["communities"]["default"] == collection["id"]
+                and (record["id"] not in self.restricted or self._authorised(request))
+            ),
+            key=lambda record: record["updated"], reverse=True,
+        )
+        shown = [record for record in records if record["id"] not in self.unlisted]
+        start = (page - 1) * max(size - self.listing_overlap, 1)
+        url = f"{HOST}/api/communities/{collection['slug']}/records?size={size}"
+        links = {"self": f"{url}&page={page}"}
+        if start + size < len(shown):
+            links["next"] = f"{url}&page={page + 1}"
+        return 200, {
+            "hits": {"total": len(records), "hits": shown[start:start + size]},
+            "links": links,
+        }
 
     def _respond(self, request, status, payload):
         response = requests.Response()
