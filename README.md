@@ -369,6 +369,125 @@ converted/bucknell/
 
 Its three log files have `-dry-run` in their names.
 
+## Checking an import
+
+That the records went in does not show that their metadata is right. Once a
+manifest has been imported, `create-testing` makes a small web app in which
+people work through a sample of the records, each beside the spreadsheet row
+it came from, and sign off what they have checked.
+
+```sh
+uv run bepress-importer create-testing --app-directory=test-framework-bucknell manifests/bucknell.toml
+```
+
+The command reads each collection's workbook as `convert` reads it (the same
+sheets, the same rows), reads every record of the collection from the server,
+and pairs a row with the record that carries its id as `import-recid`. It
+sends only GET requests: nothing on the server changes. It then writes a
+folder holding:
+
+- the app (Flask, with a `Dockerfile` and a `docker-compose.yml`), copied
+  from this package;
+- `data/testing.sqlite3`, the sampled records and their rows;
+- `.testing-framework`, which marks the folder as one this command made;
+- a `README.md` of its own, saying how to run it and how to deploy it.
+
+It ends by printing, for each collection, the rows read, the rows the profile
+keeps, the records on the server, how many were paired and how many are in
+the sample; then any rows without a record and records without a row; then
+what to do next. The exit status is non-zero, and no folder is written, if a
+workbook or a collection could not be read.
+
+### Options
+
+- **`--app-directory DIR`** (required) is the folder to write. One that does
+  not exist, or is empty, is created and filled. One that the command made
+  earlier is refreshed: the app and the data file are replaced, and anything
+  else in it (`.git`, `.env`) is left alone. Any other folder that is not
+  empty is refused, with nothing written.
+- **`--per-kind N`** (default 3) and **`--percent P`** (default 10) set the
+  size of the sample. A kind is a collection, a Bepress series and a record
+  type together. From each kind, `N` records or `P` per cent of them are
+  taken, whichever is more; a kind with fewer than that gives all it has.
+- **`--seed TEXT`** (default: the manifest's name) decides which records are
+  drawn. The same manifest, data and seed give the same sample. A larger
+  `--per-kind` or `--percent` only adds records to what a smaller one draws.
+- **`--only SLUG`** (repeatable; the slug with its prefix) reads only those
+  collections. The others are listed in the app with nothing to check.
+- **`--withhold PATTERN`** (repeatable) keeps the values of matching columns
+  out of the data file: see [Personal data](#personal-data).
+- **`--api-url`**, **`--api-key-env`** and **`--api-key-file`** are as for
+  `import`. The key is optional, as it is for `import --dry-run`: one that
+  is at hand is used, and the server is read anonymously otherwise. Without
+  a key that may see them, restricted records and the file lists of
+  restricted files are not in what the server answers, so those records
+  show as rows without a record and those files are missing from the app.
+  If the server turns the key away for reading, the collection is read again
+  without it. The command says which of these happened.
+
+The manifest is checked as `import` checks it: every problem is named before
+anything is contacted or written.
+
+### What a tester sees
+
+- An overview: progress for the whole import and for each collection, and
+  who has signed how many.
+- A collection's sampled records, grouped by series and record type, each
+  with its status.
+- A record: on the left its spreadsheet row (workbook, sheet, row number,
+  and each filled cell with its column letter and name), on the right the
+  record as the server holds it, with a link to the live record. Each cell
+  says which field of the record it feeds, or that it is not imported; each
+  field says which columns it came from. The record's files are listed and
+  linked on the server, not copied.
+- A tester types their initials once, then marks a record "Checked" or
+  "Problem found" with a note. Several people can sign one record. The
+  problems are listed on a page of their own, and every sign-off can be
+  exported as CSV.
+- A coverage page: the counts for each collection, and the rows and records
+  that did not pair up.
+
+One password, set as `TESTING_PASSWORD`, lets everybody in. There are no
+accounts.
+
+### Regenerating
+
+Run the command again on the same folder after a fix and a re-import. The
+app and the data file are replaced; the sign-offs are not in the folder at
+all, but in a second SQLite file on the container's volume, and are kept.
+
+Each record in the data file has a fingerprint of what a tester is shown:
+its row and its imported form. A sign-off remembers the fingerprint it was
+made on. A record that has not changed keeps its sign-offs. One whose row or
+record has changed is "to do" again: its earlier sign-offs are still listed
+on its page, marked as made on an earlier version, and count for nothing.
+
+Keep the seed, and do not make the sample smaller, and the same records are
+drawn each time.
+
+### Client data
+
+The folder holds the client's data: rows of their workbooks and the records
+made from them. It is never committed to this repository (`test-framework*/`
+is in `.gitignore`). To deploy it, push it to a private repository of its
+own and nowhere else.
+
+### Personal data
+
+The workbooks have columns that are not imported and that name people
+(`submitted_by`, `author1_email`). They are shown by default: the app is for
+seeing the whole row, behind a password, and the data is the client's own.
+To leave them out, name the columns:
+
+```sh
+uv run bepress-importer create-testing --app-directory=test-framework-bucknell \
+    --withhold 'author*_email' --withhold submitted_by manifests/bucknell.toml
+```
+
+A pattern is a column name with `*` for any run of characters. A filled cell
+of a withheld column is still listed, as "withheld", so a tester knows it
+was filled; its value is not in the data file.
+
 ## Clearing a test import (hard delete)
 
 `hard-delete` permanently removes every record in a collection, through KC
