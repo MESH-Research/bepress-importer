@@ -8,6 +8,7 @@ import os
 import re
 from dataclasses import dataclass
 from datetime import datetime
+from urllib.parse import urlsplit
 
 from flask import Flask, Response, abort, g, redirect, render_template, request, url_for
 from markupsafe import Markup, escape
@@ -179,6 +180,35 @@ _PLAIN = Markup(
 )
 
 
+def sent_from_here(headers, host: str) -> bool:
+    """Whether a form was sent from one of the app's own pages.
+
+    A browser says so in `Sec-Fetch-Site`. One that does not send that header
+    is believed when `Origin`, or failing that `Referer`, names the host the
+    request was sent to. A request that says nothing is not believed.
+    """
+    site = headers.get("Sec-Fetch-Site")
+    if site is not None:
+        return site in ("same-origin", "none")
+    source = headers.get("Origin") or headers.get("Referer")
+    if not source:
+        return False
+    try:
+        named = urlsplit(source).netloc
+    except ValueError:
+        return False
+    return bool(named) and named.lower() == host.lower()
+
+
+def inert(note: str) -> str:
+    """A note as the export holds it: never a formula to a spreadsheet.
+
+    A cell that starts with one of these characters is worked out, not
+    shown, when the file is opened; a single quote in front keeps it text.
+    """
+    return f"'{note}" if note[:1] in ("=", "+", "-", "@", "\t", "\r") else note
+
+
 def _plain(status: int, heading: str, message: str) -> Response:
     """A page that needs nothing but itself: no data file, no style sheet."""
     body = _PLAIN.format(heading=heading, message=message)
@@ -228,8 +258,13 @@ def create_app(
             )
             response.headers["WWW-Authenticate"] = 'Basic realm="Record check", charset="UTF-8"'
             return response
-        if request.method == "POST" and request.headers.get("Sec-Fetch-Site") == "cross-site":
-            abort(403)
+        if request.method == "POST" and not sent_from_here(request.headers, request.host):
+            return _plain(
+                403,
+                "That was not sent from this site",
+                "A form is accepted only from this tool's own pages. Go back to the record,"
+                " reload it, and sign it off again.",
+            )
         return None
 
     @app.after_request
@@ -478,7 +513,7 @@ def create_app(
                     *about,
                     made.initials,
                     made.status,
-                    made.note,
+                    inert(made.note),
                     made.created_at,
                     "yes" if made.in_date else "no",
                 )

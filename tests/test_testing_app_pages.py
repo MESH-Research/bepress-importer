@@ -147,7 +147,14 @@ def signoffs_path(tmp_path):
     return tmp_path / "volume" / "signoffs.sqlite3"
 
 
-def make_client(data_path, signoffs_path, *, password=PASSWORD, username=None, signed_in=True):
+HERE = "http://localhost"  # where Flask's test client says its requests come from
+
+
+def make_client(
+    data_path, signoffs_path, *, password=PASSWORD, username=None, signed_in=True, origin=HERE
+):
+    """A browser at the app. Like a browser, it says which site its forms
+    were sent from (`origin`), unless told to say nothing."""
     app = create_app(
         data_path=str(data_path),
         signoffs_path=str(signoffs_path),
@@ -160,6 +167,8 @@ def make_client(data_path, signoffs_path, *, password=PASSWORD, username=None, s
         client.environ_base.update(
             {"HTTP_AUTHORIZATION": basic("anyone", PASSWORD)["Authorization"]}
         )
+    if origin:
+        client.environ_base["HTTP_ORIGIN"] = origin
     return client
 
 
@@ -307,7 +316,11 @@ def test_settings_come_from_the_environment_when_not_given(data_path, signoffs_p
     response = client.get("/", headers=good)
     assert response.status_code == 200
     assert fixtures.META["title"] in response.get_data(as_text=True)
-    client.post(f"/r/{RICH}/signoff", data={"status": "checked", "initials": "MPE"}, headers=good)
+    client.post(
+        f"/r/{RICH}/signoff",
+        data={"status": "checked", "initials": "MPE"},
+        headers={**good, "Origin": HERE},
+    )
     assert signoffs_path.is_file()
 
 
@@ -1287,17 +1300,111 @@ def test_withdrawing_what_was_never_signed_records_nothing(client):
     assert export_rows(client) == []
 
 
-def test_a_sign_off_sent_from_another_site_is_refused(client):
-    as_tester(client, "MPE")
+# A form may only be sent from the app's own pages. The browser says where a
+# form was sent from in Sec-Fetch-Site, and in Origin or Referer.
 
-    response = client.post(
+SIGN = {"status": "checked", "initials": "MPE"}
+
+
+@pytest.fixture
+def silent(data_path, signoffs_path):
+    """A client that says nothing of where its requests come from."""
+    return make_client(data_path, signoffs_path, origin=None)
+
+
+@pytest.mark.parametrize("site", ["same-origin", "none"])
+def test_a_form_sent_from_the_app_itself_is_accepted(silent, site):
+    response = silent.post(f"/r/{RICH}/signoff", data=SIGN, headers={"Sec-Fetch-Site": site})
+
+    assert response.status_code == 303
+    assert len(export_rows(silent)) == 1
+
+
+@pytest.mark.parametrize("site", ["cross-site", "same-site", "something-new"])
+def test_a_form_sent_from_another_site_is_refused(silent, site):
+    response = silent.post(
         f"/r/{RICH}/signoff",
-        data={"status": "checked"},
-        headers={"Sec-Fetch-Site": "cross-site"},
+        data=SIGN,
+        headers={"Sec-Fetch-Site": site, "Origin": HERE, "Referer": f"{HERE}/r/{RICH}"},
     )
 
     assert response.status_code == 403
-    assert export_rows(client) == []
+    assert export_rows(silent) == []
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Origin": HERE},
+        {"Origin": "https://localhost"},  # a proxy in front may be the one speaking https
+        {"Referer": f"{HERE}/r/{RICH}?from=list"},
+        {"Origin": HERE, "Referer": "https://elsewhere.example/"},  # Origin is the one believed
+    ],
+)
+def test_an_older_browser_is_believed_when_it_names_the_apps_own_address(silent, headers):
+    response = silent.post(f"/r/{RICH}/signoff", data=SIGN, headers=headers)
+
+    assert response.status_code == 303
+    assert len(export_rows(silent)) == 1
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},
+        {"Origin": "https://elsewhere.example"},
+        {"Origin": "null"},
+        {"Origin": "http://localhost:8000"},
+        {"Origin": "http://localhost.elsewhere.example"},
+        {"Origin": "https://elsewhere.example", "Referer": f"{HERE}/r/{RICH}"},
+        {"Referer": "https://elsewhere.example/localhost"},
+        {"Referer": "not an address"},
+    ],
+)
+def test_a_form_that_does_not_name_the_apps_own_address_is_refused(silent, headers):
+    response = silent.post(f"/r/{RICH}/signoff", data=SIGN, headers=headers)
+
+    assert response.status_code == 403
+    assert export_rows(silent) == []
+
+
+def test_the_apps_own_address_is_the_one_the_request_was_sent_to(silent):
+    there = "http://check.example:8443"
+
+    accepted = silent.post(
+        f"/r/{RICH}/signoff",
+        data=SIGN,
+        base_url=there,
+        headers={"Origin": "https://check.example:8443"},
+    )
+    refused = silent.post(
+        f"/r/{LICHENS}/signoff", data=SIGN, base_url=there, headers={"Origin": HERE}
+    )
+
+    assert accepted.status_code == 303
+    assert refused.status_code == 403
+
+
+def test_initials_cannot_be_set_from_another_site_either(silent):
+    refused = silent.post("/initials", data={"initials": "MPE"})
+    foreign = silent.post(
+        "/initials", data={"initials": "MPE"}, headers={"Sec-Fetch-Site": "cross-site"}
+    )
+    accepted = silent.post(
+        "/initials", data={"initials": "MPE"}, headers={"Sec-Fetch-Site": "same-origin"}
+    )
+
+    assert (refused.status_code, foreign.status_code, accepted.status_code) == (403, 403, 303)
+    assert not [c for c in refused.headers.getlist("Set-Cookie") if c.startswith("initials=")]
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [{}, {"Sec-Fetch-Site": "cross-site"}, {"Origin": "https://elsewhere.example"}],
+)
+def test_pages_can_be_opened_from_anywhere(silent, headers):
+    for address in ("/", f"/r/{RICH}", "/export.csv"):
+        assert silent.get(address, headers=headers).status_code == 200
 
 
 def test_a_sign_off_made_on_an_earlier_version_is_marked_and_counts_for_nothing(
@@ -1375,6 +1482,48 @@ def test_the_export_is_csv_with_a_header_and_a_line_for_every_action(client):
     assert first["created_at"].startswith("20")
     assert {r["in_date"] for r in rows} == {"yes"}
     assert rows[3]["collection"] == "Theses and dissertations"
+
+
+@pytest.mark.parametrize(
+    ("note", "written"),
+    [
+        ("=1+1", "'=1+1"),
+        ("- wrong title", "'- wrong title"),
+        ("+44 is not a year", "'+44 is not a year"),
+        ("@ sign in the title", "'@ sign in the title"),
+        ("fine", "fine"),
+        ("the date - 1999 - is wrong", "the date - 1999 - is wrong"),
+        ("'quoted' already", "'quoted' already"),
+    ],
+)
+def test_a_note_is_never_read_as_a_formula_when_the_export_is_opened(client, note, written):
+    as_tester(client, "MPE")
+    found = page(sign(client, LICHENS, "problem", note))
+
+    [row] = export_rows(client)
+
+    assert row["note"] == written
+    assert found.one(data_signoff="MPE").one(data_note=True).text == note
+    assert page(client.get("/problems")).one(data_problem=True).one(data_note=True).text == note
+
+
+def test_only_the_note_is_changed_in_the_export(tmp_path, signoffs_path):
+    path = fixtures.build_data_file(
+        tmp_path / "minus" / "testing.sqlite3",
+        collections=[fixtures.collection("solo", "=A collection", 0, workbook="solo.xlsx")],
+        records=[fixtures.record("solo", "1", title="-1 degrees", series="+series")],
+    )
+    client = as_tester(make_client(path, signoffs_path), "MPE")
+    sign(client, 1, "checked")
+
+    [row] = export_rows(client)
+
+    assert (row["title"], row["series"], row["collection"]) == (
+        "-1 degrees",
+        "+series",
+        "=A collection",
+    )
+    assert row["note"] == ""
 
 
 def test_the_export_keeps_sign_offs_whose_record_has_changed_or_gone(

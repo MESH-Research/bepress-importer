@@ -12,7 +12,7 @@
   {% for record, s in problems %}
   <li class="problem" data-problem>
     <p class="problem-record"><a href="/r/{{ record.id }}">{{ record.title or 'Untitled' }}</a></p>
-    <p class="problem-note">{{ s.note }}</p>
+    <p class="problem-note" data-note>{{ s.note }}</p>
     <p class="problem-facts">
       <b>{{ s.initials }}</b>, {{ moment(s.created_at) }}.
       {{ names.get(record.collection_slug, record.collection_slug) }}, {{ record.series }}, row {{ record.row_number }} of {{ record.workbook }}.
