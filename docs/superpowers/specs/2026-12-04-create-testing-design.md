@@ -184,9 +184,13 @@ sample; a larger `--per-kind` or `--percent` only adds records; and adding
 or removing a record (after a fix and a re-import) changes the sample by at
 most that record's place, so sign-offs keep meaning what they meant.
 
-Where a sampled record's files are restricted, the collection listing leaves
-its file list out even for a key that may see it; the record is then read by
-itself with the key so that its files can be listed.
+Every sampled record is then read by itself, and that is what the app shows.
+The collection listing is the server's search index: it can be behind the
+record (seen on staging, where records an import had changed in place were
+still listed with the created date of their first import), and it leaves out
+the file list of a record whose files are restricted, even for a key that
+may see it. A record the server will not give by itself is shown as listed,
+and the run says how many there were.
 
 ### The data file (`data/testing.sqlite3`)
 

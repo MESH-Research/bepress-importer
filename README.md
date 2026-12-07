@@ -383,11 +383,15 @@ uv run bepress-importer create-testing --app-directory=test-framework-bucknell m
 The command reads each collection's workbook as `convert` reads it (the same
 sheets, the same rows), reads every record of the collection from the server,
 and pairs a row with the record that carries its id as `import-recid`. It
-then draws the sample. Where a sampled record's files are restricted, the
-server's listing of the collection leaves its file list out, even for a key
-that may see it: with a key, the command reads each such record by itself to
-get the list. It sends only GET requests: nothing on the server changes. It
-then writes a folder holding:
+then draws the sample, and reads each record of the sample again by itself:
+that is what the app shows. The listing of a collection comes from the
+server's search index, which can be behind the records (a record an import
+has changed in place may still be listed with its old created date), and it
+leaves out the file list of a record whose files are restricted, even for a
+key that may see it. A record read by itself is as it stands, and read with
+the key it has that file list. One the server will not give by itself is
+shown as it was listed, and the command says how many. It sends only GET
+requests: nothing on the server changes. It then writes a folder holding:
 
 - the app (Flask, with a `Dockerfile` and a `docker-compose.yml`), copied
   from this package;

@@ -244,6 +244,32 @@ def read_by_themselves(server) -> set[str]:
             if "/api/records/" in request.url}
 
 
+def sampled_ids(target: Path) -> set[str]:
+    """The server's ids of the records in the data file."""
+    return {row["server_id"] for row in data(target).execute("SELECT server_id FROM records")}
+
+
+def field(target: Path, key: str, pointer: str) -> list[str]:
+    """What the app shows for one field of a record."""
+    found = [f for f in imported(target, key)["fields"] if f["pointer"] == pointer]
+    return [value["text"] for value in found[0]["values"]] if found else []
+
+
+def behind(server, as_it_was):
+    """Make the server's listing of a collection lag behind its records, as
+    a search index does: each record is listed as `as_it_was` makes it,
+    where the record read by itself is as it stands."""
+    listing = server._list
+
+    def lagging(request, collection, page, size):
+        status, found = listing(request, collection, page, size)
+        if status == 200:
+            found["hits"]["hits"] = [as_it_was(hit) for hit in found["hits"]["hits"]]
+        return status, found
+
+    server._list = lagging
+
+
 def tree(root: Path) -> dict[str, bytes]:
     return {
         path.relative_to(root).as_posix(): path.read_bytes()
@@ -605,20 +631,6 @@ class TestRestrictedFileLists:
         assert (report.file_lists_read, report.file_lists_missing) == (1, 0)
         assert "1 " in self.said_of_file_lists(said), said
 
-    def test_the_rest_of_the_record_stays_as_the_listing_gave_it(self, world):
-        read = world.server._record
-
-        def changed_since(request, kc_id):
-            status, found = read(request, kc_id)
-            return status, {**found, "metadata": {**found["metadata"], "title": "Renamed"}}
-
-        world.server._record = changed_since
-        run(world)
-        row = data(world.target).execute(
-            "SELECT title FROM records WHERE key = 'inst-mini:2'").fetchone()
-        assert row["title"] == "Small 2"
-        assert imported(world.target, "inst-mini:2")["files"]
-
     def test_without_a_key_the_files_are_not_listed_and_it_says_so(self, world):
         report, said = run(world, key=None)
         assert report.success, report.problems
@@ -633,7 +645,8 @@ class TestRestrictedFileLists:
         assert report.success, report.problems
         assert imported(world.target, "inst-mini:2")["files"] == []
         assert (report.file_lists_read, report.file_lists_missing) == (0, 1)
-        assert read_by_themselves(world.server) == set()
+        assert not any(request.headers.get("Authorization") for request in world.server.requests
+                       if "/api/records/" in request.url)
         assert "refused" in self.said_of_file_lists(said), said
 
     def test_a_record_the_server_will_not_give_keeps_what_the_listing_gave(self, world):
@@ -644,17 +657,10 @@ class TestRestrictedFileLists:
         assert (report.file_lists_read, report.file_lists_missing) == (0, 1)
         assert "1 " in self.said_of_file_lists(said), said
 
-    def test_only_sampled_records_with_restricted_files_are_read_by_themselves(self, world):
+    def test_every_sampled_record_with_restricted_files_gets_its_file_list(self, world):
         for n in range(1, 36):  # every article of the journal; four are sampled
             restrict_files(world.server, f"kc-inst-journal-{1000 + n}")
         report, _ = run(world)
-        sampled = {
-            row["server_id"] for row in data(world.target).execute(
-                "SELECT server_id FROM records WHERE collection_slug = 'inst-journal' "
-                "AND resource_type = ?", (ARTICLE,))
-        }
-        assert len(sampled) == 4
-        assert read_by_themselves(world.server) == sampled | {"kc-inst-mini-2"}
         assert (report.file_lists_read, report.file_lists_missing) == (5, 0)
 
     def test_with_nothing_restricted_nothing_is_said_of_file_lists(self, world):
@@ -662,7 +668,6 @@ class TestRestrictedFileLists:
         report, said = run(world)
         assert (report.file_lists_read, report.file_lists_missing) == (0, 0)
         assert self.said_of_file_lists(said) == ""
-        assert read_by_themselves(world.server) == set()
 
     def test_nothing_on_the_server_is_changed(self, world):
         run(world)
@@ -673,7 +678,85 @@ class TestRestrictedFileLists:
         world.server.record_error = requests.ConnectionError(f"bad header Bearer {KEY}")
         report, said = run(world)
         assert not report.success
-        assert "kc-inst-mini-2" in "\n".join(report.problems)
+        assert "kc-inst-" in "\n".join(report.problems)
+        assert KEY not in said + "\n".join(report.problems)
+        assert not world.target.exists()
+
+
+class TestRecordsAsTheyStand:
+    """A collection's listing comes from the server's search index, which
+    can be behind the records themselves: a record changed by an import may
+    still be listed as it was before. What is shown for a sampled record is
+    what the server gives for that record by itself."""
+
+    CREATED = "/created"
+    LISTED = "2026-12-04T01:20:11.739510+00:00"
+    ITSELF = "2012-07-18T10:56:32+00:00"
+
+    @pytest.fixture
+    def world(self, world):
+        for record in world.server.records.values():
+            record["created"] = self.ITSELF
+        behind(world.server, lambda hit: {**hit, "created": self.LISTED})
+        return world
+
+    def test_a_sampled_record_is_shown_as_the_server_gives_it_by_itself(self, world):
+        report, _ = run(world)
+        assert report.success, report.problems
+        assert field(world.target, "inst-mini:2", self.CREATED) == [self.ITSELF]
+
+    def test_so_is_every_record_of_the_sample(self, world):
+        run(world)
+        for key in keys(world.target):
+            assert field(world.target, key, self.CREATED) == [self.ITSELF], key
+
+    def test_what_the_record_holds_wins_over_the_listing_everywhere(self, world):
+        behind(world.server, lambda hit: {
+            **hit, "metadata": {**hit["metadata"], "title": "As it was"}})
+        run(world)
+        row = data(world.target).execute(
+            "SELECT title FROM records WHERE key = 'inst-mini:2'").fetchone()
+        assert row["title"] == "Small 2"
+
+    def test_without_a_key_it_is_the_same(self, world):
+        report, _ = run(world, key=None)
+        assert report.success, report.problems
+        assert field(world.target, "inst-mini:2", self.CREATED) == [self.ITSELF]
+
+    def test_a_key_refused_for_the_listing_changes_nothing_of_it(self, world):
+        world.server.search_refuses_key = True
+        report, _ = run(world)
+        assert report.success, report.problems
+        assert field(world.target, "inst-mini:2", self.CREATED) == [self.ITSELF]
+
+    def test_only_the_records_of_the_sample_are_read_by_themselves(self, world):
+        run(world)
+        assert read_by_themselves(world.server) == sampled_ids(world.target)
+        assert len(sampled_ids(world.target)) < len(world.server.records)
+
+    def test_a_record_the_server_will_not_give_is_shown_as_it_was_listed(self, world):
+        world.server.record_status = 403
+        report, _ = run(world)
+        assert report.success, report.problems
+        assert field(world.target, "inst-mini:2", self.CREATED) == [self.LISTED]
+
+    def test_it_counts_the_records_shown_as_they_were_listed(self, world):
+        world.server.record_status = 403
+        report, _ = run(world)
+        assert report.shown_as_listed == len(sampled_ids(world.target))
+
+    def test_none_is_counted_when_every_record_was_given(self, world):
+        report, _ = run(world)
+        assert report.shown_as_listed == 0
+
+    def test_nothing_on_the_server_is_changed(self, world):
+        run(world)
+        assert world.server.writes == []
+
+    def test_a_server_that_stops_answering_leaves_no_folder(self, world):
+        world.server.record_error = requests.ConnectionError(f"bad header Bearer {KEY}")
+        report, said = run(world)
+        assert not report.success
         assert KEY not in said + "\n".join(report.problems)
         assert not world.target.exists()
 

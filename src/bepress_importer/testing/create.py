@@ -70,6 +70,9 @@ class CreateReport:
     # list read from the record by itself, and how many still have none.
     file_lists_read: int = 0
     file_lists_missing: int = 0
+    # Sampled records the server did not give by themselves: they are shown
+    # as the collection's listing gave them, which can be behind the record.
+    shown_as_listed: int = 0
 
     @property
     def success(self) -> bool:
@@ -169,25 +172,29 @@ def create_testing(
             per_kind=per_kind, seed=seed, percent=percent,
         )
         report.counts.append(_count(data))
-        if api_key and found.with_key:
-            # The listing leaves out the file list of a record whose files
-            # are restricted, even for the key: the record by itself has it.
-            unlisted = sum(1 for _, listed in data.sampled if _file_list_left_out(listed))
-            if unlisted:
-                echo(f"Reading the file lists of {_plural(unlisted, 'record', 'records')} "
-                     f"of {data.spec.slug} whose files are restricted…")
-            try:
-                data.sampled = [
-                    (row, _with_its_file_list(listed, api_url, api_key, session))
-                    for row, listed in data.sampled
-                ]
-            except ServerReadFailed as exc:
-                report.problems.append(str(exc))
-                continue
-            report.file_lists_read += unlisted - sum(
-                1 for _, listed in data.sampled if _file_list_left_out(listed))
-        report.file_lists_missing += sum(
-            1 for _, listed in data.sampled if _file_list_left_out(listed))
+        # The listing is the server's search index, which can be behind the
+        # records: one an import has changed may be listed as it was before.
+        # It also leaves out the file list of a record whose files are
+        # restricted, even for the key. The record by itself is as it stands,
+        # and read with the key it has that file list.
+        echo(f"Reading the {_plural(len(data.sampled), 'record', 'records')} drawn from "
+             f"{data.spec.slug} one by one, as they stand now…")
+        unlisted = sum(1 for _, listed in data.sampled if _file_list_left_out(listed))
+        key = api_key if found.with_key else None
+        as_they_stand = []
+        try:
+            for row, listed in data.sampled:
+                alone = record(api_url, str(listed.get("id") or ""), key, session)
+                if alone is None:
+                    report.shown_as_listed += 1
+                as_they_stand.append((row, listed if alone is None else alone))
+        except ServerReadFailed as exc:
+            report.problems.append(str(exc))
+            continue
+        data.sampled = as_they_stand
+        missing = sum(1 for _, shown in data.sampled if _file_list_left_out(shown))
+        report.file_lists_read += unlisted - missing
+        report.file_lists_missing += missing
     if report.problems:
         return report
     report.with_key = bool(api_key) and all(read_with_key)
@@ -295,19 +302,6 @@ def _file_list_left_out(listed: dict) -> bool:
     )
 
 
-def _with_its_file_list(listed: dict, api_url: str, api_key: str,
-                        session: requests.Session) -> dict:
-    """The record as the collection listed it, with the file list the record
-    gives when it is read by itself with the key, if it gives one."""
-    if not _file_list_left_out(listed):
-        return listed
-    alone = record(api_url, str(listed.get("id") or ""), api_key, session)
-    files = alone.get("files") if alone else None
-    if not isinstance(files, dict) or not files.get("entries"):
-        return listed
-    return {**listed, "files": files}
-
-
 def _count(data: CollectionData) -> CollectionCount:
     return CollectionCount(
         slug=data.spec.slug,
@@ -394,6 +388,14 @@ def _say_what_was_done(report: CreateReport, echo: Callable[[str], None],
             f"{_plural(report.file_lists_missing, 'sampled record', 'sampled records')} "
             f"whose files are restricted still {'has' if one else 'have'} no file "
             f"list: {why}."
+        )
+    if report.shown_as_listed:
+        one = report.shown_as_listed == 1
+        echo(
+            f"{_plural(report.shown_as_listed, 'sampled record', 'sampled records')} "
+            f"could not be read from the {'record itself' if one else 'records themselves'}: "
+            f"{'it is' if one else 'they are'} shown as the collection's listing gave "
+            f"{'it' if one else 'them'}, which can be behind the record."
         )
     sampled = sum(count.sampled for count in report.counts)
     echo(f"Wrote {report.directory} with {_plural(sampled, 'record', 'records')} to check.")
