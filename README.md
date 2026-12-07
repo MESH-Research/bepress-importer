@@ -618,6 +618,7 @@ fulltext_column = "has_fulltext"
 original_column = "native_filename"
 supplemental_column = "supplemental_filenames"
 download_column = "download_url"               # empty → the record's files are restricted
+cover_column = "upload_cover_image"            # optional: marks a record that shows a cover image
 ```
 
 `convert` then finds each record's files and writes them into the record's
@@ -644,6 +645,15 @@ metadata is public on KC Works and the files are not. The restriction is the
 record's, so it covers every file sent with it. A hidden supplemental is
 still held back, since KC Works cannot hide one file of a record. An export
 with no such column restricts nothing.
+
+There is one exception, for a profile that names a `cover_column`. A book
+with no text deposited can have its cover image as its own file: it has no
+download link because there was nothing to download, not because a file was
+withheld. Where the row's `cover_column` cell is filled and every file of
+the record's own is an image (`.jpg`, `.jpeg`, `.png`, `.gif`, `.tif`,
+`.tiff`, `.webp`), the cover is attached and the record is not restricted.
+A text with no download link is restricted as before, whatever that cell
+says.
 
 A record whose `has_fulltext` is not `TRUE` is expected to have no main
 file. If its folder holds one all the same, the file **is attached** and the

@@ -758,6 +758,22 @@ def test_the_five_file_columns_feed_the_files(tmp_path):
     assert "multimedia_url" not in found.feeds
 
 
+def test_a_cover_column_feeds_the_files_too(tmp_path):
+    found = explain(
+        tmp_path, SHEET, {**FILE_CELLS, "upload_cover_image": "upload_image"},
+        head=HEAD + FILES_TABLE + 'cover_column = "upload_cover_image"\n',
+    )
+    assert found.feeds["upload_cover_image"] == (FILES,)
+
+
+def test_without_a_cover_column_that_cell_feeds_nothing(tmp_path):
+    found = explain(
+        tmp_path, SHEET, {**FILE_CELLS, "upload_cover_image": "upload_image"},
+        head=HEAD + FILES_TABLE,
+    )
+    assert "upload_cover_image" not in found.feeds
+
+
 def test_the_media_column_feeds_the_files_and_the_identifiers(tmp_path):
     found = explain(
         tmp_path, SHEET, FILE_CELLS, head=HEAD + '[media]\ncolumn = "multimedia_url"\n'

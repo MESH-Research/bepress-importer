@@ -21,7 +21,8 @@ SETTINGS = FileSettings(s3=S3)
 SITE = "https://digitalcommons.example.edu"
 
 
-def plan(objects, shared_folder=False, cover_page_pdfs=False, size_limit=None, **cells):
+def plan(objects, shared_folder=False, cover_page_pdfs=False, size_limit=None,
+         settings=SETTINGS, **cells):
     """Plan the files of one row; objects is {path under the archive: size}."""
     index = ArchiveIndex(
         (ArchiveObject(PREFIX + path, size) for path, size in objects.items()), PREFIX
@@ -32,7 +33,7 @@ def plan(objects, shared_folder=False, cover_page_pdfs=False, size_limit=None, *
     }
     row.update(cells)
     options = FileOptions(index=index, cover_page_pdfs=cover_page_pdfs, size_limit=size_limit)
-    return plan_record_files(row, SETTINGS, options, shared_folder=shared_folder)
+    return plan_record_files(row, settings, options, shared_folder=shared_folder)
 
 
 def keys(refs):
@@ -163,6 +164,63 @@ class TestARecordWithNoDownloadLink:
                "native_filename": "", "supplemental_filenames": "", "public_link": "",
                "download_url": LINK}
         assert plan_record_files(row, settings, FileOptions(index=index)).restricted is True
+
+
+COVERS = FileSettings(s3=S3, cover_column="upload_cover_image")
+BOOK_URL = f"{SITE}/books/1"
+COVER = {"books/1/Cover.jpg": 10, "books/1/metadata.xml": 3}
+
+
+class TestARecordWhoseOwnFileIsItsCoverImage:
+    """A book with no text deposited can have its cover image as its own
+    file. The source site gave no download link because there was nothing to
+    download, not because a file was withheld: the image stays public."""
+
+    def cover(self, objects=COVER, settings=COVERS, **cells):
+        cells.setdefault("download_url", "")
+        cells.setdefault("upload_cover_image", "upload_image")
+        return plan(objects, settings=settings, front_end_url=BOOK_URL, **cells)
+
+    def test_the_image_is_attached_and_the_record_is_not_restricted(self):
+        result = self.cover()
+        assert keys(result.entries) == ["Cover.jpg"] and result.restricted is False
+        assert result.issues == []
+
+    @pytest.mark.parametrize("name", ["Cover.JPG", "cover.jpeg", "cover.png", "cover.gif",
+                                      "cover.tif", "cover.tiff", "cover.webp"])
+    def test_an_image_of_any_usual_kind_is_a_cover(self, name):
+        result = self.cover({f"books/1/{name}": 10})
+        assert keys(result.entries) == [name] and result.restricted is False
+
+    def test_a_profile_that_names_no_cover_column_restricts_it_as_before(self):
+        assert self.cover(settings=SETTINGS).restricted is True
+
+    def test_a_row_the_column_does_not_mark_is_restricted(self):
+        assert self.cover(upload_cover_image="").restricted is True
+        assert self.cover(upload_cover_image="   ").restricted is True
+
+    def test_an_export_without_the_column_is_restricted(self):
+        result = plan(COVER, settings=COVERS, front_end_url=BOOK_URL, download_url="")
+        assert result.restricted is True
+
+    def test_a_text_with_no_download_link_is_still_restricted(self):
+        result = self.cover({"books/1/Book.pdf": 10}, upload_cover_image="use_pdf")
+        assert keys(result.entries) == ["Book.pdf"] and result.restricted is True
+
+    def test_a_text_beside_the_image_is_still_restricted(self):
+        result = self.cover({**COVER, "books/1/Book.pdf": 10})
+        assert sorted(keys(result.entries)) == ["Book.pdf", "Cover.jpg"]
+        assert result.restricted is True
+
+    def test_a_cover_with_a_download_link_is_not_restricted_either(self):
+        assert self.cover(download_url=LINK).restricted is False
+
+    def test_a_hidden_supplemental_is_still_held_back(self):
+        result = self.cover({**COVER, "books/1/0-Permission.pdf": 4},
+                            supplemental_filenames="[Permission.pdf]")
+        assert keys(result.entries) == ["Cover.jpg"]
+        assert keys(result.held_back) == ["Permission.pdf"]
+        assert result.restricted is False
 
 
 class TestTheCoverPagePdf:

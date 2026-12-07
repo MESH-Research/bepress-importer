@@ -68,6 +68,20 @@ _UNITS = {
 }
 
 
+# What a cover image is kept as.
+_IMAGES = (".jpg", ".jpeg", ".png", ".gif", ".tif", ".tiff", ".webp")
+
+
+def _is_its_cover(row: dict[str, str], settings: FileSettings, main: dict[str, int]) -> bool:
+    """Whether the record's own files are the cover image it shows: the row
+    is marked in the profile's cover column and each of them is an image."""
+    column = settings.cover_column
+    return (
+        column is not None and bool(row.get(column, "").strip()) and bool(main)
+        and all(name.lower().endswith(_IMAGES) for name in main)
+    )
+
+
 def _folder_of(url: str) -> str | None:
     """The record's archive folder: the path of its URL."""
     return urllib.parse.urlparse(url.strip()).path.strip("/") or None
@@ -91,7 +105,8 @@ def plan_record_files(
 
     Every file the depositor uploaded is an entry, with the public
     supplementals; hidden supplementals are held back. A record with a file
-    of its own but no download link on the source site is marked restricted. With
+    of its own but no download link on the source site is marked restricted,
+    unless that file is the cover image the row says it shows. With
     options.cover_page_pdfs the folder's stamped.pdf stands in for the main
     file(s). shared_folder says another row has the same folder, so only the
     main file this row names is its own.
@@ -121,8 +136,11 @@ def plan_record_files(
     # No download link: the source site does not offer the record's file to
     # the public. The file is attached all the same, and the record's files
     # are restricted. An export without the column says nothing either way.
+    # A record whose own file is its cover image is another matter: it has
+    # no link because there was nothing to download, and its cover is shown.
     no_link = (
         settings.download_column in row and not row[settings.download_column].strip()
+        and not _is_its_cover(row, settings, folder.main)
     )
     fate = "attached, restricted" if no_link else "attached"
     main = dict(sorted(folder.main.items()))

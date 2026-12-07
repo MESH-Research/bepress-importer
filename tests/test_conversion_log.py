@@ -279,6 +279,27 @@ class TestFileRulesInTheLog:
         doc = self.describe(FileSettings(s3="s3://bkt/archive/site/"))
         assert doc["unmapped_columns"] == ["left_over"]
 
+    def payload(self, doc):
+        return {"input": "i", "profile": "p", "as_of": AS_OF, "issues": [],
+                "sheets": [doc], "value_changes": []}
+
+    def test_the_column_that_marks_a_cover_image_is_recorded_and_its_rule_given(self):
+        from bepress_importer.conversion_log import render_text
+        from bepress_importer.profiles import FileSettings
+
+        doc = self.describe(
+            FileSettings(s3="s3://bkt/archive/site/", cover_column="upload_cover_image"))
+        assert doc["files"]["cover_column"] == "upload_cover_image"
+        assert "upload_cover_image" in render_text(self.payload(doc))
+
+    def test_without_one_the_log_gives_no_rule_for_covers(self):
+        from bepress_importer.conversion_log import render_text
+        from bepress_importer.profiles import FileSettings
+
+        doc = self.describe(FileSettings(s3="s3://bkt/archive/site/"))
+        assert "cover_column" not in doc["files"]
+        assert "cover image" not in render_text(self.payload(doc))
+
     def test_a_sheet_converted_without_files_says_nothing_about_them(self):
         doc = self.describe(None)
         assert "files" not in doc

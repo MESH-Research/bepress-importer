@@ -240,6 +240,50 @@ transform = "embargo"
         assert "download_url" in mapped_columns(made.sheets[0], made.defaults, made.files)
 
 
+BOOKS = {"books/1/Cover.jpg": 10, "books/2/Book.pdf": 20}
+
+
+class TestACoverImageWithNoDownloadLink:
+    COLUMNS = (*COLUMNS, "download_url", "upload_cover_image")
+    FILES = FILES + 'cover_column = "upload_cover_image"\n'
+
+    def convert(self, tmp_path, rows):
+        made = profile(tmp_path, files=self.FILES)
+        table = Table(name="Inventory", columns=self.COLUMNS, rows=tuple(rows))
+        return convert_workbook(
+            Workbook(tables=(table,)), made, as_of="2026-01-01", files=options(BOOKS),
+        )
+
+    def cover(self):
+        return row("1", "books/1", download_url="", upload_cover_image="upload_image")
+
+    def test_the_image_is_attached_and_the_record_is_left_public(self, tmp_path):
+        records = by_id(self.convert(tmp_path, [self.cover()]))
+        assert list(records["1"]["files"]["entries"]) == ["Cover.jpg"]
+        assert "access" not in records["1"]
+
+    def test_nothing_is_logged_as_restricted(self, tmp_path):
+        result = self.convert(tmp_path, [self.cover()])
+        assert [c for c in result.value_changes if c.target == "/access/files"] == []
+
+    def test_a_text_with_no_download_link_is_restricted_all_the_same(self, tmp_path):
+        rows = [row("2", "books/2", download_url="", upload_cover_image="use_pdf")]
+        records = by_id(self.convert(tmp_path, rows))
+        assert records["2"]["access"] == {"record": "public", "files": "restricted"}
+
+    def test_the_cover_column_is_not_reported_as_unmapped(self, tmp_path):
+        from bepress_importer.conversion_log import mapped_columns
+
+        made = profile(tmp_path, files=self.FILES)
+        assert "upload_cover_image" in mapped_columns(made.sheets[0], made.defaults, made.files)
+
+    def test_a_profile_without_one_reports_no_such_column(self, tmp_path):
+        from bepress_importer.conversion_log import mapped_columns
+
+        made = profile(tmp_path)
+        assert None not in mapped_columns(made.sheets[0], made.defaults, made.files)
+
+
 class TestWhatIsReported:
     def test_a_full_text_that_cannot_be_found_is_an_issue_on_its_record(self, tmp_path):
         result = convert(tmp_path, [row("1", "fac_journ/999")], options(ARCHIVE))

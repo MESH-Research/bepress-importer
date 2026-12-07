@@ -239,10 +239,13 @@ class TestFileSettings:
         ) == ("front_end_url", "has_fulltext", "native_filename", "supplemental_filenames")
         assert files.download_column == "download_url"
 
+    def test_no_column_marks_a_cover_image_unless_one_is_named(self, tmp_path):
+        assert load_profile(write_profile(tmp_path, FILES_PROFILE)).files.cover_column is None
+
     @pytest.mark.parametrize(
         "setting",
         ["url_column", "fulltext_column", "original_column", "supplemental_column",
-         "download_column"],
+         "download_column", "cover_column"],
     )
     def test_each_column_can_be_named(self, tmp_path, setting):
         body = FILES_PROFILE.replace("[[sheet]]", "").replace(

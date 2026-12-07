@@ -29,6 +29,8 @@ def mapped_columns(
             files.url_column, files.fulltext_column, files.original_column,
             files.supplemental_column, files.download_column,
         }
+        if files.cover_column is not None:
+            mapped.add(files.cover_column)
     for f in sheet.fields:
         if f.when is not None:
             mapped.add(f.when.column)
@@ -224,6 +226,8 @@ def describe_sheet(
             "supplemental_column": files.supplemental_column,
             "download_column": files.download_column,
         }
+        if files.cover_column is not None:
+            doc["files"]["cover_column"] = files.cover_column
 
     if media is not None:
         doc["media"] = {"column": media.column}
@@ -393,6 +397,14 @@ def render_text(payload: dict) -> str:
                     f"{fl.get('download_column', 'download link')} is not downloadable on "
                     "the source site: the file is attached and the record's files are "
                     "restricted (access.files)"
+                ),
+                *(
+                    [(
+                        f"  unless that file is the cover image the record shows "
+                        f"({fl['cover_column']} is filled and every file of its own is "
+                        "an image): there was nothing to download, and the cover "
+                        "stays public"
+                    )] if fl.get("cover_column") else []
                 ),
                 (
                     "  a file name that several records of the collection share gets "

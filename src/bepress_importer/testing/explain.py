@@ -176,6 +176,8 @@ def explain_row(profile: Profile, row: KeptRow) -> Explanation:
         for column in (files.url_column, files.fulltext_column, files.original_column,
                        files.supplemental_column, files.download_column):
             feed(column, FILES)
+        if files.cover_column is not None:
+            feed(files.cover_column, FILES)
     if profile.media is not None:
         feed(profile.media.column, FILES)
         feed(profile.media.column, IDENTIFIERS)

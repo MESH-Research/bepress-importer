@@ -154,6 +154,11 @@ class FileSettings:
     # The column holding the record's public download link. A record with a
     # file but no such link is not downloadable on the source site.
     download_column: str = "download_url"
+    # The column that says a record shows a cover image, if the export has
+    # one. A record it marks whose own files are all images has its cover as
+    # its file: with no download link there was nothing to download, not
+    # something withheld, so its files are not restricted.
+    cover_column: str | None = None
 
 
 @dataclass(frozen=True)
@@ -328,7 +333,7 @@ def _parse_files(raw: dict | None, path: Path) -> FileSettings | None:
         name: raw[name]
         for name in (
             "url_column", "fulltext_column", "original_column", "supplemental_column",
-            "download_column",
+            "download_column", "cover_column",
         )
         if name in raw
     }
