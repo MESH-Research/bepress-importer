@@ -60,6 +60,15 @@
 #     time zone its times are in; they are sent as written, as UTC.
 #   - each author's email address, as an identifier (scheme "email") of that
 #     creator ([defaults.author_columns] emails).
+#   - disciplines and manuscript_id, in the record's notes. `kcr:notes`
+#     holds text, and the importer keeps a JSON object in it: each column
+#     mapped to it is one key, named for the column —
+#       {"disciplines": "Jewish Studies, …", "manuscript_id": "1321"}
+#     The disciplines are there, not in `kcr:discipline`, because Digital
+#     Commons discipline names hold commas of their own ("Oil, Gas, and
+#     Energy"; "Literature in English, British Isles"), so a cell cannot be
+#     split into a list on its commas: it is kept whole, to be worked on
+#     later. A thesis's `concentration` is its `kcr:discipline`.
 #
 # Deliberately unmapped columns (documented, not accidental): what Digital
 # Commons kept for its own working and not as a description of the work —
@@ -67,7 +76,7 @@
 #     native_file_type, pdf_file_size, supplemental_file_sizes,
 #     supplemental_file_types, upload_cover_image
 #   - about the deposit: submitted_by, date_posted (used only where a row has
-#     no publication date), manuscript_id, abstract_format,
+#     no publication date), abstract_format,
 #     wf_areyouuploadingaf1, create_openurl
 #   - where Digital Commons listed the work: group,
 #     publications_collected_into (the KC Works collections take their place)
@@ -257,9 +266,13 @@ select = { column = "publication", values = ["fac_journ"] }
 
   [[sheet.field]]
   source = "disciplines"
-  target = "/custom_fields/kcr:discipline"
+  target = "/custom_fields/kcr:notes"
   transform = "split"
   args = { sep = ";", join = ", " }
+
+  [[sheet.field]]
+  source = "manuscript_id"
+  target = "/custom_fields/kcr:notes"
 
   [[sheet.field]]
   source = "department"
@@ -394,9 +407,17 @@ select = { column = "publication", values = ["masters_theses"] }
 
   [[sheet.field]]
   source = "disciplines"
-  target = "/custom_fields/kcr:discipline"
+  target = "/custom_fields/kcr:notes"
   transform = "split"
-  args = { sep = ";", join = ", ", also_columns = ["concentration"] }
+  args = { sep = ";", join = ", " }
+
+  [[sheet.field]]
+  source = "manuscript_id"
+  target = "/custom_fields/kcr:notes"
+
+  [[sheet.field]]
+  source = "concentration"
+  target = "/custom_fields/kcr:discipline"
 
   [[sheet.field]]
   source = "degree_name"
@@ -489,9 +510,17 @@ select = { column = "publication", values = ["honors_theses"] }
 
   [[sheet.field]]
   source = "disciplines"
-  target = "/custom_fields/kcr:discipline"
+  target = "/custom_fields/kcr:notes"
   transform = "split"
-  args = { sep = ";", join = ", ", also_columns = ["concentration"] }
+  args = { sep = ";", join = ", " }
+
+  [[sheet.field]]
+  source = "manuscript_id"
+  target = "/custom_fields/kcr:notes"
+
+  [[sheet.field]]
+  source = "concentration"
+  target = "/custom_fields/kcr:discipline"
 
   [[sheet.field]]
   source = "degree_name"
@@ -578,9 +607,13 @@ select = { column = "publication", values = ["books"] }
 
   [[sheet.field]]
   source = "disciplines"
-  target = "/custom_fields/kcr:discipline"
+  target = "/custom_fields/kcr:notes"
   transform = "split"
   args = { sep = ";", join = ", " }
+
+  [[sheet.field]]
+  source = "manuscript_id"
+  target = "/custom_fields/kcr:notes"
 
   # the export's own publisher, else "Unspecified"
   [[sheet.field]]
@@ -671,9 +704,13 @@ select = { column = "publication", values = ["bucknell-press"] }
 
   [[sheet.field]]
   source = "disciplines"
-  target = "/custom_fields/kcr:discipline"
+  target = "/custom_fields/kcr:notes"
   transform = "split"
   args = { sep = ";", join = ", " }
+
+  [[sheet.field]]
+  source = "manuscript_id"
+  target = "/custom_fields/kcr:notes"
 
   [[sheet.field]]
   source = "language"
@@ -768,9 +805,13 @@ select = { column = "publication", values = ["bucknell_digital_scholarship"] }
 
   [[sheet.field]]
   source = "disciplines"
-  target = "/custom_fields/kcr:discipline"
+  target = "/custom_fields/kcr:notes"
   transform = "split"
   args = { sep = ";", join = ", " }
+
+  [[sheet.field]]
+  source = "manuscript_id"
+  target = "/custom_fields/kcr:notes"
 
   [[sheet.field]]
   source = "language"
@@ -864,9 +905,13 @@ select = { column = "publication", values = ["dssrf"] }
 
   [[sheet.field]]
   source = "disciplines"
-  target = "/custom_fields/kcr:discipline"
+  target = "/custom_fields/kcr:notes"
   transform = "split"
   args = { sep = ";", join = ", " }
+
+  [[sheet.field]]
+  source = "manuscript_id"
+  target = "/custom_fields/kcr:notes"
 
   [[sheet.field]]
   source = "comments"
@@ -949,9 +994,13 @@ select = { column = "publication", values = ["bucknell-occupied"] }
 
   [[sheet.field]]
   source = "disciplines"
-  target = "/custom_fields/kcr:discipline"
+  target = "/custom_fields/kcr:notes"
   transform = "split"
   args = { sep = ";", join = ", " }
+
+  [[sheet.field]]
+  source = "manuscript_id"
+  target = "/custom_fields/kcr:notes"
 
   [[sheet.field]]
   source = "language"
@@ -1066,9 +1115,13 @@ select = { column = "publication", values = ["fac_books"] }
 
   [[sheet.field]]
   source = "disciplines"
-  target = "/custom_fields/kcr:discipline"
+  target = "/custom_fields/kcr:notes"
   transform = "split"
   args = { sep = ";", join = ", " }
+
+  [[sheet.field]]
+  source = "manuscript_id"
+  target = "/custom_fields/kcr:notes"
 
   [[sheet.field]]
   source = "department"
@@ -1236,9 +1289,13 @@ select = { column = "publication", values = ["fac_conf"] }
 
   [[sheet.field]]
   source = "disciplines"
-  target = "/custom_fields/kcr:discipline"
+  target = "/custom_fields/kcr:notes"
   transform = "split"
   args = { sep = ";", join = ", " }
+
+  [[sheet.field]]
+  source = "manuscript_id"
+  target = "/custom_fields/kcr:notes"
 
   [[sheet.field]]
   source = "department"
@@ -1394,9 +1451,13 @@ select = { column = "publication", values = ["fac_coll"] }
 
   [[sheet.field]]
   source = "disciplines"
-  target = "/custom_fields/kcr:discipline"
+  target = "/custom_fields/kcr:notes"
   transform = "split"
   args = { sep = ";", join = ", " }
+
+  [[sheet.field]]
+  source = "manuscript_id"
+  target = "/custom_fields/kcr:notes"
 
   [[sheet.field]]
   source = "department"
@@ -1635,9 +1696,13 @@ select = { column = "publication", values = ["fac_pubs"] }
 
   [[sheet.field]]
   source = "disciplines"
-  target = "/custom_fields/kcr:discipline"
+  target = "/custom_fields/kcr:notes"
   transform = "split"
   args = { sep = ";", join = ", " }
+
+  [[sheet.field]]
+  source = "manuscript_id"
+  target = "/custom_fields/kcr:notes"
 
   [[sheet.field]]
   source = "department"
@@ -1926,9 +1991,13 @@ require_columns = ["context_key", "state", "document_type"]
 
   [[sheet.field]]
   source = "disciplines"
-  target = "/custom_fields/kcr:discipline"
+  target = "/custom_fields/kcr:notes"
   transform = "split"
   args = { sep = ";", join = ", " }
+
+  [[sheet.field]]
+  source = "manuscript_id"
+  target = "/custom_fields/kcr:notes"
 
   [[sheet.field]]
   source = "department"

@@ -138,9 +138,9 @@ class TestThesesGroups:
         assert mapping.args.get("default") == "Bucknell University"
 
     @pytest.mark.parametrize("collection", ["masters_theses", "honors_theses"])
-    def test_concentration_merges_into_disciplines(self, profile, collection):
+    def test_the_concentration_is_the_thesiss_discipline(self, profile, collection):
         mapping = field(block(profile, collection), "/custom_fields/kcr:discipline")
-        assert mapping.args.get("also_columns") == ["concentration"]
+        assert mapping.source == "concentration"
 
     @pytest.mark.parametrize("collection", ["masters_theses", "honors_theses"])
     def test_advisors_become_committee_members(self, profile, collection):
@@ -1114,7 +1114,9 @@ class TestFacultyContributionsToBooks:
         )
         assert record["metadata"]["description"] == "About Cooper."
         assert record["custom_fields"]["kcr:user_defined_tags"] == ["Cooper", "Ecocriticism"]
-        assert record["custom_fields"]["kcr:discipline"] == "Philosophy, Sustainability"
+        assert json.loads(record["custom_fields"]["kcr:notes"]) == {
+            "disciplines": "Philosophy, Sustainability"}
+        assert "kcr:discipline" not in record["custom_fields"]
         assert record["custom_fields"]["kcr:institution_department"] == "English"
 
     def test_a_future_embargo_is_carried(self, profile):
@@ -1530,6 +1532,71 @@ class TestSubmissionDateIsTheCreatedDate:
 
     def test_a_row_without_one_has_no_created_date(self, profile):
         assert "created" not in converted(profile, publication="fac_journ", submission_date="")
+
+
+def record_notes(record):
+    """The record's notes read as JSON; the field as it stands if they are not."""
+    text = custom(record, "kcr:notes")
+    try:
+        return json.loads(text)
+    except (TypeError, ValueError):
+        return text
+
+
+class TestDisciplinesAreKeptInTheNotes:
+    """Digital Commons discipline names hold commas of their own ("Oil, Gas,
+    and Energy"), so a cell cannot yet be told apart into a list. Until that
+    is worked out the whole cell is kept in the record's notes."""
+
+    CELL = "Jewish Studies, Oil, Gas, and Energy, Near Eastern Languages and Societies"
+
+    @pytest.mark.parametrize("publication", EVERY_SECTION)
+    def test_every_kind_of_record_keeps_the_cell_in_its_notes(self, profile, publication):
+        record = converted(profile, publication=publication, disciplines=self.CELL)
+        assert record_notes(record) == {"disciplines": self.CELL}
+
+    @pytest.mark.parametrize("publication", EVERY_SECTION)
+    def test_they_are_not_given_as_the_records_discipline(self, profile, publication):
+        record = converted(profile, publication=publication, disciplines=self.CELL)
+        assert custom(record, "kcr:discipline") is None
+
+    @pytest.mark.parametrize("publication", ["masters_theses", "honors_theses"])
+    def test_a_thesiss_concentration_is_its_discipline(self, profile, publication):
+        record = converted(
+            profile, publication=publication, disciplines=self.CELL,
+            concentration="Mathematics",
+        )
+        assert custom(record, "kcr:discipline") == "Mathematics"
+        assert record_notes(record) == {"disciplines": self.CELL}
+
+    @pytest.mark.parametrize("publication", ["masters_theses", "honors_theses"])
+    def test_a_concentration_alone_leaves_no_note(self, profile, publication):
+        record = converted(profile, publication=publication, concentration="Mathematics")
+        assert custom(record, "kcr:discipline") == "Mathematics"
+        assert custom(record, "kcr:notes") is None
+
+
+class TestTheManuscriptIdIsKeptInTheNotes:
+    @pytest.mark.parametrize("publication", EVERY_SECTION)
+    def test_every_kind_of_record_keeps_it(self, profile, publication):
+        record = converted(profile, publication=publication, manuscript_id="1321")
+        assert record_notes(record) == {"manuscript_id": "1321"}
+
+    @pytest.mark.parametrize("publication", EVERY_SECTION)
+    def test_it_sits_beside_the_disciplines(self, profile, publication):
+        record = converted(
+            profile, publication=publication, manuscript_id="1321",
+            disciplines="Jewish Studies, Near Eastern Languages and Societies",
+        )
+        assert record_notes(record) == {
+            "disciplines": "Jewish Studies, Near Eastern Languages and Societies",
+            "manuscript_id": "1321",
+        }
+
+    @pytest.mark.parametrize("publication", EVERY_SECTION)
+    def test_a_row_with_neither_has_no_notes(self, profile, publication):
+        record = converted(profile, publication=publication, manuscript_id="", disciplines="")
+        assert custom(record, "kcr:notes") is None
 
 
 class TestAuthorsAddresses:

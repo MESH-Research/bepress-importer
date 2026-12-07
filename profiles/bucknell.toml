@@ -21,13 +21,19 @@
 #                theses-only department2 instruction was not extended to
 #                other sheets), update_reason
 #   Theses:      multimedia_url (mixed junk/YouTube/Kaltura embeds —
-#                pending clarification), concentration is now merged into
-#                disciplines
+#                pending clarification)
 #   Books/Press: cover_image_url (empty), create_openurl (per instruction:
 #                rely on access.files permissions), multimedia_url (mixed
 #                dates/URLs — pending clarification), update_reason
 #   Podcasts:    contributor (mixed personal names and affiliations —
 #                pending clarification)
+#
+# Disciplines, on every sheet, are kept in the record's notes (`kcr:notes`,
+# a JSON object held as text, under the key "disciplines") and not as
+# `kcr:discipline`: Digital Commons discipline names hold commas of their
+# own ("Oil, Gas, and Energy"), so a cell cannot be split into a list on
+# its commas, and the data are to be worked on later. A thesis's
+# `concentration` is its `kcr:discipline`.
 
 [profile]
 name = "bucknell"
@@ -77,7 +83,7 @@ match = "Fac Journal Articles"
 
   [[sheet.field]]
   source = "disciplines"
-  target = "/custom_fields/kcr:discipline"
+  target = "/custom_fields/kcr:notes"
   transform = "split"
   args = { sep = ";", join = ", " }
 
@@ -166,9 +172,13 @@ match = "Masters Theses"
 
   [[sheet.field]]
   source = "disciplines"
-  target = "/custom_fields/kcr:discipline"
+  target = "/custom_fields/kcr:notes"
   transform = "split"
-  args = { sep = ";", join = ", ", also_columns = ["concentration"] }
+  args = { sep = ";", join = ", " }
+
+  [[sheet.field]]
+  source = "concentration"
+  target = "/custom_fields/kcr:discipline"
 
   [[sheet.field]]
   source = "degree_name"
@@ -242,9 +252,13 @@ match = "Honors Theses"
 
   [[sheet.field]]
   source = "disciplines"
-  target = "/custom_fields/kcr:discipline"
+  target = "/custom_fields/kcr:notes"
   transform = "split"
-  args = { sep = ";", join = ", ", also_columns = ["concentration"] }
+  args = { sep = ";", join = ", " }
+
+  [[sheet.field]]
+  source = "concentration"
+  target = "/custom_fields/kcr:discipline"
 
   [[sheet.field]]
   source = "degree_name"
@@ -312,7 +326,7 @@ match = "BU Authored Books"
 
   [[sheet.field]]
   source = "disciplines"
-  target = "/custom_fields/kcr:discipline"
+  target = "/custom_fields/kcr:notes"
   transform = "split"
   args = { sep = ";", join = ", " }
 
@@ -383,7 +397,7 @@ match = "Bu Press"
 
   [[sheet.field]]
   source = "disciplines"
-  target = "/custom_fields/kcr:discipline"
+  target = "/custom_fields/kcr:notes"
   transform = "split"
   args = { sep = ";", join = ", " }
 
@@ -465,7 +479,7 @@ match = "BU Digital Scholarship"
 
   [[sheet.field]]
   source = "disciplines"
-  target = "/custom_fields/kcr:discipline"
+  target = "/custom_fields/kcr:notes"
   transform = "split"
   args = { sep = ";", join = ", " }
 
@@ -546,7 +560,7 @@ match = "Student Digital Projects (DSSRF*"
 
   [[sheet.field]]
   source = "disciplines"
-  target = "/custom_fields/kcr:discipline"
+  target = "/custom_fields/kcr:notes"
   transform = "split"
   args = { sep = ";", join = ", " }
 
@@ -618,7 +632,7 @@ match = "BU Podcasts"
 
   [[sheet.field]]
   source = "disciplines"
-  target = "/custom_fields/kcr:discipline"
+  target = "/custom_fields/kcr:notes"
   transform = "split"
   args = { sep = ";", join = ", " }
 

@@ -43,7 +43,7 @@ already built from `fpage`/`lpage`); `embargo_date` → `access.embargo`.
 | `degree_name` | `custom_fields.kcr:degree` | `custom_fields.thesis:thesis.type` |
 | `authorN_institution` | creator affiliations only | **also** `custom_fields.thesis:thesis.university`, taken from the first author slot (1–5) with a non-empty institution, defaulting to "Bucknell University" when none is present (the previous hard-coded constant is removed) |
 | `concentration` | not imported | merged into the `disciplines` value → `custom_fields.kcr:discipline` |
-| `disciplines` | already comma-demarcated to `kcr:discipline` | unchanged (instruction confirmed), now with `concentration` appended |
+| `disciplines` | already comma-demarcated to `kcr:discipline` | unchanged (instruction confirmed), now with `concentration` appended (superseded on 2026-12-07: see "Disciplines kept as a note" below) |
 | `multimedia_format` | not imported | `custom_fields.kcr:media` (list) |
 | `comments` (Honors) | not imported (Masters already mapped) | `metadata.additional_descriptions` (type `other`) on both sheets |
 
@@ -221,8 +221,9 @@ posters, reports, Griot, election data and the rest):
 
 Still not imported, deliberately: the file columns (`has_native`, `has_pdf`,
 sizes and types, `upload_cover_image`), the deposit's own bookkeeping
-(`submitted_by`, `date_posted`, `manuscript_id`, `abstract_format`,
-`wf_areyouuploadingaf1`, `create_openurl`), where Digital Commons listed the
+(`submitted_by`, `date_posted`, `abstract_format`,
+`wf_areyouuploadingaf1`, `create_openurl`; `manuscript_id` has since been
+kept in the notes, see below), where Digital Commons listed the
 work (`group`, `publications_collected_into`), `document_type` in the groups
 whose record type is fixed, and `relation` (two rows, both "Other rich
 media").
@@ -238,3 +239,33 @@ because there was nothing to download, so the restriction does not apply to
 them: the profile names `upload_cover_image` as its `cover_column`, and a
 row that column marks whose own files are all images keeps its cover public.
 The other 51 rows without a download link hold a text and stay restricted.
+
+## Disciplines kept as a note (2026-12-07)
+
+The `disciplines` column is no longer written to `kcr:discipline`. On every
+sheet of both profiles it goes to `custom_fields.kcr:notes`.
+
+`kcr:notes` is a text field, and the importer keeps a JSON object in it:
+every column a profile maps to the notes is one key of that object, named
+for the column. The inventory profile also maps `manuscript_id` there, on
+every group, so a record's notes read:
+
+```json
+{"disciplines": "Jewish Studies, Near Eastern Languages and Societies", "manuscript_id": "1321"}
+```
+
+(The older collection export that `bucknell.toml` reads has no
+`manuscript_id` column.)
+
+Why: the cells list Digital Commons disciplines separated by commas, but
+many discipline names hold commas themselves ("Literature in English,
+British Isles", "Feminist, Gender, and Sexuality Studies", "Oil, Gas, and
+Energy"). Of the 3,391 filled cells in the final workbooks, a split on
+commas gives a wrong list for at least 473; a right one needs the Digital
+Commons taxonomy. And `kcr:discipline` is a single string meant for a
+thesis's discipline, not a list. The data are parked in the notes, whole, to
+be worked on later.
+
+A thesis's `concentration`, which used to be appended to the disciplines,
+is now `kcr:discipline` by itself (169 theses have one; the 8 that have a
+concentration and no disciplines used to lose it).

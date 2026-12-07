@@ -51,6 +51,19 @@ def test_kcr_publication_url_is_not_used_for_work_level_links(profile):
         assert "/custom_fields/kcr:publication_url" not in targets(profile.match_sheet(name))
 
 
+@pytest.mark.parametrize("sheet_name", SHEETS)
+def test_the_disciplines_are_kept_as_a_note_on_the_record(profile, sheet_name):
+    m = mapping(profile.match_sheet(sheet_name), "disciplines")
+    assert m.target == "/custom_fields/kcr:notes"
+
+
+@pytest.mark.parametrize("sheet_name", SHEETS)
+def test_the_disciplines_are_not_the_records_discipline(profile, sheet_name):
+    sheet = profile.match_sheet(sheet_name)
+    assert all(f.source != "disciplines" for f in sheet.fields
+               if f.target == "/custom_fields/kcr:discipline")
+
+
 class TestJournalArticles:
     def test_pub_link_is_a_work_identifier(self, profile):
         sheet = profile.match_sheet("Fac Journal Articles")
@@ -92,11 +105,9 @@ class TestTheses:
         assert sheet.constants == {}
 
     @pytest.mark.parametrize("name", ["Masters Theses", "Honors Theses"])
-    def test_concentration_merges_into_disciplines(self, profile, name):
+    def test_the_concentration_is_the_thesiss_discipline(self, profile, name):
         sheet = profile.match_sheet(name)
-        m = mapping(sheet, "disciplines")
-        assert m.target == "/custom_fields/kcr:discipline"
-        assert m.args.get("also_columns") == ["concentration"]
+        assert mapping(sheet, "concentration").target == "/custom_fields/kcr:discipline"
 
     @pytest.mark.parametrize("name", ["Masters Theses", "Honors Theses"])
     def test_multimedia_format_becomes_media(self, profile, name):
