@@ -138,6 +138,10 @@ ror_lookup = true
 # available here"): the file is attached, and the record is given
 # access = { record = "public", files = "restricted" }, whatever
 # has_fulltext says.
+# The exception is a book with no text deposited, whose own file is the
+# cover image it shows (upload_cover_image is filled and the file is an
+# image): it has no download link because there was nothing to download,
+# so its cover is attached and stays public.
 [files]
 s3 = "s3://bucknell-digital-commons-archive/archive/digitalcommons.bucknell.edu/"
 url_column = "front_end_url"
@@ -145,6 +149,7 @@ fulltext_column = "has_fulltext"
 original_column = "native_filename"
 supplemental_column = "supplemental_filenames"
 download_column = "download_url"
+cover_column = "upload_cover_image"
 
 # Media: `multimedia_url` holds the link Digital Commons played or embedded
 # a work from (a recorded colloquium talk, a film, a podcast episode, a

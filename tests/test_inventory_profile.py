@@ -819,7 +819,7 @@ class TestAffiliationRorIds:
 ARCHIVE = "s3://bucknell-digital-commons-archive/archive/digitalcommons.bucknell.edu/"
 FILE_COLUMNS = (
     *IMPORT_COLUMNS, "front_end_url", "has_fulltext", "native_filename",
-    "supplemental_filenames", "download_url",
+    "supplemental_filenames", "download_url", "upload_cover_image",
 )
 
 
@@ -875,6 +875,54 @@ class TestFilesComeFromTheArchive:
                 }
             },
         }
+
+
+class TestABookWhoseOnlyFileIsItsCover:
+    """Two books have no text on Digital Commons, only the cover image, and
+    so no download link. The cover is theirs to show: it is not restricted."""
+
+    def test_the_profile_names_the_column_that_marks_a_cover(self, profile):
+        assert profile.files.cover_column == "upload_cover_image"
+
+    def records(self, profile, **cells):
+        from bepress_importer.archive import ArchiveIndex, ArchiveObject
+        from bepress_importer.record_files import FileOptions
+
+        prefix = "archive/digitalcommons.bucknell.edu/"
+        index = ArchiveIndex(
+            [
+                ArchiveObject(prefix + "books/151/Rogovin_Created.jpg", 18320),
+                ArchiveObject(prefix + "books/151/metadata.xml", 50),
+                ArchiveObject(prefix + "books/9/Withheld.pdf", 77),
+            ],
+            prefix,
+        )
+        row = {column: "" for column in FILE_COLUMNS}
+        row.update(import_row(context_key="38443859", publication="books", document_type="book"))
+        row.update(
+            front_end_url="https://digitalcommons.bucknell.edu/books/151", has_fulltext="TRUE",
+            native_filename="Rogovin Created.jpg", download_url="",
+            upload_cover_image="upload_image",
+        )
+        row.update(cells)
+        table = Table(name="Content Inventory", columns=FILE_COLUMNS, rows=(row,))
+        result = convert_workbook(
+            Workbook(tables=(table,)), profile, as_of=AS_OF, files=FileOptions(index=index)
+        )
+        return records_by_id(result)
+
+    def test_its_cover_is_attached_and_public(self, profile):
+        record = self.records(profile)["38443859"]
+        assert list(record["files"]["entries"]) == ["Rogovin_Created.jpg"]
+        assert (record.get("access") or {}).get("files") != "restricted"
+
+    def test_a_book_whose_text_has_no_download_link_is_still_restricted(self, profile):
+        record = self.records(
+            profile, front_end_url="https://digitalcommons.bucknell.edu/books/9",
+            native_filename="Withheld.pdf", upload_cover_image="use_pdf",
+        )["38443859"]
+        assert list(record["files"]["entries"]) == ["Withheld.pdf"]
+        assert record["access"]["files"] == "restricted"
 
 
 class TestEveryBepressCollectionGetsItsOwnFile:

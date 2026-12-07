@@ -226,3 +226,15 @@ sizes and types, `upload_cover_image`), the deposit's own bookkeeping
 work (`group`, `publications_collected_into`), `document_type` in the groups
 whose record type is fixed, and `relation` (two rows, both "Other rich
 media").
+
+## Cover images with no download link (2026-12-07)
+
+A record with a file of its own and no `download_url` has its files
+restricted. Two books in `books` have no text on Digital Commons, only the
+cover image, which the export gives as the record's own file ("Created in
+the Image? Holocaust Perpetrators in Israeli Fiction" and "We're still here:
+pain and politics in the heart of America"). They have no download link
+because there was nothing to download, so the restriction does not apply to
+them: the profile names `upload_cover_image` as its `cover_column`, and a
+row that column marks whose own files are all images keeps its cover public.
+The other 51 rows without a download link hold a text and stay restricted.
