@@ -916,6 +916,19 @@ keep = ["published"]
 accumulate into one list target (e.g. `doi` and `isbn` both appending to
 `/metadata/identifiers`) by declaring `append = true` on each field.
 
+The target `/custom_fields/kcr:notes` is read differently from every other.
+KC Works holds a record's notes as text, and what the importer keeps there
+is a JSON object: a field mapped to the notes adds one key to it, named for
+its source column, with the mapped value as the value. The first such field
+with a value makes the object and each later one adds its key, so any number
+of columns can be mapped to the notes, with no `append`, and a record whose
+mapped cells are all blank has no notes. Mapping `disciplines` and
+`manuscript_id` gives:
+
+```json
+"kcr:notes": "{\"disciplines\": \"Jewish Studies, Near Eastern Languages and Societies\", \"manuscript_id\": \"1321\"}"
+```
+
 Transforms available to profiles: `edtf_date` (with season support and
 fallback columns for empty cells, e.g. an event's `start_date`),
 `identifier` (DOI normalization, segment splitting; `doi_references` turns a

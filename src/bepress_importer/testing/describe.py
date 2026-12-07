@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable
 from urllib.parse import quote
@@ -387,8 +388,25 @@ def _access(value: object) -> list[dict]:
     )
 
 
+def _notes(value: object) -> list[dict]:
+    """The record's notes. The importer keeps them as a JSON object, one key
+    for each column it kept: each key is a value ("manuscript_id: 1321").
+    Notes that are not such an object are shown as written."""
+    try:
+        held = json.loads(value) if isinstance(value, str) else None
+    except ValueError:
+        held = None
+    if not isinstance(held, dict):
+        return _values(value)
+    return [
+        shown for key, note in held.items()
+        if (text := _text(note)) for shown in _one(f"{key}: {text}")
+    ]
+
+
 # How the parts that are not plain text or plain lists are read.
 _READERS: dict[str, Callable[[object], list[dict]]] = {
+    "/custom_fields/kcr:notes": _notes,
     CREATORS: _each(_person),
     CONTRIBUTORS: _each(_person),
     IDENTIFIERS: _each(_identifier),

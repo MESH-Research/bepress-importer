@@ -958,3 +958,28 @@ def test_a_record_without_a_created_date_has_no_such_field():
     record = {key: value for key, value in full_record().items() if key != "created"}
 
     assert "/created" not in pointers(record)
+
+
+# --- notes -----------------------------------------------------------------
+
+def noted(text):
+    record = full_record()
+    record["custom_fields"]["kcr:notes"] = text
+    return record
+
+
+def test_notes_kept_as_json_give_one_value_for_each_key():
+    record = noted('{"disciplines": "Geography, History", "manuscript_id": "1321"}')
+    assert texts(record, "/custom_fields/kcr:notes") == [
+        "disciplines: Geography, History", "manuscript_id: 1321",
+    ]
+
+
+def test_notes_that_are_plain_text_are_shown_as_written():
+    record = noted("Checked against the print edition.")
+    assert texts(record, "/custom_fields/kcr:notes") == ["Checked against the print edition."]
+
+
+def test_notes_that_only_look_like_json_are_shown_as_written():
+    assert texts(noted("{not json"), "/custom_fields/kcr:notes") == ["{not json"]
+    assert texts(noted("[1, 2]"), "/custom_fields/kcr:notes") == ["[1, 2]"]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections import Counter
 from dataclasses import dataclass, field
@@ -19,6 +20,7 @@ from bepress_importer.doi import is_resolver_address
 from bepress_importer.media import FILE, GONE, INVALID, PAGE, UNFETCHED, MediaOutcome, is_link
 from bepress_importer.pids import doi_claim, keep_doi_as_link, promote_doi_pid
 from bepress_importer.profiles import (
+    NOTES,
     Defaults,
     DoiPid,
     FileSettings,
@@ -119,6 +121,24 @@ def set_pointer(obj: dict, pointer: str, value: object) -> None:
         existing.update(value)
     else:
         node[last] = value
+
+
+def add_note(record: dict, key: str, value: object) -> None:
+    """Keep `value` in the record's notes under `key`.
+
+    The notes field holds text, and that text is a JSON object: the first
+    note makes the object, each later one adds its key to it (or replaces
+    the value of a key already there).
+    """
+    held = get_pointer(record, NOTES)
+    try:
+        notes = json.loads(held) if isinstance(held, str) else None
+    except ValueError:
+        notes = None
+    if not isinstance(notes, dict):
+        notes = {}
+    notes[key] = value
+    record.setdefault("custom_fields", {})["kcr:notes"] = json.dumps(notes, ensure_ascii=False)
 
 
 def get_pointer(obj: dict, pointer: str) -> object | None:
@@ -878,7 +898,10 @@ def _convert_sheet(
             else:
                 value = raw or None
             if value is not None:
-                set_pointer(record, mapping.target, value)
+                if mapping.target == NOTES:
+                    add_note(record, mapping.source, value)
+                else:
+                    set_pointer(record, mapping.target, value)
                 taken.add(mapping.source)
             if mapping.required and not get_pointer(record, mapping.target):
                 issues.append(

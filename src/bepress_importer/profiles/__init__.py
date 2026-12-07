@@ -18,6 +18,12 @@ class ProfileError(ValueError):
     """Raised when a profile file is structurally invalid."""
 
 
+# The field that holds notes on a record. It is text, and what is kept in it
+# is a JSON object: each column mapped to it is one key of that object, so
+# any number of columns can be mapped to it.
+NOTES = "/custom_fields/kcr:notes"
+
+
 @dataclass(frozen=True)
 class FieldMapping:
     source: str
@@ -432,7 +438,7 @@ def _parse_sheet(
             raise ProfileError(f"{where}: every field needs 'source' and 'target'")
         if not target.startswith("/"):
             raise ProfileError(f"{where}: target {target!r} must be a JSON pointer starting with '/'")
-        append = f_raw.get("append", False)
+        append = f_raw.get("append", False) or target == NOTES
         if target in target_appends and not (append and target_appends[target]):
             raise ProfileError(
                 f"{where}: duplicate target {target!r} — every field sharing a target "
