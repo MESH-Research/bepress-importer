@@ -152,7 +152,8 @@ def identifier(value: str, row: dict[str, str], args: dict) -> object | None:
     args.doi_references a link to a DOI resolver (or a "doi:" label) yields a
     doi identifier instead; with args.find_url the first link in a messy cell
     is recovered; args.unproxy lists library-proxy domains to strip from the
-    link's host.
+    link's host; args.unescape reads a link exported with HTML entities in it
+    ("&amp;" for "&") as it was written.
     """
     if "split" in args:
         value = value.split(args["split"])[0].strip()
@@ -175,6 +176,8 @@ def identifier(value: str, row: dict[str, str], args: dict) -> object | None:
             return {"identifier": value, "scheme": "url"}
         return None
     if args.get("scheme") == "url":
+        if args.get("unescape"):
+            value = html.unescape(value)
         if args.get("doi_references"):
             doi = doi_reference(value)
             if doi:

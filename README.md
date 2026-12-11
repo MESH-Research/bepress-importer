@@ -980,7 +980,8 @@ Transforms available to profiles: `edtf_date` (with season support and
 fallback columns for empty cells, e.g. an event's `start_date`),
 `identifier` (DOI normalization, segment splitting; `doi_references` turns a
 resolver link into a DOI, `find_url` recovers the link from a messy cell,
-`unproxy` strips a library proxy from the host; with `scheme = "isbn"` the
+`unproxy` strips a library proxy from the host, `unescape` reads a link
+exported with `&amp;` for `&` as it was written; with `scheme = "isbn"` the
 ISBNs written in the cell are read out of it, each its own identifier, so
 "9780814212851 ; 9780814252161" gives two and "13: 978-9004748293" gives
 one, and a cell without a valid ISBN, such as an ASIN or a number that fails

@@ -302,6 +302,25 @@ class TestIsbnIdentifier:
         ) == ["9781501358715"]
 
 
+class TestLinkExportedWithEscapedAmpersands:
+    LINK = "https://example.org/view?id=7&amp;part=2"
+
+    def test_the_ampersands_are_read_as_written_when_asked(self):
+        found = apply("identifier", self.LINK, args={"scheme": "url", "unescape": True})
+        assert found == {"identifier": "https://example.org/view?id=7&part=2", "scheme": "url"}
+
+    def test_a_doi_link_is_still_read_as_a_doi(self):
+        found = apply(
+            "identifier", "https://doi.org/10.1000/a&amp;b",
+            args={"scheme": "url", "unescape": True, "doi_references": True},
+        )
+        assert found == {"identifier": "10.1000/a&b", "scheme": "doi"}
+
+    def test_the_link_is_left_as_written_unless_asked(self):
+        found = apply("identifier", self.LINK, args={"scheme": "url"})
+        assert found == {"identifier": self.LINK, "scheme": "url"}
+
+
 class TestSplit:
     def test_splits_and_strips_and_drops_empties(self):
         assert apply("split", "alpha, beta,, gamma ", args={"sep": ","}) == [
