@@ -304,3 +304,22 @@ class TestFileRulesInTheLog:
         doc = self.describe(None)
         assert "files" not in doc
         assert "front_end_url" in doc["unmapped_columns"]
+
+
+def test_the_log_shows_the_prefix_put_before_each_rows_id(tmp_path):
+    from bepress_importer.conversion_log import build_payload, render_text
+
+    csv = tmp_path / "s.csv"
+    csv.write_text("title,context_key\nT,1234\n")
+    profile_toml = tmp_path / "p.toml"
+    profile_toml.write_text(
+        '[profile]\nname = "p"\n[defaults]\nrecord_id.prefix = "bisonworks"\n'
+        '[[sheet]]\nmatch = "*"\ncollection = "coll"\n'
+        '[[sheet.field]]\nsource = "title"\ntarget = "/metadata/title"\n'
+    )
+    result = convert_workbook(read_workbook(csv), load_profile(profile_toml), as_of=AS_OF)
+    text = render_text(build_payload(
+        input_name="s.csv", profile_name="p", as_of=AS_OF,
+        sheet_docs=result.sheet_docs, value_changes=result.value_changes,
+    ))
+    assert "bisonworks" in text

@@ -163,7 +163,10 @@ def _slugify(name: str) -> str:
 
 
 def _sort_key(record_id: str) -> tuple:
-    return (0, int(record_id)) if record_id.isdigit() else (1, record_id)
+    """Ids in the order of their numbers (9 before 10), whatever prefix they
+    carry; an id that is not a number comes after those that are."""
+    prefix, _, number = record_id.rpartition(":")
+    return (0, prefix, int(number), "") if number.isdigit() else (1, "", 0, record_id)
 
 
 def convert_workbook(
@@ -572,7 +575,7 @@ def _route_rows(
                 routed[i].append(row)
                 break
         else:
-            record_id = row.get(defaults.record_id_column, "").strip() or "?"
+            record_id = defaults.import_id(row.get(defaults.record_id_column, "").strip()) or "?"
             selectors = ", ".join(
                 sorted({b.select.column for b in blocks if b.select})
             )
@@ -603,7 +606,9 @@ def _apply_row_filter(
         if row.get(sheet.filter.column, "") in sheet.filter.keep:
             kept.append(row)
         else:
-            excluded_ids.append(row.get(defaults.record_id_column, "").strip() or "?")
+            excluded_ids.append(
+                defaults.import_id(row.get(defaults.record_id_column, "").strip()) or "?"
+            )
     filter_doc = {
         "column": sheet.filter.column,
         "keep": list(sheet.filter.keep),
@@ -840,7 +845,8 @@ def _convert_sheet(
 ) -> list[dict]:
     records = []
     for row in table.rows:
-        record_id = row.get(defaults.record_id_column, "").strip()
+        # the id the record carries: the row's own, behind the profile's prefix
+        record_id = defaults.import_id(row.get(defaults.record_id_column, "").strip())
         record: dict = {"metadata": {"identifiers": []}, "files": {"enabled": defaults.files_enabled}}
 
         if record_id:

@@ -137,6 +137,7 @@ def describe_sheet(
     doc |= {
         "record_id": {
             "column": defaults.record_id_column,
+            **({"prefix": defaults.record_id_prefix} if defaults.record_id_prefix else {}),
             "target": "metadata.identifiers (scheme import-recid)",
             "why": "stable per-record key: correlates each KC Works record back "
                    "to its Bepress source row, and prevents duplicate imports",
@@ -323,6 +324,8 @@ def render_text(payload: dict) -> str:
             "",
             "Record identity:",
             f"  {doc['record_id']['column']} → {doc['record_id']['target']}",
+            *([f"    with the prefix {doc['record_id']['prefix']!r} and a colon before it"]
+              if doc["record_id"].get("prefix") else []),
             f"    why: {doc['record_id']['why']}",
         ]
         if "source_url" in doc:

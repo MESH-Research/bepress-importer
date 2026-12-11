@@ -164,3 +164,74 @@ def test_mapped_contributors_and_contributor_columns_are_both_kept(tmp_path):
         "B": [("Wooden, Amanda", "supervisor")],
         "C": [("Stuhl, Andrew", "committeeMember")],
     }
+
+
+PREFIXED_PROFILE = (
+    '[profile]\nname = "p"\n[defaults]\nrecord_id.prefix = "bisonworks"\n'
+    '[[sheet]]\nmatch = "*"\ncollection = "coll"\n{select}'
+    '[sheet.filter]\ncolumn = "state"\nkeep = ["published"]\n'
+    '[[sheet.field]]\nsource = "title"\ntarget = "/metadata/title"\nrequired = true\n'
+)
+
+
+class TestRecordIdPrefix:
+    """A profile's record_id.prefix on the ids its records carry."""
+
+    def converted(self, tmp_path, *rows, select=""):
+        csv = tmp_path / "s.csv"
+        csv.write_text("title,state,context_key,series\n" + "".join(f"{row}\n" for row in rows))
+        profile_toml = tmp_path / "p.toml"
+        profile_toml.write_text(PREFIXED_PROFILE.format(select=select))
+        return convert_workbook(read_workbook(csv), load_profile(profile_toml), as_of=AS_OF)
+
+    def import_ids(self, record):
+        return [i["identifier"] for i in record["metadata"]["identifiers"]
+                if i["scheme"] == "import-recid"]
+
+    def test_a_record_carries_its_rows_id_behind_the_prefix(self, tmp_path):
+        result = self.converted(tmp_path, "T,published,1234,a")
+        assert self.import_ids(result.collections["coll"][0]) == ["bisonworks:1234"]
+
+    def test_a_row_with_no_id_gets_no_import_id_and_is_reported(self, tmp_path):
+        result = self.converted(tmp_path, "T,published,,a")
+        assert self.import_ids(result.collections["coll"][0]) == []
+        assert any("missing record id" in issue.message for issue in result.issues)
+
+    def test_an_issue_names_the_record_by_the_id_it_carries(self, tmp_path):
+        result = self.converted(tmp_path, ",published,1234,a")
+        assert [issue.record_id for issue in result.issues if "title" in issue.message] == [
+            "bisonworks:1234"
+        ]
+
+    def test_a_row_no_section_selects_is_reported_under_the_same_id(self, tmp_path):
+        result = self.converted(
+            tmp_path, "T,published,1,a", "U,published,2,b",
+            select='select = { column = "series", values = ["a"] }\n',
+        )
+        assert [row.record_id for row in result.dropped_rows] == ["bisonworks:2"]
+
+    def test_rows_a_filter_leaves_out_are_listed_by_the_same_id(self, tmp_path):
+        result = self.converted(tmp_path, "T,published,1,a", "U,withdrawn,2,a")
+        assert result.sheet_docs[0]["row_filter"]["excluded_ids"] == ["bisonworks:2"]
+
+    def test_records_stay_in_the_order_of_their_numbers(self, tmp_path):
+        result = self.converted(
+            tmp_path, "T,published,10,a", "T,published,9,a", "T,published,abc-7,a",
+            "T,published,2,a",
+        )
+        assert [self.import_ids(record) for record in result.collections["coll"]] == [
+            ["bisonworks:2"], ["bisonworks:9"], ["bisonworks:10"], ["bisonworks:abc-7"],
+        ]
+
+    def test_the_conversion_log_says_what_the_prefix_is(self, tmp_path):
+        result = self.converted(tmp_path, "T,published,1,a")
+        assert result.sheet_docs[0]["record_id"]["prefix"] == "bisonworks"
+
+
+def test_a_profile_with_no_prefix_says_nothing_of_one_in_the_log(tmp_path):
+    csv = tmp_path / "inv.csv"
+    csv.write_text("title,state,context_key,issue\nKeep Me,published,1,coll\n")
+    profile_toml = tmp_path / "p.toml"
+    profile_toml.write_text(FILTER_PROFILE)
+    result = convert_workbook(read_workbook(csv), load_profile(profile_toml), as_of=AS_OF)
+    assert "prefix" not in result.sheet_docs[0]["record_id"]
