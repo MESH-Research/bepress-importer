@@ -389,6 +389,11 @@ class TestRecordIdPrefix:
         defaults = prefixed_profile(tmp_path, 'record_id.prefix = "bisonworks"').defaults
         assert defaults.source_id(other) == other
 
+    @pytest.mark.parametrize("written", ["bisonworks", "bison-works", "bison_works2", "hc.a"])
+    def test_letters_digits_dots_dashes_and_underscores_make_a_prefix(self, tmp_path, written):
+        defaults = prefixed_profile(tmp_path, f'record_id.prefix = "{written}"').defaults
+        assert defaults.import_id("1") == f"{written}:1"
+
     def test_a_profile_with_no_prefix_leaves_ids_alone(self, tmp_path):
         defaults = prefixed_profile(tmp_path, 'record_id.column = "context_key"').defaults
         assert defaults.record_id_prefix == ""
@@ -396,7 +401,11 @@ class TestRecordIdPrefix:
         assert defaults.source_id("1234") == "1234"
         assert defaults.source_id("bisonworks:1234") == "bisonworks:1234"
 
-    @pytest.mark.parametrize("written", ['"bisonworks:"', '"bison works"', '""', '" "', "7"])
+    @pytest.mark.parametrize("written", [
+        '"bisonworks:"', '"bison works"', '""', '" "', "7",
+        # what a file name, an address or a search of the server cannot hold
+        "'bison\"works'", "'bison/works'", "'bison\\works'", '".."', '"bison?works"',
+    ])
     def test_a_prefix_that_is_not_one_plain_word_is_an_error(self, tmp_path, written):
         with pytest.raises(ProfileError, match=r"record_id\.prefix"):
             prefixed_profile(tmp_path, f"record_id.prefix = {written}")

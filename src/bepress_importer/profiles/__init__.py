@@ -393,12 +393,13 @@ def _parse_defaults(raw: dict, path: Path) -> Defaults:
         )
     record_id = raw.get("record_id", {})
     prefix = record_id.get("prefix")
-    if prefix is not None and (
-        not isinstance(prefix, str) or not prefix or ":" in prefix or any(map(str.isspace, prefix))
+    if prefix is not None and not (
+        isinstance(prefix, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", prefix)
     ):
         raise ProfileError(
-            f"{path}: [defaults] record_id.prefix must be one word, with no colon and "
-            f"no space in it (it is joined to each row's id with a colon), not {prefix!r}"
+            f"{path}: [defaults] record_id.prefix must be one word of letters, digits, "
+            f"dots, dashes and underscores, beginning with a letter or a digit (it is "
+            f"joined to each row's id with a colon), not {prefix!r}"
         )
     return Defaults(
         record_id_column=record_id.get("column", "context_key"),
