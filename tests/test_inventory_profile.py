@@ -2042,3 +2042,34 @@ class TestStudentAuthorsClassYears:
     def test_a_name_suffix_in_another_collection_is_not_a_note(self, profile):
         record = converted(profile, publication="lit_pubs", author1_suffix="Jr.")
         assert custom(record, "kcr:notes") is None
+
+
+class TestADoiWrittenInAConferencePapersCitation:
+    CITATION = (
+        "A. Lovelace, \"Notes,\" 2017 IEEE Frontiers in Education Conference (FIE), "
+        "2017, pp. 1-5, doi: 10.1109/FIE.2017.8190454."
+    )
+
+    def paper(self, profile, **cells):
+        return sourced(profile, "fac_conf", document_type="conference_paper", **cells)
+
+    def test_it_is_the_papers_own_doi(self, profile):
+        record, result = self.paper(profile, custom_citation=self.CITATION)
+        assert record["pids"] == {
+            "doi": {"identifier": "10.1109/FIE.2017.8190454", "provider": "external"}
+        }
+        assert result.issues == []
+
+    def test_the_citation_is_still_kept_as_a_note(self, profile):
+        record, _ = self.paper(profile, custom_citation=self.CITATION)
+        assert notes(record) == [self.CITATION]
+
+    def test_a_citation_with_no_doi_gives_the_paper_none(self, profile):
+        record, _ = self.paper(profile, custom_citation="Lovelace, A. (2020). Notes.")
+        assert "pids" not in record
+
+    def test_a_talk_at_the_colloquium_is_read_the_same_way(self, profile):
+        record, _ = sourced(
+            profile, "fac_coll", document_type="videoRecording", custom_citation=self.CITATION
+        )
+        assert record["pids"]["doi"]["identifier"] == "10.1109/FIE.2017.8190454"

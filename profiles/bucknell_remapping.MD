@@ -192,6 +192,7 @@ Named groups:
 | Fac Journal, Books, Fac Books, Fac Conf, Fac Coll, Fac Pubs, catch-all | `department2` | written after `department` in `kcr:institution_department` ("English; German Studies"); answers question 8 |
 | Fac Conf, Fac Coll, Fac Pubs | `multimedia_format` | `kcr:media` |
 | Fac Coll, Fac Conf | `rights` | `metadata.copyright` |
+| Fac Coll, Fac Conf | a DOI written in `custom_citation` | the record's own DOI (`pids.doi`); the citation is still kept as a note |
 | Fac Coll, Fac Conf | `comments` that reads as a rights statement ("© 2022 IEEE") | `metadata.copyright`; any other comment stays a note in `metadata.additional_descriptions` |
 | Podcasts | `contributor` | `metadata.contributors`, role `speaker`; an institution after a name is that person's affiliation, and an anonymous guest is kept as described (answers question 6) |
 

@@ -1378,6 +1378,14 @@ select = { column = "publication", values = ["fac_conf"] }
   append = true
   otherwise = true
 
+  # a DOI written in the citation is the paper's own. After the note, which
+  # would otherwise count the citation as taken and drop its text
+  [[sheet.field]]
+  source = "custom_citation"
+  target = "/metadata/identifiers"
+  append = true
+  transform = "doi_mention"
+
   [[sheet.field]]
   source = "acknowledgements"
   target = "/metadata/additional_descriptions"
@@ -1548,6 +1556,14 @@ select = { column = "publication", values = ["fac_coll"] }
   transform = "additional_description"
   append = true
   otherwise = true
+
+  # a DOI written in the citation is the paper's own. After the note, which
+  # would otherwise count the citation as taken and drop its text
+  [[sheet.field]]
+  source = "custom_citation"
+  target = "/metadata/identifiers"
+  append = true
+  transform = "doi_mention"
 
   [[sheet.field]]
   source = "acknowledgements"
