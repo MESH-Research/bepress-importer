@@ -277,10 +277,17 @@ def embargo(value: str, row: dict[str, str], args: dict) -> object | None:
         }
     if outcome != "running":
         return None
-    running = {"embargo": {"active": True, "until": until}}
     if args.get("fulltext_column"):
-        return {"record": "public", "files": "restricted", **running}
-    return running
+        return held_back(value)
+    return {"embargo": {"active": True, "until": until}}
+
+
+def held_back(value: str) -> dict:
+    """The access of a record whose files a running embargo holds back."""
+    return {
+        "record": "public", "files": "restricted",
+        "embargo": {"active": True, "until": _day(value)},
+    }
 
 
 @transform("language_list")

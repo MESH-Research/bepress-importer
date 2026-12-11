@@ -307,3 +307,42 @@ class TestTheConversionLog:
         text = render_text(payload)
         assert "Media:" in text
         assert "multimedia_url" in text
+
+
+EMBARGO = """
+[[sheet.field]]
+source = "embargo_date"
+target = "/access"
+transform = "embargo"
+args = { fulltext_column = "has_fulltext" }
+"""
+
+
+class TestARecordingUnderARunningEmbargo:
+    """A record whose row is flagged as having no full text can still be
+    given a file: the recording its link leads to."""
+
+    def convert(self, tmp_path, media):
+        path = tmp_path / "p.toml"
+        path.write_text(PROFILE.format(settings=MEDIA) + EMBARGO)
+        made = load_profile(path, known_transforms=known_transforms())
+        table = Table(
+            name="Inventory", columns=(*COLUMNS, "embargo_date"),
+            rows=(row("1", TALK, embargo_date="2030-06-01"),),
+        )
+        result = convert_workbook(
+            Workbook(tables=(table,)), made, as_of="2026-12-02", media=media
+        )
+        return one(result)
+
+    def test_a_downloaded_recording_is_held_back(self, tmp_path):
+        record = self.convert(tmp_path, Media({TALK: RECORDING}))
+        assert list(record["files"]["entries"]) == ["Talk.mp4"]
+        assert record["access"] == {
+            "record": "public", "files": "restricted",
+            "embargo": {"active": True, "until": "2030-06-01"},
+        }
+
+    def test_a_link_that_is_only_a_page_leaves_nothing_to_hold_back(self, tmp_path):
+        record = self.convert(tmp_path, Media({TALK: MediaOutcome(PAGE)}))
+        assert "access" not in record

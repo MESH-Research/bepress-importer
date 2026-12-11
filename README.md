@@ -1020,9 +1020,12 @@ args = { expired = "inactive", deposit_column = "submission_date", fulltext_colu
 ```
 
 - `fulltext_column`: a running embargo is sent with `record: "public"` and
-  `files: "restricted"` beside it, and only for a row with full text. KC
-  Works leaves out an embargo that comes with neither, and an embargo on a
-  record with no files holds nothing back.
+  `files: "restricted"` beside it. KC Works leaves out an embargo that comes
+  with neither. On a row the column flags as having no full text the embargo
+  is left out, since an embargo on a record with no files holds nothing
+  back; but if the record is given a file all the same (one the archive
+  holds for it, or a recording its media link leads to), the embargo is put
+  back and holds that file back.
 - `expired = "inactive"`: an embargo that has run out is carried as lifted
   (`active: false`, with its date), the record and its files public.
 - `deposit_column`: a date on or before the day the work was deposited is

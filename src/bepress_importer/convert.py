@@ -44,6 +44,7 @@ from bepress_importer.transforms import (
     apply_transform,
     derives_value,
     embargo_outcome,
+    held_back,
     is_opportunistic,
     names_a_series,
     names_an_asin,
@@ -186,6 +187,9 @@ def convert_workbook(
     result = ConversionResult()
     origin: dict[int, str] = {}  # record → the sheet it came from, for late issues
     rows_of: dict[int, dict[str, str]] = {}  # record → its row, for locating files
+    # record → the embargo left out of it because its row is flagged as having
+    # no full text: (column, cell). It is put back if the record gets a file.
+    unheld: dict[int, tuple[str, str]] = {}
     if profile.defaults.affiliations is None:
         ror = None
     elif ror is None:
@@ -203,7 +207,7 @@ def convert_workbook(
             block_table, filter_doc = _apply_row_filter(block_table, block, profile.defaults)
             records = _convert_sheet(
                 block_table, block, profile.defaults, as_of, result.issues,
-                slug, result.value_changes, ror=ror,
+                slug, result.value_changes, ror=ror, unheld=unheld,
             )
             origin.update((id(record), table.name) for record in records)
             rows_of.update(
@@ -231,7 +235,7 @@ def convert_workbook(
     archive = profile.files if files is not None else None
     if archive is not None or media_files:
         _attach_files(result, rows_of, origin, archive, files, profile.media, media_files,
-                      profile.defaults)
+                      profile.defaults, unheld)
     return result
 
 
@@ -311,10 +315,15 @@ def _attach_files(
     media: MediaSettings | None = None,
     media_files: dict[int, list[FileRef]] | None = None,
     defaults: Defaults | None = None,
+    unheld: dict[int, tuple[str, str]] | None = None,
 ) -> None:
     """Write each record's files into its `files` field: those the archive
     holds for it (when `settings` names an archive) and the media downloaded
     for it.
+
+    A record in `unheld` had a running embargo left out because its row is
+    flagged as having no full text. If it is given a file all the same, the
+    embargo is put back and holds the file back.
 
     Runs once every collection is complete: a file name is told apart from
     the others of its collection, and a folder two rows share is divided
@@ -351,6 +360,21 @@ def _attach_files(
             result.issues.extend(
                 Issue(origin[id(record)], record_id, message) for message in plan.issues
             )
+            if plan.entries and id(record) in (unheld or {}):
+                column, cell = unheld[id(record)]
+                record["access"] = held_back(cell)
+                result.value_changes.append(
+                    ValueChange(
+                        collection=collection,
+                        record_id=record_id,
+                        source=column,
+                        target="/access",
+                        raw=cell,
+                        result=record["access"],
+                        action="transformed",
+                        reason=_HELD_AFTER_ALL,
+                    )
+                )
             if plan.restricted:
                 access = record.get("access") or {}
                 record["access"] = {
@@ -406,6 +430,10 @@ def _attach_files(
 
 
 _HELD_BACK = "kept back from KC Works and saved on disk at upload"
+_HELD_AFTER_ALL = (
+    "the row is flagged as having no full text, but the record has a file — the "
+    "running embargo is carried over and the record's files are restricted"
+)
 _RESTRICTED = (
     "the record has a file but no download link on the source site, which does not "
     "offer it to the public — the file is attached and the record's files are restricted"
@@ -860,6 +888,7 @@ def _convert_sheet(
     collection: str,
     value_changes: list[ValueChange],
     ror: RorResolver | None = None,
+    unheld: dict[int, tuple[str, str]] | None = None,
 ) -> list[dict]:
     records = []
     for row in table.rows:
@@ -893,6 +922,11 @@ def _convert_sheet(
                 args.setdefault("as_of", as_of)
             if mapping.transform:
                 value = apply_transform(mapping.transform, raw, row, args)
+                if (
+                    mapping.transform == "embargo" and raw and unheld is not None
+                    and embargo_outcome(raw, row, args) == "nothing-to-hold"
+                ):
+                    unheld[id(record)] = (mapping.source, raw)
                 derived = not raw and value is not None and derives_value(mapping.transform)
                 opportunistic = is_opportunistic(mapping.transform)
                 passed_over = value is None and opportunistic

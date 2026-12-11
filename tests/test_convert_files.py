@@ -262,6 +262,76 @@ transform = "embargo"
 BOOKS = {"books/1/Cover.jpg": 10, "books/2/Book.pdf": 20}
 
 
+HELD_BACK = {
+    "record": "public", "files": "restricted",
+    "embargo": {"active": True, "until": "2030-06-01"},
+}
+
+
+class TestRunningEmbargoHoldsBackWhateverFilesTheRecordGets:
+    """The profile says which column flags a full text, and an embargo is
+    left out of a row flagged as having none. The flag is not the last word:
+    the archive may hold a file for the row all the same."""
+
+    COLUMNS = (*COLUMNS, "download_url", "embargo_date")
+    EMBARGO = """
+[[sheet.field]]
+source = "embargo_date"
+target = "/access"
+transform = "embargo"
+args = { fulltext_column = "has_fulltext" }
+"""
+    LINK = f"{SITE}/cgi/viewcontent.cgi?article=1"
+
+    def convert(self, tmp_path, archive, **cells):
+        path = tmp_path / "p.toml"
+        path.write_text(PROFILE.format(files=FILES) + self.EMBARGO)
+        made = load_profile(path, known_transforms=known_transforms())
+        cells = {"download_url": self.LINK, "embargo_date": "2030-06-01", **cells}
+        table = Table(
+            name="Inventory", columns=self.COLUMNS, rows=(row("1", "fac_journ/1", **cells),)
+        )
+        result = convert_workbook(
+            Workbook(tables=(table,)), made, as_of="2026-01-01", files=options(archive),
+        )
+        return by_id(result)["1"], result
+
+    def test_a_file_the_flag_did_not_promise_is_held_back(self, tmp_path):
+        record, _ = self.convert(tmp_path, ARCHIVE, has_fulltext="FALSE")
+        assert list(record["files"]["entries"]) == ["Paper.pdf"]
+        assert record["access"] == HELD_BACK
+
+    def test_a_supplemental_file_alone_is_held_back(self, tmp_path):
+        archive = {"fac_journ/1/0-Data.csv": 5, "fac_journ/1/metadata.xml": 3}
+        record, _ = self.convert(
+            tmp_path, archive, has_fulltext="FALSE", supplemental_filenames="Data.csv",
+        )
+        assert list(record["files"]["entries"]) == ["Data.csv"]
+        assert record["access"] == HELD_BACK
+
+    def test_a_record_that_gets_no_file_has_no_embargo(self, tmp_path):
+        record, _ = self.convert(tmp_path, {"fac_journ/1/metadata.xml": 3}, has_fulltext="FALSE")
+        assert "access" not in record
+
+    def test_a_file_the_flag_did_promise_is_held_back_as_before(self, tmp_path):
+        record, _ = self.convert(tmp_path, ARCHIVE, has_fulltext="TRUE")
+        assert record["access"] == HELD_BACK
+
+    def test_the_embargo_kept_after_all_is_recorded(self, tmp_path):
+        _, result = self.convert(tmp_path, ARCHIVE, has_fulltext="FALSE")
+        kept = [
+            change for change in result.value_changes
+            if change.target == "/access" and change.action == "transformed"
+        ]
+        assert [change.result for change in kept] == [HELD_BACK]
+
+    def test_an_embargo_that_has_run_out_holds_nothing_back(self, tmp_path):
+        record, _ = self.convert(
+            tmp_path, ARCHIVE, has_fulltext="FALSE", embargo_date="2020-06-01",
+        )
+        assert "access" not in record
+
+
 class TestACoverImageWithNoDownloadLink:
     COLUMNS = (*COLUMNS, "download_url", "upload_cover_image")
     FILES = FILES + 'cover_column = "upload_cover_image"\n'
