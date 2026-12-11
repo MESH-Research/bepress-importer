@@ -496,11 +496,12 @@ DOIs, 6 shared DOIs, 4 non-rights statements.
 - **Access is not restricted, and now there are files to restrict.** The
   client readme asks for Bucknell: Occupied, all BU Press items and the
   `honors_thesis_b` / `masters_thesis_b` items to be restricted to Bucknell:
-  610 records with files (135, 27, 293 and 155). A further 26 records with
-  files are under an active embargo (23 theses, 3 faculty), and the output
-  gives them `access.embargo` with no `files: "restricted"`. As it stands
-  these full texts would be public on import. To be decided before a
-  production run.
+  610 records with files (135, 27, 293 and 155). To be decided before a
+  production run. A further 26 records with files are under an active
+  embargo (23 theses, 3 faculty). Since 11 December 2026 the inventory
+  profile sends these with `files: "restricted"` beside the embargo (see
+  "After the sign-off review" in `bucknell_remapping.MD`); before that the
+  embargo restricted nothing.
 - **The Import API states no request-size limit.** Whether the server takes
   a multi-gigabyte request is not known; `upload-client` sends at most 1 GB
   of files per request unless told otherwise, but the 7.2 GB and 1.4 GB

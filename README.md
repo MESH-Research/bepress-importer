@@ -1131,7 +1131,10 @@ Composite builders: `authorN_*` columns → `creators` (corporate detection
 included; `json_column` names a JSON author list to read corporate authors
 from; `emails = true` writes each `authorN_email` as an identifier of scheme
 `email` on that creator, leaving out anything KC Works would not accept as an
-address), advisor columns → `contributors`, journal/imprint column groups →
+address), advisor columns → `contributors` (each cell read as one person's
+name: a title or a degree is left out, a suffix is kept apart, a cell that
+says only "N/A" names nobody and a name an earlier column gave is not given
+twice), journal/imprint column groups →
 `journal:journal` / `imprint:imprint` custom fields (page, volume and issue
 cells that hold remarks instead of numbers are left out and reported).
 

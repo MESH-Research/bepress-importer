@@ -44,7 +44,7 @@ already built from `fpage`/`lpage`); `embargo_date` → `access.embargo`.
 | `authorN_institution` | creator affiliations only | **also** `custom_fields.thesis:thesis.university`, taken from the first author slot (1–5) with a non-empty institution, defaulting to "Bucknell University" when none is present (the previous hard-coded constant is removed) |
 | `concentration` | not imported | merged into the `disciplines` value → `custom_fields.kcr:discipline` |
 | `disciplines` | already comma-demarcated to `kcr:discipline` | unchanged (instruction confirmed), now with `concentration` appended (superseded on 2026-12-07: see "Disciplines kept as a note" below) |
-| `multimedia_format` | not imported | `custom_fields.kcr:media` (list) |
+| `multimedia_format` | not imported | `custom_fields.kcr:media` (taken out again on 2026-12-11: see "After the sign-off review" below) |
 | `comments` (Honors) | not imported (Masters already mapped) | `metadata.additional_descriptions` (type `other`) on both sheets |
 
 ### BU Authored Books
@@ -65,7 +65,7 @@ Unchanged: `city` → `imprint:imprint.place` (instruction confirmed);
 | `buy_link` | `custom_fields.kcr:publication_url` | `metadata.related_identifiers` (scheme `url`, relation `isdescribedby`) |
 | `rights` | not imported | **two** mappings: the free text → `metadata.copyright` (HTML/whitespace cleaned), and its presence → `metadata.rights` = the "All rights reserved" licence (`arr`) |
 | `bu_type` | not imported | `custom_fields.kcr:user_defined_tags` as a namespaced tag, e.g. `"bu_type: text; 226 pages"` |
-| `multimedia_format` | not imported | `custom_fields.kcr:media` |
+| `multimedia_format` | not imported | `custom_fields.kcr:media` (taken out again on 2026-12-11: see "After the sign-off review" below) |
 | `create_openurl` | not imported | still not imported — following the instruction's suggestion to rely on `access.files` permissions rather than a tag |
 
 ### BU Digital Scholarship
@@ -75,7 +75,7 @@ Unchanged: `city` → `imprint:imprint.place` (instruction confirmed);
 | `fulltext_url` | `custom_fields.kcr:publication_url` | `metadata.identifiers` (scheme `url`) — note the instruction's caveat that these should be URLs that persist after migration; the column is empty in the current export, so nothing is affected yet |
 | `custom_citation` | not imported | `metadata.additional_descriptions` (type `other`) |
 | `copyright_note` | not imported | `metadata.copyright` (empty in the current export, mapped per the "might map if there is anything" instruction) |
-| `multimedia_format` | not imported | `custom_fields.kcr:media` |
+| `multimedia_format` | not imported | `custom_fields.kcr:media` (taken out again on 2026-12-11: see "After the sign-off review" below) |
 
 ### Student Digital Projects (DSSRF)
 
@@ -84,7 +84,7 @@ Unchanged: `city` → `imprint:imprint.place` (instruction confirmed);
 | `multimedia_url` | `custom_fields.kcr:publication_url` | `metadata.identifiers` (scheme `url`) — these URLs are the projects themselves (ArcGIS/Scalar sites), so they are work-level identifiers |
 | `custom_citation` | not imported | `metadata.additional_descriptions` (type `other`) |
 | `rights` | not imported | `metadata.copyright` (see question 4 about the `arr` licence) |
-| `multimedia_format` | not imported | `custom_fields.kcr:media` |
+| `multimedia_format` | not imported | `custom_fields.kcr:media` (taken out again on 2026-12-11: see "After the sign-off review" below) |
 
 ### BU Podcasts
 
@@ -93,7 +93,7 @@ Unchanged: `city` → `imprint:imprint.place` (instruction confirmed);
 | `multimedia_url` | `custom_fields.kcr:publication_url` | `metadata.identifiers` (scheme `url`) — the Kaltura links are the episodes themselves |
 | `duration` | not imported | `metadata.sizes` (free-text list, e.g. `["00:25:14"]`) |
 | `rights` | not imported | `metadata.copyright` (see question 4) |
-| `multimedia_format` | not imported | `custom_fields.kcr:media` |
+| `multimedia_format` | not imported | `custom_fields.kcr:media` (taken out again on 2026-12-11: see "After the sign-off review" below) |
 | `contributor` | not imported | still not imported — see question 6 |
 
 ## Still deliberately not imported
@@ -190,7 +190,7 @@ Named groups:
 | --- | --- | --- |
 | Fac Journal, Fac Books, Fac Pubs | `open_access` | tag `open_access: …` in `kcr:user_defined_tags` (this replaces the earlier decision to leave it out) |
 | Fac Journal, Books, Fac Books, Fac Conf, Fac Coll, Fac Pubs, catch-all | `department2` | written after `department` in `kcr:institution_department`, with a pipe between them ("English|German Studies"; a semicolon and a space until 11 December 2026); answers question 8 |
-| Fac Conf, Fac Coll, Fac Pubs | `multimedia_format` | `kcr:media` |
+| Fac Conf, Fac Coll, Fac Pubs | `multimedia_format` | `kcr:media` until 11 December 2026; no longer imported |
 | Fac Journal, Fac Pubs, catch-all | `download_url` | read, beside the DOI and link columns, to work out a publisher the row does not name |
 | Fac Conf | `document_type` `article`, `journalArticle` | record type `presentation-conferencePaper` |
 | Fac Coll, Fac Conf | `rights` | `metadata.copyright` |
@@ -210,7 +210,7 @@ posters, reports, Griot, election data and the rest):
 | `comments` | `metadata.copyright` on `coal-region-student`, where the page showed it as "Rights"; a note in `metadata.additional_descriptions` elsewhere |
 | `custom_citation` | `metadata.additional_descriptions` |
 | `venue` ("Venue") | `meeting:meeting.place` |
-| `technique`, `medium`, `multimedia_format` | `kcr:media` |
+| `technique`, `medium` | `kcr:media` (`multimedia_format` went there too until 11 December 2026) |
 | `visual_work_type` | `kcr:user_defined_tags`, one tag for each kind of work |
 | `measurements` | `metadata.sizes` |
 | `exhibition_type` | tag `exhibition_type: …`; "Solo" is also the FAST heading "Solo exhibitions (Art)" in `metadata.subjects` |
@@ -236,10 +236,11 @@ Still not imported, deliberately: the file columns (`has_native`, `has_pdf`,
 sizes and types, `upload_cover_image`), the deposit's own bookkeeping
 (`submitted_by`, `date_posted`, `abstract_format`,
 `wf_areyouuploadingaf1`, `create_openurl`; `manuscript_id` has since been
-kept in the notes, see below), where Digital Commons listed the
-work (`group`, `publications_collected_into`), `document_type` in the groups
-whose record type is fixed, and `relation` (two rows, both "Other rich
-media").
+kept in the notes, see below), `multimedia_format`, `document_type` in the
+groups whose record type is fixed, and `relation` (two rows, both "Other
+rich media"). Where Digital Commons listed the work (`group`,
+`publications_collected_into`) was on this list until 11 December 2026 and
+is now kept in the notes.
 
 ## Cover images with no download link (2026-12-07)
 
@@ -254,6 +255,9 @@ row that column marks whose own files are all images keeps its cover public.
 The other 51 rows without a download link hold a text and stay restricted.
 
 ## Disciplines kept as a note (2026-12-07)
+
+Since 11 December 2026 the inventory profile also writes each discipline as
+a tag: see "After the sign-off review" below. The note is still kept.
 
 The `disciplines` column is no longer written to `kcr:discipline`. On every
 sheet of both profiles it goes to `custom_fields.kcr:notes`.
@@ -282,3 +286,82 @@ be worked on later.
 A thesis's `concentration`, which used to be appended to the disciplines,
 is now `kcr:discipline` by itself (169 theses have one; the 8 that have a
 concentration and no disciplines used to lose it).
+
+## After the sign-off review (2026-12-11)
+
+Changes to `inventory-bucknell.toml` made from the reviewers' sign-off notes
+(`Data/REMEDIATE.md` gives each in full, with the rows it reaches). Counts
+are of the 4,388 published rows of the four final workbooks.
+
+| Group | Column | What happens now |
+| --- | --- | --- |
+| Every group | `disciplines` | each discipline is a tag in `kcr:user_defined_tags`, after the keywords; the cell is still kept whole in `kcr:notes`. 3,336 records gain tags |
+| Every group | `publication`, `group`, `publications_collected_into` | `kcr:notes`, one key for each. Every record names its series |
+| Every group that has it | `multimedia_format` | not imported (818 records lose "flash_audio", "embedly" or a site's name from `kcr:media`) |
+| Every group that has it | `embargo_date` | a running embargo restricts the record's files (26 records); one that has run out is carried as lifted (153); the day of deposit is not an embargo (2,775 rows) |
+| Theses | `advisor1`–`advisor3` | read as names: titles left out, "Del Testa" kept together, "Jr." and "Ph.D." not taken for names, a repeated advisor given once (132 cells read differently) |
+| Fac Coll | `document_type` `videoRecording` | record type `audiovisual-videoRecording` (all 56); any other type stays `presentation-other` |
+| Fac Pubs, catch-all | `download_url` on a row with no full text | `metadata.identifiers` (scheme `url`, or the record's own DOI when the link leads to one): 53 records gain a link |
+| catch-all | `publisher` | "Bucknell University" in place of "Unspecified" for eighteen series Bucknell brought out itself (182 records) |
+
+**Disciplines.** A cell lists Digital Commons disciplines separated by a
+comma and a space, and 77 names of the Digital Commons list hold commas of
+their own. The `split` transform now takes `keep = "dc-disciplines"`, which
+keeps whole any name on that list
+(`src/bepress_importer/vocab/dc_disciplines.txt`, the June 2026 edition). Every
+one of the 7,950 values in the workbooks is a name on the list, 50 of them
+with a comma; a split at every comma would have broken a name on 500 rows. A
+discipline that repeats one of the row's keywords, whatever its case, is one
+tag (311 rows), and the conversion now removes a repeated tag from any
+record. This reverses the decision of 7 December above.
+
+**Where Digital Commons listed a work.** The KC Works collections are one to
+a workbook, so `publication` (37 series), `group` (4,249 rows) and
+`publications_collected_into` (3,669 rows, 361 of them on a list recorded
+nowhere else) are kept so that collections for the series can be built
+later. The notes are not shown on a record's page.
+
+**`multimedia_format`.** The column names the player Digital Commons put a
+linked item in, not a medium of the work: 606 rows hold "flash_audio", which
+the deposit form left on theses that are PDFs. The mapping document asked for
+it in `kcr:media`; the reviewers, Bucknell's among them, asked for it to be
+taken out, and it has been, in `bucknell.toml` as well. `kcr:media` is left
+on 14 exhibition records, with the technique and medium of the work.
+
+**Embargoes.** KC Works answered (11 December 2026) that a past `until` with
+`active: false` should be accepted, that `access.files: "restricted"` is
+accepted through the import API, and that an embargo sent with neither
+`record` nor `files` is not applied, so `record` at least should be sent. As
+far as they know an embargo is lifted by itself when its date passes; they
+are to check. The `embargo` transform therefore takes three
+arguments, used in every group that reads the date: `fulltext_column`
+(a running embargo comes with `record: "public"` and `files: "restricted"`),
+`expired = "inactive"` (one that has run out is carried as lifted) and
+`deposit_column` (a date on or before the day of deposit is no embargo). A
+running embargo on a row flagged as having no full text is left out (5
+articles), as KC Works agreed; if such a record is given a file all the
+same, from the archive or from its media link, the embargo is put back and
+holds the file back. One thesis (39672864) is embargoed until 17 December
+2026: the production import must be converted with the date of the day, not
+with a fixed `--as-of`. One embargo (13929846) runs until 2118, which is
+surely a slip for Bucknell to correct.
+
+**Publisher.** The eighteen series are listed on the catch-all's `publisher`
+field: nine of student work (`chr`, `humanities-review`,
+`coal-region-student`, `enst411`, …) and nine of centres and projects
+(`bipp-working-papers`, `cinematic`, `technical-reports`, …). A publisher the
+row names, or shows in a DOI or link, still comes first. The list is ours,
+and Bucknell has yet to confirm it; the collections of work published
+elsewhere and the exhibitions stay "Unspecified".
+
+**The outside link.** `download_url` on a row with a file holds Digital
+Commons' own download address and is not kept. The column is the only one
+the export writes with `&amp;` for `&`, which is read back as `&`. The other
+groups with such links (`fac_journ`, `fac_books`, `fac_conf`, `books`,
+`dssrf`, `bucknell_digital_scholarship`) wait on Bucknell: row 830 of
+`fac_journ` holds another article's DOI in the column, and both records
+would lose it.
+
+**Colloquium talks.** This reverses the decision of 2 December that every
+`fac_coll` record is a presentation: the export types all 56 as video
+recordings, and a recording is all each record holds.
