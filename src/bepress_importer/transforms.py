@@ -12,8 +12,10 @@ import html
 import re
 from collections.abc import Callable
 from datetime import UTC, datetime
+from functools import cache
 
 from bepress_importer import edtf as edtf_module
+from bepress_importer import vocab
 from bepress_importer.doi import doi_reference, extract_doi, is_resolver_address
 from bepress_importer.names import parse_name_list
 from bepress_importer.publishers import PublisherMatch, find_publisher
@@ -198,18 +200,60 @@ def split(value: str, row: dict[str, str], args: dict) -> object | None:
 
     args.sep is one separator or a list of them (split on any).
     args.also_columns merges values from sibling columns into the list.
+    args.keep names a vocabulary list ("dc-disciplines"): a name on it that
+    holds a separator is one item, and is not broken at its own separators
+    ("Race, Ethnicity and Post-Colonial Studies" where the separator is a
+    comma). Such a name counts only where it is an item from end to end, never
+    as a part of a longer one, and of two names that fit the longer is taken.
     """
     sep = args.get("sep", ",")
     separators = sep if isinstance(sep, list) else [sep]
     splitter = re.compile("|".join(re.escape(separator) for separator in separators))
+    kept = _kept_names(args["keep"], tuple(separators)) if "keep" in args else None
     raw_parts = [value] + [row.get(col, "") for col in args.get("also_columns", [])]
-    items = [item.strip() for part in raw_parts for item in splitter.split(part)]
+    items = [item.strip() for part in raw_parts for item in _items(part, splitter, kept)]
     items = [item for item in items if item]
     if not items:
         return None
     if "join" in args:
         return args["join"].join(items)
     return items
+
+
+def _items(text: str, splitter: re.Pattern, kept: re.Pattern | None) -> list[str]:
+    """The text broken at its separators, but for the names that are kept whole."""
+    if kept is None:
+        return splitter.split(text)
+    items: list[str] = []
+    start = 0
+    for whole in kept.finditer(text):
+        items += [*splitter.split(text[start : whole.start()]), whole.group()]
+        start = whole.end()
+    return items + splitter.split(text[start:])
+
+
+@cache
+def _kept_names(list_name: str, separators: tuple[str, ...]) -> re.Pattern | None:
+    """A pattern for the names of a vocabulary list that hold one of the separators.
+
+    It finds a name only between two item boundaries: after the start of the
+    text or a separator, and before a separator or the end of the text. A name
+    is known whatever its case and however much space is between its words or
+    around it, so the item is the name as the cell spells it. The longest name
+    is tried first. None when no name of the list holds a separator.
+    """
+    names = [
+        name
+        for name in vocab.load_names(list_name)
+        if any(separator in name for separator in separators)
+    ]
+    if not names:
+        return None
+    names.sort(key=len, reverse=True)
+    any_name = "|".join(r"\s+".join(re.escape(word) for word in name.split()) for name in names)
+    after = "|".join(f"(?<={re.escape(separator)})" for separator in separators)
+    before = "|".join(re.escape(separator) for separator in separators)
+    return re.compile(rf"(?:\A|{after})\s*(?i:{any_name})\s*(?={before}|\Z)")
 
 
 _TAG_RE = re.compile(r"<[^>]+>")

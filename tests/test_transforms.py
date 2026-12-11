@@ -744,6 +744,112 @@ class TestSplitOnSeveralSeparators:
         assert apply("split", "a; b,c", args={"sep": [",", ";"], "join": ", "}) == "a, b, c"
 
 
+class TestSplitKeepsTheNamesOfAList:
+    """Digital Commons joins a work's disciplines with a comma and a space, and
+    some discipline names hold commas of their own."""
+
+    ARGS = MappingProxyType({"sep": ", ", "keep": "dc-disciplines"})
+
+    def split(self, cell, row=None, **more):
+        return apply("split", cell, row=row, args={**self.ARGS, **more})
+
+    def test_a_name_holding_the_separator_is_one_item(self):
+        cell = "Arts and Humanities, Race, Ethnicity and Post-Colonial Studies, History"
+        assert self.split(cell) == [
+            "Arts and Humanities", "Race, Ethnicity and Post-Colonial Studies", "History",
+        ]
+
+    def test_a_cell_that_is_one_such_name_is_one_item(self):
+        assert self.split("Oil, Gas, and Energy") == ["Oil, Gas, and Energy"]
+
+    def test_such_names_side_by_side_are_an_item_each(self):
+        cell = (
+            "Feminist, Gender, and Sexuality Studies, "
+            "Lesbian, Gay, Bisexual, and Transgender Studies"
+        )
+        assert self.split(cell) == [
+            "Feminist, Gender, and Sexuality Studies",
+            "Lesbian, Gay, Bisexual, and Transgender Studies",
+        ]
+
+    def test_the_longer_of_two_names_that_begin_alike_is_taken(self):
+        cell = "Literature in English, North America, Ethnic and Cultural Minority, History"
+        assert self.split(cell) == [
+            "Literature in English, North America, Ethnic and Cultural Minority", "History",
+        ]
+
+    def test_the_shorter_is_taken_where_the_longer_is_not_what_the_cell_holds(self):
+        assert self.split("Literature in English, North America, History") == [
+            "Literature in English, North America", "History",
+        ]
+        cell = "Literature in English, North America, Ethnic and Cultural Minority Rights"
+        assert self.split(cell) == [
+            "Literature in English, North America", "Ethnic and Cultural Minority Rights",
+        ]
+
+    def test_a_name_is_not_found_at_the_end_of_a_longer_item(self):
+        assert self.split("Critical Race, Ethnicity and Post-Colonial Studies") == [
+            "Critical Race", "Ethnicity and Post-Colonial Studies",
+        ]
+
+    def test_a_name_is_not_found_at_the_start_of_a_longer_item(self):
+        assert self.split("Race, Ethnicity and Post-Colonial Studies Quarterly, History") == [
+            "Race", "Ethnicity and Post-Colonial Studies Quarterly", "History",
+        ]
+
+    def test_a_value_that_is_not_on_the_list_is_an_item_of_its_own(self):
+        assert self.split("Oil, Gas, and Energy, Underwater Basket Weaving, History") == [
+            "Oil, Gas, and Energy", "Underwater Basket Weaving", "History",
+        ]
+
+    def test_a_name_is_known_whatever_its_case_and_keeps_the_cells_spelling(self):
+        assert self.split("History, oil, gas, and energy, OIL, GAS, AND ENERGY") == [
+            "History", "oil, gas, and energy", "OIL, GAS, AND ENERGY",
+        ]
+
+    def test_space_around_a_name_is_disregarded(self):
+        assert self.split(" History,  Oil, Gas, and Energy , Law ") == [
+            "History", "Oil, Gas, and Energy", "Law",
+        ]
+
+    def test_a_name_is_known_with_more_space_between_its_words(self):
+        assert self.split("History, Oil,  Gas,\nand Energy, Law") == [
+            "History", "Oil,  Gas,\nand Energy", "Law",
+        ]
+
+    def test_empty_items_are_still_dropped(self):
+        assert self.split(", Oil, Gas, and Energy, , History") == [
+            "Oil, Gas, and Energy", "History",
+        ]
+
+    def test_the_whole_names_are_what_is_rejoined(self):
+        assert self.split("History, Oil, Gas, and Energy", join="; ") == (
+            "History; Oil, Gas, and Energy"
+        )
+
+    def test_names_are_kept_whole_in_the_sibling_columns_too(self):
+        row = {"more": "Oil, Gas, and Energy, Law"}
+        assert self.split("History", row=row, also_columns=["more"]) == [
+            "History", "Oil, Gas, and Energy", "Law",
+        ]
+
+    def test_names_are_kept_whole_under_any_of_several_separators(self):
+        cell = "History; Oil, Gas, and Energy, Law; Feminist, Gender, and Sexuality Studies"
+        assert self.split(cell, sep=[", ", "; "]) == [
+            "History", "Oil, Gas, and Energy", "Law", "Feminist, Gender, and Sexuality Studies",
+        ]
+
+    def test_a_separator_without_its_space_keeps_them_whole_as_well(self):
+        assert self.split("History,Oil, Gas, and Energy,Law", sep=",") == [
+            "History", "Oil, Gas, and Energy", "Law",
+        ]
+
+    def test_a_list_that_does_not_exist_is_refused_by_name(self):
+        with pytest.raises(ValueError, match="no-such-list"):
+            apply("split", "History, Law", args={"sep": ", ", "keep": "no-such-list"})
+
+
+
 class TestUnproxiedLinks:
     ARGS = {"scheme": "url", "unproxy": ["ezproxy.bucknell.edu"]}  # noqa: RUF012
 

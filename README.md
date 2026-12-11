@@ -987,7 +987,8 @@ ISBNs written in the cell are read out of it, each its own identifier, so
 one, and a cell without a valid ISBN, such as an ASIN or a number that fails
 its check digit, is left out and reported), `doi_mention` (a DOI typed
 into some other cell), `publisher`, `rights_statement`,
-`misplaced_description`, `plain_text`, `split` (one separator or several),
+`misplaced_description`, `plain_text`, `split` (one separator or several;
+`keep` names a list of names that are not to be broken, see below),
 `strip_html`, `additional_description`, `url`, `embargo`, `language_list`,
 `license_url`, and for works that appeared inside a book: `name_list` (a
 free-text list of names, "A. Smith, B. Jones and C. Lee, editors", read into
@@ -1032,6 +1033,35 @@ args = { expired = "inactive", deposit_column = "submission_date", fulltext_colu
 - `deposit_column`: a date on or before the day the work was deposited is
   not an embargo and is left out. Digital Commons fills the embargo date in
   with the day of deposit on a work that was never embargoed.
+
+`split` breaks a cell at every separator, which is wrong where a value holds
+the separator itself. Digital Commons joins a work's disciplines with a comma
+and a space, and some discipline names have commas of their own: a plain
+split of "History, Race, Ethnicity and Post-Colonial Studies" gives "Race"
+and "Ethnicity and Post-Colonial Studies" as two values. `args.keep` names a
+list of names that are kept whole:
+
+```toml
+[[sheet.field]]
+source = "disciplines"
+target = "/custom_fields/kcr:user_defined_tags"
+transform = "split"
+args = { sep = ", ", keep = "dc-disciplines" }
+append = true
+```
+
+`dc-disciplines` is the Digital Commons list of academic disciplines
+(`src/bepress_importer/vocab/dc_disciplines.txt`, one name to a line). A
+name on the list that holds the separator is one item. It counts only where
+it is an item from end to end, beginning at the start of the cell or straight
+after a separator and ending at the end of the cell or straight before a
+separator, so it is never found inside a longer value; where two names fit,
+the longer is taken. A name is known whatever its case and however much space
+is between its words, and the item is the name as the cell spells it. A value
+that is not on the list is an item of its own, and `also_columns` and `join`
+work as they do without `keep`. A list of another name is a file beside that
+one: `keep = "my-names"` reads `vocab/my_names.txt`, and a list that does not
+exist stops the conversion with an error that names it.
 
 A field can target a single key of a custom field, so a chapter's book is
 described with ordinary field mappings:
@@ -1200,6 +1230,11 @@ reviewable before it changes validation behaviour):
 ```sh
 uv run bepress-importer vocab sync --api-url https://works.hcommons.org
 ```
+
+`dc_disciplines.txt` in the same directory is not one of these snapshots:
+it is the Digital Commons list of academic disciplines, kept for the `split`
+transform's `keep` argument. Its first lines name the edition it was taken
+from and where that is published; replace it when a new edition appears.
 
 ## Development
 
