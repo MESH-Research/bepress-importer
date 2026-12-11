@@ -203,7 +203,8 @@ posters, reports, Griot, election data and the rest):
 | `comments` | `metadata.copyright` on `coal-region-student`, where the page showed it as "Rights"; a note in `metadata.additional_descriptions` elsewhere |
 | `custom_citation` | `metadata.additional_descriptions` |
 | `venue` ("Venue") | `meeting:meeting.place` |
-| `visual_work_type`, `technique`, `medium`, `multimedia_format` | `kcr:media` |
+| `technique`, `medium`, `multimedia_format` | `kcr:media` |
+| `visual_work_type` | `kcr:user_defined_tags`, one tag for each kind of work |
 | `measurements` | `metadata.sizes` |
 | `exhibition_type` | tag `exhibition_type: …` |
 | `statement` | `metadata.additional_descriptions`, "Statement: …" |

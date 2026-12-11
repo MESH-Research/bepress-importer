@@ -2098,8 +2098,8 @@ require_columns = ["context_key", "state", "document_type"]
   target = "/custom_fields/meeting:meeting/place"
   transform = "strip_html"
 
-  # what a work is, how it was made and of what, with the format of any
-  # media: KC Works has one list for these
+  # how a work was made and of what, with the format of any media: KC Works
+  # has one list for these
   [[sheet.field]]
   source = "multimedia_format"
   target = "/custom_fields/kcr:media"
@@ -2107,9 +2107,11 @@ require_columns = ["context_key", "state", "document_type"]
   args = { sep = "," }
   append = true
 
+  # what kind of work it is: a tag, since the media list says what a work
+  # is made of and how
   [[sheet.field]]
   source = "visual_work_type"
-  target = "/custom_fields/kcr:media"
+  target = "/custom_fields/kcr:user_defined_tags"
   transform = "split"
   args = { sep = ";" }
   append = true

@@ -1626,23 +1626,39 @@ class TestArtExhibitions:
         record = self.exhibition(profile, venue=venue)
         assert (custom(record, "meeting:meeting") or {}).get("place") == venue
 
-    def test_work_type_technique_medium_and_format_are_its_media(self, profile):
+    def test_technique_medium_and_format_are_its_media(self, profile):
         record = self.exhibition(
             profile,
-            visual_work_type="time-based work; installations (visual works)",
             technique="acrylic painting (technique);  assemblage (sculpture technique)",
             medium="found objects; acrylic paint",
             multimedia_format="embedly",
         )
         assert sorted(custom(record, "kcr:media") or []) == sorted([
-            "time-based work", "installations (visual works)",
             "acrylic painting (technique)", "assemblage (sculpture technique)",
             "found objects", "acrylic paint", "embedly",
         ])
 
     def test_one_of_them_alone_is_still_a_list(self, profile):
-        record = self.exhibition(profile, visual_work_type="found object sculpture")
-        assert custom(record, "kcr:media") == ["found object sculpture"]
+        record = self.exhibition(profile, medium="found objects")
+        assert custom(record, "kcr:media") == ["found objects"]
+
+    def test_each_kind_of_work_is_a_tag(self, profile):
+        record = self.exhibition(
+            profile, visual_work_type="time-based work; installations (visual works)"
+        )
+        assert tags(record) == ["time-based work", "installations (visual works)"]
+
+    def test_the_kind_of_work_is_not_among_its_media(self, profile):
+        record = self.exhibition(
+            profile, visual_work_type="found object sculpture", medium="found objects"
+        )
+        assert custom(record, "kcr:media") == ["found objects"]
+
+    def test_the_kind_of_work_is_a_tag_beside_the_keywords(self, profile):
+        record = self.exhibition(
+            profile, visual_work_type="video art", keywords="paint, wood", exhibition_type="Solo"
+        )
+        assert sorted(tags(record)) == ["exhibition_type: Solo", "paint", "video art", "wood"]
 
     def test_the_kind_of_exhibition_is_a_tag_beside_the_keywords(self, profile):
         record = self.exhibition(profile, exhibition_type="Group", keywords="paint, wood")
