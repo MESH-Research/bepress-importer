@@ -1063,6 +1063,13 @@ work as they do without `keep`. A list of another name is a file beside that
 one: `keep = "my-names"` reads `vocab/my_names.txt`, and a list that does not
 exist stops the conversion with an error that names it.
 
+Whatever columns feed them, a record's tags (`kcr:user_defined_tags`) hold
+each tag once. When all the fields of a record have been applied, a tag that
+repeats an earlier tag of the same record, compared without regard to case,
+is left out: "Public Policy" among the keywords and "Public policy" among the
+disciplines are one tag, in the first spelling, and the order of the others
+is unchanged.
+
 A field can target a single key of a custom field, so a chapter's book is
 described with ordinary field mappings:
 

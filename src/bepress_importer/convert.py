@@ -1014,6 +1014,9 @@ def _convert_sheet(
         for pointer, constant in sheet.constants.items():
             set_pointer(record, pointer, constant)
         record["metadata"]["identifiers"] = _without_repeats(record["metadata"]["identifiers"])
+        tags = get_pointer(record, "/custom_fields/kcr:user_defined_tags")
+        if isinstance(tags, list):
+            record["custom_fields"]["kcr:user_defined_tags"] = _without_repeated_tags(tags)
 
         records.append(record)
     return records
@@ -1027,6 +1030,18 @@ def _without_repeats(identifiers: list[dict]) -> list[dict]:
         if entry not in unique:
             unique.append(entry)
     return unique
+
+
+def _without_repeated_tags(tags: list[str]) -> list[str]:
+    """The tags without those that repeat an earlier one, case disregarded.
+
+    Keywords and disciplines both become tags and often name the same thing
+    ("Public Policy", "Public policy"); the first spelling is the one kept.
+    """
+    first_spellings: dict[str, str] = {}
+    for tag in tags:
+        first_spellings.setdefault(tag.casefold(), tag)
+    return list(first_spellings.values())
 
 
 def _apply_resource_type(
