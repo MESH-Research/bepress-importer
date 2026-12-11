@@ -85,6 +85,9 @@ class TestProfileShape:
         assert profile.defaults.record_id_column == "context_key"
         assert profile.defaults.url_column is None
 
+    def test_its_records_carry_the_bisonworks_prefix(self, profile):
+        assert profile.defaults.import_id("11658341") == "bisonworks:11658341"
+
     def test_author_columns_cover_the_widest_inventory_rows(self, profile):
         # bnell.xlsx carries author1..author72 column groups
         assert profile.defaults.authors.max >= 72
@@ -328,14 +331,27 @@ def convert_rows(profile, *rows):
     return convert_workbook(Workbook(tables=(table,)), profile, as_of=AS_OF)
 
 
+def import_id(record):
+    """The id the record carries on the server."""
+    return next(
+        i["identifier"] for i in record["metadata"]["identifiers"] if i["scheme"] == "import-recid"
+    )
+
+
 def records_by_id(result):
+    """Each converted record, by the id its row has in the spreadsheet."""
     return {
-        next(
-            i["identifier"] for i in r["metadata"]["identifiers"] if i["scheme"] == "import-recid"
-        ): r
+        import_id(r).removeprefix("bisonworks:"): r
         for records in result.collections.values()
         for r in records
     }
+
+
+def test_a_converted_row_carries_its_context_key_behind_bisonworks(profile):
+    result = convert_rows(profile, import_row(context_key="11658341"))
+    assert [import_id(r) for records in result.collections.values() for r in records] == [
+        "bisonworks:11658341"
+    ]
 
 
 class TestExistingDoisBecomePids:
@@ -362,7 +378,7 @@ class TestExistingDoisBecomePids:
             "doi": {"identifier": "10.1016/j.jmps.2018.02.012", "provider": "external"}
         }
         assert record["metadata"]["identifiers"] == [
-            {"identifier": "1", "scheme": "import-recid"}
+            {"identifier": "bisonworks:1", "scheme": "import-recid"}
         ]
 
     def test_rows_outside_the_journal_group_get_the_same_treatment(self, profile):
@@ -445,7 +461,7 @@ class TestCopyrightHoldsOnlyRightsStatements:
         record = records_by_id(result)["1"]
         assert "copyright" not in record["metadata"]
         assert record["metadata"]["description"] == self.ABSTRACT
-        assert [i.record_id for i in result.issues] == ["1"]
+        assert [i.record_id for i in result.issues] == ["bisonworks:1"]
 
     def test_the_real_abstract_is_not_displaced(self, profile):
         row = import_row(
@@ -767,14 +783,14 @@ class TestIsbnsOfBooks:
     def test_a_number_that_is_not_a_valid_isbn_is_left_out_and_reported(self, profile, cell):
         result = convert_book(profile, cell)
         assert book_isbns(result) == []
-        assert [issue.record_id for issue in result.issues] == ["16231008"]
+        assert [issue.record_id for issue in result.issues] == ["bisonworks:16231008"]
 
     def test_an_asin_is_left_out_and_reported_as_one(self, profile):
         cell = "ASIN: \u200e B07YX45DT9"
         result = convert_book(profile, cell)
         assert book_isbns(result) == []
         (issue,) = result.issues
-        assert issue.record_id == "16231008"
+        assert issue.record_id == "bisonworks:16231008"
         # said of the cell, beyond quoting it
         assert "ASIN" in issue.message.replace(repr(cell), "")
 
@@ -1042,7 +1058,7 @@ class TestFacultyContributionsToBooks:
         result = convert_chapters(profile, chapter_row(isbn_num="970310495734"))
         (record,) = result.collections["fac_books"]
         assert "isbn" not in record["custom_fields"]["imprint:imprint"]
-        assert [issue.record_id for issue in result.issues] == ["2433763"]
+        assert [issue.record_id for issue in result.issues] == ["bisonworks:2433763"]
 
     def test_the_edition(self, profile):
         assert chapter(profile, ed_number="2nd edition")["custom_fields"]["kcr:edition"] == (
@@ -1065,7 +1081,7 @@ class TestFacultyContributionsToBooks:
         (record,) = result.collections["fac_books"]
         assert "kcr:book_series" not in record["custom_fields"]
         assert record["custom_fields"]["kcr:volumes"] == {"volume": "25"}
-        assert [issue.record_id for issue in result.issues] == ["2433763"]
+        assert [issue.record_id for issue in result.issues] == ["bisonworks:2433763"]
 
     def test_a_volume_cell_that_is_not_a_volume_is_left_out_and_reported(self, profile):
         result = convert_chapters(
@@ -1073,7 +1089,7 @@ class TestFacultyContributionsToBooks:
         )
         (record,) = result.collections["fac_books"]
         assert "kcr:volumes" not in record["custom_fields"]
-        assert [issue.record_id for issue in result.issues] == ["2433763"]
+        assert [issue.record_id for issue in result.issues] == ["bisonworks:2433763"]
 
     def test_a_clean_chapter_raises_no_issue(self, profile):
         assert convert_chapters(profile, chapter_row()).issues == []

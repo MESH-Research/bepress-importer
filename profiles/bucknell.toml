@@ -41,6 +41,9 @@ schema_version = 1
 
 [defaults]
 record_id.column = "context_key"
+# Each record's import-recid is its context_key behind this and a colon:
+# bisonworks:11658341.
+record_id.prefix = "bisonworks"
 url_identifier.column = "calc_url"
 files_enabled = false
 season_style = "edtf-season"

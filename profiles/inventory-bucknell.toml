@@ -92,6 +92,9 @@ signature_columns = ["context_key", "state", "document_type"]
 
 [defaults]
 record_id.column = "context_key"
+# Each record's import-recid is its context_key behind this and a colon:
+# bisonworks:11658341.
+record_id.prefix = "bisonworks"
 files_enabled = false
 season_style = "edtf-season"
 

@@ -40,6 +40,10 @@ def test_profile_loads_and_validates(profile):
     assert profile.name == "bucknell"
 
 
+def test_its_records_carry_the_bisonworks_prefix(profile):
+    assert profile.defaults.import_id("11658341") == "bisonworks:11658341"
+
+
 @pytest.mark.parametrize("sheet_name", SHEETS)
 def test_every_export_sheet_is_matched(profile, sheet_name):
     assert profile.match_sheet(sheet_name) is not None
