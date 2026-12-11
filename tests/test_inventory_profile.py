@@ -1135,10 +1135,6 @@ class TestFacultyContributionsToBooks:
         assert "kcr:discipline" not in record["custom_fields"]
         assert record["custom_fields"]["kcr:institution_department"] == "English"
 
-    def test_a_future_embargo_is_carried(self, profile):
-        record = chapter(profile, embargo_date="2030-06-01")
-        assert record["access"]["embargo"] == {"active": True, "until": "2030-06-01"}
-
     def test_every_column_the_group_reads_counts_as_mapped(self, profile):
         result = convert_chapters(profile, chapter_row())
         (doc,) = result.sheet_docs
@@ -2192,3 +2188,45 @@ class TestSubjectHeadingsSayWhatTheTypeCannot:
     ])
     def test_no_other_record_is_given_a_subject(self, profile, publication, document_type):
         assert self.subjects(profile, publication=publication, document_type=document_type) == []
+
+
+EMBARGOED_SECTIONS = (
+    "fac_journ", "masters_theses", "honors_theses", "fac_books", "fac_conf", "fac_coll",
+    "fac_pubs", "art-faculty-exhibitions",
+)
+
+
+@pytest.mark.parametrize("publication", EMBARGOED_SECTIONS)
+class TestEmbargoes:
+    """Digital Commons fills `embargo_date` in on every deposit, with the day
+    of deposit. Only a later date is an embargo."""
+
+    def access(self, profile, publication, embargo_date, has_fulltext="TRUE"):
+        record = converted(
+            profile, publication=publication, embargo_date=embargo_date,
+            submission_date="2019-05-01 09:30:00", has_fulltext=has_fulltext,
+        )
+        return record.get("access")
+
+    def test_a_running_embargo_holds_back_the_files(self, profile, publication):
+        assert self.access(profile, publication, "2030-06-01") == {
+            "record": "public", "files": "restricted",
+            "embargo": {"active": True, "until": "2030-06-01"},
+        }
+
+    def test_a_running_embargo_on_a_record_with_no_full_text_is_left_out(
+        self, profile, publication
+    ):
+        assert self.access(profile, publication, "2030-06-01", has_fulltext="FALSE") is None
+
+    def test_an_embargo_that_has_run_out_is_carried_as_lifted(self, profile, publication):
+        assert self.access(profile, publication, "2020-05-01") == {
+            "record": "public", "files": "public",
+            "embargo": {"active": False, "until": "2020-05-01"},
+        }
+
+    def test_the_day_of_deposit_is_not_an_embargo(self, profile, publication):
+        assert self.access(profile, publication, "2019-05-01") is None
+
+    def test_a_date_before_the_deposit_is_not_an_embargo(self, profile, publication):
+        assert self.access(profile, publication, "1970-01-01") is None

@@ -53,6 +53,12 @@
 #   - document types: Bucknell's cleaned export uses some KC Works type names
 #     directly (poeticWork, videoRecording...); these are mapped alongside the
 #     Bepress names.
+#   - embargoes: Digital Commons fills `embargo_date` in on every deposit,
+#     with the day of deposit, so only a later date is an embargo. One still
+#     running on the day of conversion (--as-of) restricts the record's
+#     files, and is left out of a record with no full text, where it would
+#     hold nothing back. One that has run out is carried as lifted
+#     (`active: false`, with its date), the record and its files public.
 #
 # Every group imports, besides its own fields:
 #   - submission_date as the record's `created` date (the day the work was
@@ -343,6 +349,7 @@ select = { column = "publication", values = ["fac_journ"] }
   source = "embargo_date"
   target = "/access"
   transform = "embargo"
+  args = { expired = "inactive", deposit_column = "submission_date", fulltext_column = "has_fulltext" }
 
   # how the full text is open ("Link to OA full text", "Full text attached")
   [[sheet.field]]
@@ -457,6 +464,7 @@ select = { column = "publication", values = ["masters_theses"] }
   source = "embargo_date"
   target = "/access"
   transform = "embargo"
+  args = { expired = "inactive", deposit_column = "submission_date", fulltext_column = "has_fulltext" }
 
   # the day the work was first deposited in Digital Commons is the day the
   # record was made
@@ -560,6 +568,7 @@ select = { column = "publication", values = ["honors_theses"] }
   source = "embargo_date"
   target = "/access"
   transform = "embargo"
+  args = { expired = "inactive", deposit_column = "submission_date", fulltext_column = "has_fulltext" }
 
   # the day the work was first deposited in Digital Commons is the day the
   # record was made
@@ -1228,6 +1237,7 @@ select = { column = "publication", values = ["fac_books"] }
   source = "embargo_date"
   target = "/access"
   transform = "embargo"
+  args = { expired = "inactive", deposit_column = "submission_date", fulltext_column = "has_fulltext" }
 
   # how the full text is open ("Link to OA full text", "Full text attached")
   [[sheet.field]]
@@ -1418,6 +1428,7 @@ select = { column = "publication", values = ["fac_conf"] }
   source = "embargo_date"
   target = "/access"
   transform = "embargo"
+  args = { expired = "inactive", deposit_column = "submission_date", fulltext_column = "has_fulltext" }
 
   [[sheet.field]]
   source = "multimedia_format"
@@ -1597,6 +1608,7 @@ select = { column = "publication", values = ["fac_coll"] }
   source = "embargo_date"
   target = "/access"
   transform = "embargo"
+  args = { expired = "inactive", deposit_column = "submission_date", fulltext_column = "has_fulltext" }
 
   [[sheet.field]]
   source = "multimedia_format"
@@ -1887,6 +1899,7 @@ select = { column = "publication", values = ["fac_pubs"] }
   source = "embargo_date"
   target = "/access"
   transform = "embargo"
+  args = { expired = "inactive", deposit_column = "submission_date", fulltext_column = "has_fulltext" }
 
   # how the full text is open ("Link to OA full text", "Full text attached")
   [[sheet.field]]
@@ -2133,6 +2146,7 @@ require_columns = ["context_key", "state", "document_type"]
   source = "embargo_date"
   target = "/access"
   transform = "embargo"
+  args = { expired = "inactive", deposit_column = "submission_date", fulltext_column = "has_fulltext" }
 
   # ---- fields particular to one collection or another. Each is named as
   # Digital Commons named it on the work's page.
