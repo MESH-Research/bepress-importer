@@ -29,6 +29,17 @@ class TestOneName:
     def test_a_lower_case_particle_belongs_to_the_family_name(self):
         assert parse_name_list("Anna von Rath") == [person("von Rath", "Anna")]
 
+    def test_a_capitalised_particle_belongs_to_the_family_name(self):
+        assert parse_name_list("Maria Elena Del Campo") == [
+            person("Del Campo", "Maria Elena")
+        ]
+
+    def test_a_particle_in_capitals_belongs_to_the_family_name(self):
+        assert parse_name_list("PIETER VAN DER BERG") == [person("VAN DER BERG", "PIETER")]
+
+    def test_a_first_name_spelt_like_a_particle_is_a_given_name(self):
+        assert parse_name_list("Van Hale") == [person("Hale", "Van")]
+
     def test_a_generational_suffix_is_kept_apart(self):
         assert parse_name_list("Robert C. Leitz III") == [
             person("Leitz", "Robert C.", "III")

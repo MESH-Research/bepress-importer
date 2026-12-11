@@ -102,6 +102,6 @@ def _from_natural_order(text: str) -> dict:
     if len(tokens) > 1 and re.fullmatch(r"[A-Z]\.?", tokens[-1]):
         return _person(" ".join(tokens[:-1]), tokens[-1], suffix)  # "Suurtamm C"
     start = len(tokens) - 1
-    while start > 1 and tokens[start - 1] in _PARTICLES:
+    while start > 1 and tokens[start - 1].lower() in _PARTICLES:  # "Del" as much as "del"
         start -= 1
     return _person(" ".join(tokens[start:]), " ".join(tokens[:start]), suffix)
