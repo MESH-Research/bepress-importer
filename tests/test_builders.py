@@ -120,6 +120,88 @@ class TestBuildContributors:
         row = {"advisor1": "", "advisor2": "Smith, Jane", "advisor3": ""}
         assert len(build_contributors(row, ADVISORS)) == 1
 
+    def test_a_capitalised_particle_belongs_to_the_family_name(self):
+        row = {"advisor1": "Maria Elena Del Campo"}
+        person = build_contributors(row, ADVISORS)[0]["person_or_org"]
+        assert person["family_name"] == "Del Campo"
+        assert person["given_name"] == "Maria Elena"
+        assert person["name"] == "Del Campo, Maria Elena"
+
+    def test_a_two_word_family_name_before_the_comma(self):
+        person = build_contributors({"advisor1": "Del Campo, Maria"}, ADVISORS)[0]["person_or_org"]
+        assert person["family_name"] == "Del Campo"
+        assert person["given_name"] == "Maria"
+
+    def test_a_title_is_not_part_of_the_name(self):
+        row = {"advisor1": "Dr. Ana Reyes", "advisor2": "Professor Tom Hale"}
+        assert build_contributors(row, ADVISORS) == [
+            {
+                "person_or_org": {
+                    "type": "personal",
+                    "name": "Reyes, Ana",
+                    "family_name": "Reyes",
+                    "given_name": "Ana",
+                },
+                "role": {"id": "committeeMember"},
+            },
+            {
+                "person_or_org": {
+                    "type": "personal",
+                    "name": "Hale, Tom",
+                    "family_name": "Hale",
+                    "given_name": "Tom",
+                },
+                "role": {"id": "committeeMember"},
+            },
+        ]
+
+    def test_a_suffix_after_a_comma_is_not_the_given_name(self):
+        row = {"advisor1": "Robert T. Lane, Jr."}
+        assert [c["person_or_org"] for c in build_contributors(row, ADVISORS)] == [
+            {
+                "type": "personal",
+                "name": "Lane, Robert T., Jr.",
+                "family_name": "Lane",
+                "given_name": "Robert T.",
+            }
+        ]
+
+    def test_a_suffix_without_a_comma_is_not_the_family_name(self):
+        person = build_contributors({"advisor1": "John Carver III"}, ADVISORS)[0]["person_or_org"]
+        assert person["family_name"] == "Carver"
+        assert person["given_name"] == "John"
+
+    def test_a_degree_after_a_comma_is_left_out(self):
+        row = {"advisor1": "Jane Q. Okafor, Ph.D."}
+        assert [c["person_or_org"] for c in build_contributors(row, ADVISORS)] == [
+            {
+                "type": "personal",
+                "name": "Okafor, Jane Q.",
+                "family_name": "Okafor",
+                "given_name": "Jane Q.",
+            }
+        ]
+
+    def test_a_name_given_twice_is_one_contributor(self):
+        row = {"advisor1": "Ana Reyes", "advisor2": "Tom Hale", "advisor3": "Ana Reyes"}
+        names = [c["person_or_org"]["name"] for c in build_contributors(row, ADVISORS)]
+        assert names == ["Reyes, Ana", "Hale, Tom"]
+
+    def test_a_name_given_again_with_a_title_is_one_contributor(self):
+        row = {"advisor1": "Ana Reyes", "advisor2": "Dr. Ana  Reyes"}
+        names = [c["person_or_org"]["name"] for c in build_contributors(row, ADVISORS)]
+        assert names == ["Reyes, Ana"]
+
+    def test_two_people_of_one_family_name_are_both_kept(self):
+        row = {"advisor1": "Ana Reyes", "advisor2": "Luis Reyes"}
+        names = [c["person_or_org"]["name"] for c in build_contributors(row, ADVISORS)]
+        assert names == ["Reyes, Ana", "Reyes, Luis"]
+
+    def test_not_applicable_is_nobody(self):
+        row = {"advisor1": "N/A", "advisor2": "Tom Hale", "advisor3": "n/a"}
+        names = [c["person_or_org"]["name"] for c in build_contributors(row, ADVISORS)]
+        assert names == ["Hale, Tom"]
+
 
 class TestBuildJournal:
     def test_full_journal(self):

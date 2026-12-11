@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 
+from bepress_importer.names import parse_name
 from bepress_importer.profiles import (
     AuthorColumns,
     ContributorColumns,
@@ -124,27 +125,20 @@ def build_creators(row: dict[str, str], config: AuthorColumns) -> list[dict]:
 
 
 def build_contributors(row: dict[str, str], config: ContributorColumns) -> list[dict]:
-    """Free-text name columns (e.g. advisor1..3) → contributors with the configured role."""
-    contributors = []
+    """Free-text name columns (e.g. advisor1..3), one person to a cell →
+    contributors with the configured role.
+
+    A cell that names nobody ("N/A") gives no contributor, and a name that an
+    earlier column of the row already gave is not given a second time.
+    """
+    people: dict[str, dict] = {}
     for n in range(1, config.max + 1):
-        raw = _get(row, f"{config.prefix}{n}")
-        if not raw:
-            continue
-        if "," in raw:
-            family, _, given = (part.strip() for part in raw.partition(","))
-        else:
-            tokens = raw.split()
-            family = tokens[-1]
-            given = " ".join(tokens[:-1])
-        person: dict = {
-            "type": "personal",
-            "name": f"{family}, {given}" if given else family,
-            "family_name": family,
-        }
-        if given:
-            person["given_name"] = given
-        contributors.append({"person_or_org": person, "role": {"id": config.role}})
-    return contributors
+        person = parse_name(_get(row, f"{config.prefix}{n}"))
+        if person:
+            people.setdefault(person["name"], person)
+    return [
+        {"person_or_org": person, "role": {"id": config.role}} for person in people.values()
+    ]
 
 
 def build_journal(row: dict[str, str], config: JournalMapping) -> dict | None:

@@ -1,4 +1,5 @@
-"""Reading a free-text list of people ("A. Smith, B. Jones and C. Lee, editors")."""
+"""Reading names from free text: a list of people ("A. Smith, B. Jones and
+C. Lee, editors") or one person ("Dr. Ann B. Smith, Jr.")."""
 
 from __future__ import annotations
 
@@ -15,6 +16,13 @@ _BETWEEN_NAMES = re.compile(r"\s*;\s*|\s*&\s*|\s+and\s+|\s+with\s+", re.IGNORECA
 _INITIALS = re.compile(r"^(?:[A-Z]\.?[\s-]*){1,4}$")
 _TITLE = re.compile(r"^(?:dr|prof|professor|mr|mrs|ms|rev|sir)\.?$", re.IGNORECASE)
 _SUFFIX = re.compile(r"^(?:jr|sr|ii|iii|iv)\.?$", re.IGNORECASE)
+# a degree written after a name, without its full stops and spaces
+_DEGREES = frozenset({
+    "phd", "dphil", "edd", "psyd", "scd", "dsc", "dma", "mfa", "mba", "msc", "mphil",
+})
+# after a family name alone these are a person's initials ("Okafor, M.D.")
+_DEGREES_LIKE_INITIALS = frozenset({"md", "jd", "ma", "ms"})
+_NOT_APPLICABLE = re.compile(r"^n\s*[./]?\s*a\.?$", re.IGNORECASE)
 _PARTICLES = frozenset({
     "von", "van", "de", "der", "den", "del", "della", "di", "da", "dos", "das", "du",
     "la", "le", "ten", "ter", "zu", "al", "bin", "ibn",
@@ -61,6 +69,35 @@ def parse_name_list(text: str) -> list[dict]:
     return names
 
 
+def parse_name(text: str) -> dict | None:
+    """The one person named in `text` as a KC Works `person_or_org`, or None
+    when it names nobody ("N/A").
+
+    The name is written given name first or "Family, Given", and is never
+    taken for a list or for a body. A title before it and a degree after it
+    ("Jane Okafor, Ph.D.") are not part of it; a suffix after it ("Robert
+    Lane, Jr.") is, and is not mistaken for a given name.
+    """
+    text = " ".join(_INVISIBLE.sub("", text).split())
+    parts = [part for raw in text.split(",") if (part := raw.strip())]
+    if not parts or _NOT_APPLICABLE.match(text):
+        return None
+    first, given, suffix = parts[0], [], ""
+    for part in parts[1:]:
+        if _SUFFIX.match(part):
+            suffix = part
+        elif not _is_degree(part, after_whole_name=bool(given) or " " in first):
+            given.append(part)
+    if given:
+        return _person(first, ", ".join(given), suffix)
+    return _person_in_natural_order(first, suffix)
+
+
+def _is_degree(part: str, after_whole_name: bool) -> bool:
+    letters = re.sub(r"[.\s]", "", part).lower()
+    return letters in _DEGREES or (after_whole_name and letters in _DEGREES_LIKE_INITIALS)
+
+
 def _tidy(raw: str) -> str:
     part = re.sub(r"^(?:and|with)\b\s*", "", " ".join(raw.split()), flags=re.IGNORECASE)
     return "" if _ROLE_ALONE.match(part) else part
@@ -91,11 +128,14 @@ def _from_natural_order(text: str) -> dict:
         return {"type": "personal", "name": text, "family_name": text}
     if _BODY.search(text):
         return {"type": "organizational", "name": text}
+    return _person_in_natural_order(text)
+
+
+def _person_in_natural_order(text: str, suffix: str = "") -> dict:
     tokens = text.split()
     while len(tokens) > 1 and _TITLE.match(tokens[0]):
         tokens = tokens[1:]
-    suffix = ""
-    if len(tokens) > 2 and _SUFFIX.match(tokens[-1]):
+    if not suffix and len(tokens) > 2 and _SUFFIX.match(tokens[-1]):
         suffix = tokens.pop()
     if len(tokens[-1]) > 3:
         tokens[-1] = tokens[-1].rstrip(".")  # a sentence's full stop, not an initial's

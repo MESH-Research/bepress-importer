@@ -2,7 +2,7 @@
 
 import pytest
 
-from bepress_importer.names import parse_name_list
+from bepress_importer.names import parse_name, parse_name_list
 
 
 def person(family, given=None, suffix=None):
@@ -149,3 +149,66 @@ class TestWordsThatAreNotNames:
 
     def test_a_name_that_only_begins_like_a_role_word_is_kept(self):
         assert parse_name_list("Ed Edmonds") == [person("Edmonds", "Ed")]
+
+
+class TestOnePerson:
+    def test_given_name_then_family_name(self):
+        assert parse_name("Hugh MacDougall") == person("MacDougall", "Hugh")
+
+    def test_a_single_word_is_a_family_name(self):
+        assert parse_name("Silberstang") == person("Silberstang")
+
+    def test_a_capitalised_particle_belongs_to_the_family_name(self):
+        assert parse_name("Maria Elena Del Campo") == person("Del Campo", "Maria Elena")
+
+    @pytest.mark.parametrize(
+        "text",
+        ["Dr. Ana Reyes", "Dr Ana Reyes", "Prof. Ana Reyes", "Professor Ana Reyes"],
+    )
+    def test_a_title_is_left_out(self, text):
+        assert parse_name(text) == person("Reyes", "Ana")
+
+    def test_family_name_first_with_a_comma(self):
+        assert parse_name("Carver, Jane A.") == person("Carver", "Jane A.")
+
+    def test_a_family_name_of_two_words_before_the_comma(self):
+        assert parse_name("Del Campo, Maria") == person("Del Campo", "Maria")
+
+    @pytest.mark.parametrize("suffix", ["Jr.", "Jr", "Sr.", "II", "III", "IV"])
+    def test_a_suffix_after_a_comma_is_not_a_given_name(self, suffix):
+        assert parse_name(f"Robert T. Lane, {suffix}") == person("Lane", "Robert T.", suffix)
+
+    @pytest.mark.parametrize("suffix", ["Jr.", "III"])
+    def test_a_suffix_without_a_comma_is_not_the_family_name(self, suffix):
+        assert parse_name(f"John Carver {suffix}") == person("Carver", "John", suffix)
+
+    def test_a_suffix_after_family_name_and_given_name(self):
+        assert parse_name("Lane, Robert T., Jr.") == person("Lane", "Robert T.", "Jr.")
+
+    @pytest.mark.parametrize(
+        "degree",
+        ["Ph.D.", "PhD", "Ph. D.", "Ph. D", "ph.d.", "D.Phil.", "Ed.D.", "M.D.", "MD", "M.F.A."],
+    )
+    def test_a_degree_after_a_comma_is_left_out(self, degree):
+        assert parse_name(f"Jane Q. Okafor, {degree}") == person("Okafor", "Jane Q.")
+
+    def test_a_degree_after_a_suffix_is_left_out_and_the_suffix_kept(self):
+        assert parse_name("Robert T. Lane, Jr., Ph.D.") == person("Lane", "Robert T.", "Jr.")
+
+    def test_a_degree_after_family_name_and_given_name_is_left_out(self):
+        assert parse_name("Okafor, Jane Q., Ph.D.") == person("Okafor", "Jane Q.")
+
+    def test_initials_after_a_lone_family_name_are_not_a_degree(self):
+        assert parse_name("Okafor, M.D.") == person("Okafor", "M.D.")
+
+    def test_a_cell_is_one_person_whatever_words_the_name_holds(self):
+        assert parse_name("Helen Press") == person("Press", "Helen")
+
+    @pytest.mark.parametrize(
+        "text", ["", "   ", ",", "N/A", "n/a", "N / A", "NA", "N.A.", "n.a", " N/A "]
+    )
+    def test_a_cell_naming_nobody_gives_nobody(self, text):
+        assert parse_name(text) is None
+
+    def test_a_name_that_only_begins_like_not_applicable_is_kept(self):
+        assert parse_name("Na Li") == person("Li", "Na")
