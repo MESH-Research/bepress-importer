@@ -218,6 +218,7 @@ posters, reports, Griot, election data and the rest):
 | `peer_reviewed` | tag `Peer reviewed` |
 | (every `humanities-review` and `chr` row) | `journal:journal.title` "The Humanities Review" or "Comparative Humanities Review", unless the row names a journal in `src_journal` |
 | `custom_dates` | `metadata.additional_descriptions`, "Dates: …" |
+| `author1_suffix`, `author2_suffix`, `author3_suffix` on `coal-region-student` (the authors' class years) | `kcr:notes`, one key for each |
 | `calameo_url` | `metadata.identifiers` (scheme `url`) |
 | `identifier`, `buy_link` | as in Books: ISBN identifier, and `related_identifiers` (`isdescribedby`) |
 | Cinematic Objects: `film_date` ("Date of Creation"), `inventors` ("Inventor"), `source` ("Known Origins"), `notes` ("Object Narrative"), `predecessors`, `audience` ("Contemporaries"), `successors` | `metadata.additional_descriptions`, each under its heading |

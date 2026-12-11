@@ -1974,3 +1974,34 @@ class TestPublisherIsReadFromTheLinkToTheWork:
             download_url=SPRINGER_ARTICLE,
         )
         assert record["metadata"]["publisher"] == "Russell Sage Foundation"
+
+
+class TestStudentAuthorsClassYears:
+    """Coal Region student projects give each author's class year in the
+    name-suffix cells. It is no part of the name, and KC Works has no field
+    for it."""
+
+    def project(self, profile, **cells):
+        return converted(profile, publication="coal-region-student", **cells)
+
+    def test_each_authors_class_year_is_kept_in_the_notes(self, profile):
+        record = self.project(
+            profile, author1_suffix="'20", author2_fname="Grace", author2_lname="Hopper",
+            author2_suffix="'18",
+        )
+        assert record_notes(record) == {"author1_suffix": "'20", "author2_suffix": "'18"}
+
+    def test_a_third_authors_class_year_is_kept_too(self, profile):
+        record = self.project(
+            profile, author3_fname="Mary", author3_lname="Somerville", author3_suffix="'21"
+        )
+        assert record_notes(record) == {"author3_suffix": "'21"}
+
+    def test_the_class_year_stays_out_of_the_name(self, profile):
+        record = self.project(profile, author1_suffix="'20")
+        [creator] = record["metadata"]["creators"]
+        assert creator["person_or_org"]["name"] == "Lovelace, Ada"
+
+    def test_a_name_suffix_in_another_collection_is_not_a_note(self, profile):
+        record = converted(profile, publication="lit_pubs", author1_suffix="Jr.")
+        assert custom(record, "kcr:notes") is None

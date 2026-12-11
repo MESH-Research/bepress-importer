@@ -2003,6 +2003,24 @@ require_columns = ["context_key", "state", "document_type"]
   source = "manuscript_id"
   target = "/custom_fields/kcr:notes"
 
+  # class years typed into the authors' suffix cells (Coal Region student
+  # projects): not part of a name, and KC Works has no field for them. The
+  # `when` keeps real suffixes (Jr., III) elsewhere out of the notes
+  [[sheet.field]]
+  source = "author1_suffix"
+  target = "/custom_fields/kcr:notes"
+  when = { column = "publication", values = ["coal-region-student"] }
+
+  [[sheet.field]]
+  source = "author2_suffix"
+  target = "/custom_fields/kcr:notes"
+  when = { column = "publication", values = ["coal-region-student"] }
+
+  [[sheet.field]]
+  source = "author3_suffix"
+  target = "/custom_fields/kcr:notes"
+  when = { column = "publication", values = ["coal-region-student"] }
+
   [[sheet.field]]
   source = "department"
   target = "/custom_fields/kcr:institution_department"
