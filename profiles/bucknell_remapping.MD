@@ -197,6 +197,8 @@ Named groups:
 | Fac Coll, Fac Conf | a DOI written in `custom_citation` | the record's own DOI (`pids.doi`); the citation is still kept as a note |
 | Fac Coll, Fac Conf | `comments` that reads as a rights statement ("© 2022 IEEE") | `metadata.copyright`; any other comment stays a note in `metadata.additional_descriptions` |
 | Podcasts | (every row) | `kcr:project_title` "Bucknell: Occupied", the podcast series title |
+| Podcasts | (every row) | `metadata.subjects`: the FAST headings "Podcasts" and "Interviews (Sound recordings)" (every episode is typed `interview`) |
+| Fac Pubs | `document_type` `exhibition` | `metadata.subjects`: the FAST heading "Art--Exhibitions"; KC Works has no exhibition type, and the record type stays `other-event` |
 | Podcasts | `contributor` | `metadata.contributors`, role `speaker`; an institution after a name is that person's affiliation, and an anonymous guest is kept as described (answers question 6) |
 
 Catch-all group (art exhibitions, Cinematic Objects, Coal Region, ENST 411,
@@ -211,7 +213,8 @@ posters, reports, Griot, election data and the rest):
 | `technique`, `medium`, `multimedia_format` | `kcr:media` |
 | `visual_work_type` | `kcr:user_defined_tags`, one tag for each kind of work |
 | `measurements` | `metadata.sizes` |
-| `exhibition_type` | tag `exhibition_type: …` |
+| `exhibition_type` | tag `exhibition_type: …`; "Solo" is also the FAST heading "Solo exhibitions (Art)" in `metadata.subjects` |
+| `document_type` `exhibition`, `installation` | `metadata.subjects`: the FAST heading "Art--Exhibitions" for an exhibition, "Installation works (Art)" and "Installations (Art)" for an installation; KC Works has no type for either, and the record types stay `other-event` and `image-visualArt` |
 | `statement` | `metadata.additional_descriptions`, "Statement: …" |
 | `fieldstation` ("Field Station") | tag `fieldstation: …` |
 | `location` ("Location"), `geo_coverage` ("Geographic Coverage") | `metadata.locations.features[].place` |
