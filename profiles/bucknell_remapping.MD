@@ -216,6 +216,7 @@ posters, reports, Griot, election data and the rest):
 | `ed_name` | `metadata.contributors`, role `editor` (no row of the group fills it yet) |
 | `project_types` | `kcr:project_title` |
 | `peer_reviewed` | tag `Peer reviewed` |
+| (every `humanities-review` and `chr` row) | `journal:journal.title` "The Humanities Review" or "Comparative Humanities Review", unless the row names a journal in `src_journal` |
 | `custom_dates` | `metadata.additional_descriptions`, "Dates: …" |
 | `calameo_url` | `metadata.identifiers` (scheme `url`) |
 | `identifier`, `buy_link` | as in Books: ISBN identifier, and `related_identifiers` (`isdescribedby`) |

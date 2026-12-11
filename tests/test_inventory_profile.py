@@ -1902,3 +1902,34 @@ class TestReportsWrittenForEnst411:
     def test_no_other_collection_is_given_the_course(self, profile):
         record = converted(profile, publication="coal-region-student", document_type="report")
         assert custom(record, "kcr:course_title") is None
+
+
+class TestStudentJournals:
+    @pytest.mark.parametrize(
+        "publication, journal",
+        [
+            ("humanities-review", "The Humanities Review"),
+            ("chr", "Comparative Humanities Review"),
+        ],
+    )
+    def test_an_article_names_the_journal_it_appeared_in(self, profile, publication, journal):
+        record = converted(profile, publication=publication, document_type="article")
+        assert (custom(record, "journal:journal") or {}).get("title") == journal
+
+    def test_its_volume_and_issue_are_kept_beside_the_title(self, profile):
+        record = converted(
+            profile, publication="chr", document_type="article", volnum="3", issnum="1"
+        )
+        assert custom(record, "journal:journal") == {
+            "title": "Comparative Humanities Review", "volume": "3", "issue": "1",
+        }
+
+    def test_a_journal_typed_into_the_row_is_kept(self, profile):
+        record = converted(
+            profile, publication="chr", document_type="article", src_journal="Another Review"
+        )
+        assert (custom(record, "journal:journal") or {}).get("title") == "Another Review"
+
+    def test_no_other_collection_is_given_a_journal(self, profile):
+        record = converted(profile, publication="lit_pubs", document_type="article")
+        assert custom(record, "journal:journal") is None

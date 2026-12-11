@@ -2167,6 +2167,25 @@ require_columns = ["context_key", "state", "document_type"]
   append = true
   when = { column = "peer_reviewed", values = ["1", "TRUE", "True", "true", "yes", "Yes"] }
 
+  # the two student journals: no row names its journal, and every row of
+  # each series appeared in the one journal. append only because the two
+  # fields share a target; a row matches one `when` at most
+  [[sheet.field]]
+  source = "publication"
+  target = "/custom_fields/journal:journal/title"
+  transform = "constant_if_present"
+  args = { value = "The Humanities Review" }
+  append = true
+  when = { column = "publication", values = ["humanities-review"] }
+
+  [[sheet.field]]
+  source = "publication"
+  target = "/custom_fields/journal:journal/title"
+  transform = "constant_if_present"
+  args = { value = "Comparative Humanities Review" }
+  append = true
+  when = { column = "publication", values = ["chr"] }
+
   [[sheet.field]]
   source = "location"
   target = "/metadata/locations/features"
