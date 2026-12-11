@@ -28,9 +28,12 @@ records afterwards.
 - The spot-checking app built after the re-import samples the same rows,
   under the same keys, so every sign-off on the volume attaches to its
   record as before.
-- A check made before the change stands on a record that is otherwise
-  unchanged; a check on a record that has changed is "check again", as it
-  already is.
+- The prefix does not by itself make a record a changed one. A check on a
+  record that has changed is "check again", as it already is. (A record
+  deleted and imported again has a new id on the server, and that id is in
+  its minted DOI and its files' addresses, both of which a tester is shown:
+  of the 561 records sampled on 2026-12-07, 466 count as changed for that
+  reason alone. That was so before this change and is left as it is.)
 
 ## Non-goals
 
@@ -69,8 +72,8 @@ records afterwards.
 the two conversions the rest of the code needs: the import id of a row's id
 (`11658341` → `bisonworks:11658341`) and back. With no prefix both return
 what they were given, so every other profile behaves as today. A prefix is
-plain text with no colon and no white space; anything else is a profile
-error.
+one word of letters, digits, dots, dashes and underscores; anything else is
+a profile error.
 
 **Converter.** The `import-recid` identifier is the import id. A row with no
 id still gets no identifier and the "missing record id" issue. The id named
@@ -88,8 +91,16 @@ holds, prefix included. A record's fingerprint is made with the bare id in
 that field, so the prefix alone does not make a record "changed".
 
 **Held-back files.** Their folders are named by the record's id and so take
-the new name (`<dir>/<collection>/bisonworks:6523974/`). Folders left from
-earlier runs under the bare id are not used again and can be deleted.
+the new name (`<dir>/<collection>/bisonworks:6523974/`). Folders and index
+rows left from earlier runs under the bare id are not used again; the
+directory is to be moved aside before the new import.
+
+**Names of files.** Where a record's id is put in front of a file's name to
+tell it from another record's, it is the row's id, without the prefix.
+
+**Change logs.** `check`, `fix`, `edit`, `history` and `undo` name a record
+by the id it carries. A log made before the prefix does not apply to files
+converted with it.
 
 ## Decided by the builder
 

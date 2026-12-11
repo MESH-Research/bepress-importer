@@ -68,7 +68,7 @@ uv run bepress-importer fix converted --log wrangling.json -o wrangled --as-of 2
 
 # 5. Fix the stragglers by hand — equally logged
 uv run bepress-importer edit converted --log wrangling.json -o wrangled \
-    --record 11805300 --field /metadata/identifiers/2 --unset --note "junk DOI"
+    --record bisonworks:11805300 --field /metadata/identifiers/2 --unset --note "junk DOI"
 
 # 6. Review the history at any time
 uv run bepress-importer history --log wrangling.json [--record ID] [--field PTR]
@@ -77,7 +77,7 @@ cat wrangling.log        # the same story as plaintext, one line per change
 # 7. Undo, if needed (appends revert events; then re-apply)
 uv run bepress-importer undo --log wrangling.json --change 7            # head of its chain
 uv run bepress-importer undo --log wrangling.json --change 3 --cascade  # + everything above it
-uv run bepress-importer undo --log wrangling.json --record 11805300     # whole record
+uv run bepress-importer undo --log wrangling.json --record bisonworks:11805300  # whole record
 uv run bepress-importer apply converted --log wrangling.json -o wrangled
 
 # 8. Upload one collection at a time (each file targets one KC Works collection).
@@ -498,7 +498,15 @@ the spreadsheet, and the sample is drawn on that id too. Neither takes the
 profile's `record_id.prefix`, so giving a profile a prefix, deleting the
 records and importing them again leaves every sign-off with its record. The
 prefix is shown in the record's "Import id" but is not counted in its
-fingerprint: a check on a record that is otherwise as it was still stands.
+fingerprint, so the prefix does not by itself make a record a changed one.
+
+A record that was deleted and imported again is a new record to the server,
+with a new id of its own, and that id is in two things a tester is shown:
+the DOI the server gave the record, and the address of each of its files.
+Such a record counts as changed, and a check made on it before is to be made
+again; a problem reported on it still stands. Only a record that has a DOI
+of its own from elsewhere, or none, and no files keeps its checks through a
+delete and a new import.
 
 Keep the seed, and do not make the sample smaller, and the sample stays as
 it was. Each record added to the import or removed from it since can change
@@ -882,13 +890,26 @@ record_id.column = "context_key"
 record_id.prefix = "bisonworks"     # 11658341 → bisonworks:11658341
 ```
 
-The prefix is one word, with no colon or space in it, and is joined to the
-id with a colon. Both Bucknell profiles say `bisonworks`. A profile without
+The prefix is one word of letters, digits, dots, dashes and underscores, and
+is joined to the id with a colon. Both Bucknell profiles say `bisonworks`. A profile without
 one leaves ids as the spreadsheet has them. Reports name a record by the id
-it carries; `show --record` takes the id either way. A record imported
-before its profile had a prefix carries the bare id and is another record to
-the server: delete such records ([hard delete](#clearing-a-test-import-hard-delete))
-before importing again, or there will be two of each.
+it carries; `show --record` takes the id either way, and the `--record` of
+`check`, `fix`, `edit`, `history` and `undo` takes it as the record carries
+it (`bisonworks:11805300`). The names of files never take the prefix.
+
+Three things are left from before a profile had its prefix, and none of
+them is carried over:
+
+- A record on a server carries the bare id and is another record to it.
+  Delete such records ([hard delete](#clearing-a-test-import-hard-delete))
+  before importing again, or there will be two of each.
+- The held-back files' folders and the rows of their `index.csv` are named
+  by the bare id, and those rows point at the deleted records. Move the
+  held-back directory aside (or delete it) before the new import, which
+  writes it afresh.
+- A change log (`wrangling.json`) names records by the bare id, and its
+  changes find no record in files converted with the prefix: `apply` leaves
+  them out without saying so. Make the changes again on the new files.
 
 An inventory export mixes every collection in one table, so
 `inventory-bucknell.toml` routes rows to per-collection mapping groups with
