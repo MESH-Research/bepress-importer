@@ -1349,6 +1349,14 @@ select = { column = "publication", values = ["fac_conf"] }
   transform = "bare_link"
   args = { scheme = "url" }
 
+  # one that reads as a rights statement ("© 2022 IEEE") is the copyright
+  [[sheet.field]]
+  source = "comments"
+  target = "/metadata/copyright"
+  transform = "rights_statement"
+  append = true
+  otherwise = true
+
   [[sheet.field]]
   source = "comments"
   target = "/metadata/additional_descriptions"
@@ -1401,6 +1409,7 @@ select = { column = "publication", values = ["fac_conf"] }
   source = "rights"
   target = "/metadata/copyright"
   transform = "strip_html"
+  append = true
 
   # the day the work was first deposited in Digital Commons is the day the
   # record was made
@@ -1511,6 +1520,14 @@ select = { column = "publication", values = ["fac_coll"] }
   transform = "bare_link"
   args = { scheme = "url" }
 
+  # one that reads as a rights statement ("© 2022 IEEE") is the copyright
+  [[sheet.field]]
+  source = "comments"
+  target = "/metadata/copyright"
+  transform = "rights_statement"
+  append = true
+  otherwise = true
+
   [[sheet.field]]
   source = "comments"
   target = "/metadata/additional_descriptions"
@@ -1563,6 +1580,7 @@ select = { column = "publication", values = ["fac_coll"] }
   source = "rights"
   target = "/metadata/copyright"
   transform = "strip_html"
+  append = true
 
   # the day the work was first deposited in Digital Commons is the day the
   # record was made

@@ -1214,12 +1214,49 @@ class TestFacultyConferencePapers:
     def test_notes_are_kept(self, profile):
         record, _ = sourced(
             profile, "fac_conf", document_type="conference_paper",
-            comments="ASEE holds the copyright.", custom_citation="Lovelace, A. (2020).",
-            acknowledgements="Best poster award.",
+            comments="Recorded in the Traditional Reading Room.",
+            custom_citation="Lovelace, A. (2020).", acknowledgements="Best poster award.",
         )
         assert notes(record) == [
-            "ASEE holds the copyright.", "Lovelace, A. (2020).", "Best poster award.",
+            "Recorded in the Traditional Reading Room.", "Lovelace, A. (2020).",
+            "Best poster award.",
         ]
+
+    @pytest.mark.parametrize(
+        "statement",
+        [
+            "© 2022 IEEE",
+            "ASEE holds the copyright on this document. It may be read by the public.",
+            "This is a post-peer-review, pre-copyedit version of an article in CPAIOR 2020.",
+        ],
+    )
+    def test_a_rights_statement_typed_as_a_comment_is_the_copyright(self, profile, statement):
+        record, _ = sourced(
+            profile, "fac_conf", document_type="conference_paper", comments=statement
+        )
+        assert record["metadata"].get("copyright") == statement
+        assert notes(record) == []
+
+    def test_a_comment_that_is_no_rights_statement_is_not_the_copyright(self, profile):
+        record, _ = sourced(
+            profile, "fac_conf", document_type="conference_paper",
+            comments="Recorded in the Traditional Reading Room.",
+        )
+        assert "copyright" not in record["metadata"]
+
+    def test_a_comment_that_is_only_a_link_is_still_a_link(self, profile):
+        record, _ = sourced(
+            profile, "fac_conf", document_type="conference_paper",
+            comments="https://example.org/permission",
+        )
+        assert link_identifiers(record) == ["https://example.org/permission"]
+        assert "copyright" not in record["metadata"]
+
+    def test_the_rights_cell_is_still_the_copyright(self, profile):
+        record, _ = sourced(
+            profile, "fac_conf", document_type="conference_paper", rights="© 2021 Ada Lovelace"
+        )
+        assert record["metadata"].get("copyright") == "© 2021 Ada Lovelace"
 
     def test_subject_details_and_publisher(self, profile):
         record, _ = sourced(
