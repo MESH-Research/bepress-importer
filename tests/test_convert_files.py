@@ -143,6 +143,25 @@ class TestNamesWithinACollection:
         entry = records["1"]["files"]["entries"]["theses_1_VIEW.pdf"]
         assert entry["key"] == "theses_1_VIEW.pdf"
 
+    def test_two_records_of_one_folder_are_told_apart_by_their_rows_ids(self, tmp_path):
+        rows = [
+            row("101", "theses/1", publication="theses"),
+            row("102", "theses/1", publication="theses"),
+        ]
+        records = by_id(convert(tmp_path, rows, options(VIEWS)))
+        assert list(records["101"]["files"]["entries"]) == ["101_theses_1_VIEW.pdf"]
+        assert list(records["102"]["files"]["entries"]) == ["102_theses_1_VIEW.pdf"]
+
+    def test_a_profiles_prefix_is_not_put_in_a_files_name(self, tmp_path):
+        rows = [
+            row("101", "theses/1", publication="theses"),
+            row("102", "theses/1", publication="theses"),
+        ]
+        prefixed = '[defaults]\nrecord_id.prefix = "bisonworks"\n' + FILES
+        records = by_id(convert(tmp_path, rows, options(VIEWS), profile_files=prefixed))
+        assert list(records["bisonworks:101"]["files"]["entries"]) == ["101_theses_1_VIEW.pdf"]
+        assert list(records["bisonworks:102"]["files"]["entries"]) == ["102_theses_1_VIEW.pdf"]
+
     def test_the_same_name_in_another_collection_is_left_alone(self, tmp_path):
         rows = [row("1", "theses/1", publication="theses"), row("3", "fac_journ/3")]
         records = by_id(convert(tmp_path, rows, options(VIEWS)))

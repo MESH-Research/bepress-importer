@@ -229,7 +229,8 @@ def convert_workbook(
         media_files = _apply_media(result, rows_of, origin, profile.media, media)
     archive = profile.files if files is not None else None
     if archive is not None or media_files:
-        _attach_files(result, rows_of, origin, archive, files, profile.media, media_files)
+        _attach_files(result, rows_of, origin, archive, files, profile.media, media_files,
+                      profile.defaults)
     return result
 
 
@@ -308,6 +309,7 @@ def _attach_files(
     settings: FileSettings | None, options: FileOptions | None,
     media: MediaSettings | None = None,
     media_files: dict[int, list[FileRef]] | None = None,
+    defaults: Defaults | None = None,
 ) -> None:
     """Write each record's files into its `files` field: those the archive
     holds for it (when `settings` names an archive) and the media downloaded
@@ -334,7 +336,9 @@ def _attach_files(
             for record in records
         ]
         for record, plan in zip(records, plans, strict=True):
-            plan.record_id = _record_id(record)
+            # a file's name is told apart by the row's own id: the profile's
+            # prefix, and its colon, stay out of the names of files
+            plan.record_id = (defaults or Defaults()).source_id(_record_id(record))
             for ref in media_files.get(id(record), []):
                 add_media(plan, ref, limit)
         make_keys_unique(plans)
