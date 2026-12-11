@@ -765,6 +765,73 @@ class TestTheFingerprint:
         assert after != before
 
 
+PREFIXED = PROFILE.replace(
+    'record_id.column = "context_key"',
+    'record_id.column = "context_key"\nrecord_id.prefix = "bisonworks"',
+)
+
+
+class TestAProfileWithAPrefix:
+    """Records carry the profile's prefix on their id; rows, and everything
+    the data file keeps of them, have the id the spreadsheet has."""
+
+    IMPORT_ID = "/metadata/identifiers/import-recid"
+
+    def fingerprint(self, folder, found, profile):
+        folder.mkdir()
+        data = matched_and_sampled(folder, [found], profile=profile)
+        return record_row(written(folder, [data]), "inst-works:101")["fingerprint"]
+
+    def test_a_row_pairs_with_the_record_carrying_its_id_behind_the_prefix(self, tmp_path):
+        data = collection(tmp_path, [record("bisonworks:103"), record("bisonworks:9")],
+                          profile=PREFIXED)
+        match(data)
+        assert [(row.source_id, found["id"]) for row, found in data.matched] == [
+            ("103", "kc-bisonworks:103"), ("9", "kc-bisonworks:9"),
+        ]
+
+    def test_a_record_still_carrying_the_bare_id_is_not_the_rows(self, tmp_path):
+        data = collection(tmp_path, [record("101")], profile=PREFIXED)
+        match(data)
+        assert data.matched == []
+        kinds = [(u.kind, u.source_id) for u in data.unmatched]
+        assert ("row-without-record", "101") in kinds
+        assert ("record-without-row", "101") in kinds
+
+    def test_a_record_under_another_prefix_is_not_the_rows(self, tmp_path):
+        data = collection(tmp_path, [record("other:101")], profile=PREFIXED)
+        match(data)
+        assert data.matched == []
+
+    def test_the_key_and_the_rows_id_are_as_the_spreadsheet_has_them(self, tmp_path):
+        data = matched_and_sampled(tmp_path, [record("bisonworks:101")], profile=PREFIXED)
+        (row,) = rows_of(written(tmp_path, [data]), "records")
+        assert (row["key"], row["source_id"]) == ("inst-works:101", "101")
+
+    def test_the_import_id_is_shown_as_the_server_holds_it(self, tmp_path):
+        data = matched_and_sampled(tmp_path, [record("bisonworks:101")], profile=PREFIXED)
+        imported = imported_of(written(tmp_path, [data]), "inst-works:101")
+        shown = field_at(imported, self.IMPORT_ID)
+        assert [value["text"] for value in shown["values"]] == ["bisonworks:101"]
+        assert shown["columns"] == ["context_key"]
+
+    def test_the_prefix_by_itself_does_not_change_the_fingerprint(self, tmp_path):
+        before = self.fingerprint(tmp_path / "before", record("101", kc_id="kc"), PROFILE)
+        after = self.fingerprint(
+            tmp_path / "after", record("bisonworks:101", kc_id="kc"), PREFIXED
+        )
+        assert after == before
+
+    def test_a_record_changed_in_something_else_as_well_has_another_fingerprint(
+            self, tmp_path):
+        before = self.fingerprint(tmp_path / "before", record("101", kc_id="kc"), PROFILE)
+        after = self.fingerprint(
+            tmp_path / "after",
+            record("bisonworks:101", kc_id="kc", title="A better title"), PREFIXED,
+        )
+        assert after != before
+
+
 class TestWithholding:
     @pytest.fixture
     def path(self, tmp_path):

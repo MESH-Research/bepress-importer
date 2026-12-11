@@ -19,7 +19,7 @@ from bepress_importer.testing.describe import (
     label_for,
     resource_type_label,
 )
-from bepress_importer.testing.explain import FILES, explain_row
+from bepress_importer.testing.explain import FILES, IMPORT_ID, explain_row
 from bepress_importer.testing.rows import KeptRow, WorkbookRows, column_letter
 from bepress_importer.testing.scaffold import template_dir
 
@@ -69,7 +69,8 @@ class CollectionData:
 
 def match(data: CollectionData) -> None:
     """Pair each kept row with the record carrying its id as an `import-recid`
-    identifier; fills `data.matched` and `data.unmatched`.
+    identifier, behind the profile's prefix when it has one; fills
+    `data.matched` and `data.unmatched`.
 
     Of several records with one id, the one the server changed last is taken.
     Of several rows with one id, the first is paired. Every other row and
@@ -86,7 +87,11 @@ def match(data: CollectionData) -> None:
     unmatched: list[Unmatched] = []
     paired: set[int] = set()
     for row in data.rows.kept if data.rows else ():
-        record = by_recid.get(row.source_id) if row.source_id else None
+        # only to find its record does a row's id take the prefix: the row is
+        # known by its own id everywhere else
+        carried = (data.profile.defaults.import_id(row.source_id) if data.profile
+                   else row.source_id)
+        record = by_recid.get(carried) if carried else None
         if record is None or id(record) in paired:
             unmatched.append(Unmatched(
                 kind=ROW_WITHOUT_RECORD, source_id=row.source_id, sheet=row.sheet,
@@ -216,7 +221,8 @@ def _fill(connection: sqlite3.Connection, meta: dict[str, str],
         for row, record in sorted(data.sampled, key=_reading_order):
             position += 1
             source = _json(_source(data.profile, row, withhold))
-            imported = _json(_imported(data.profile, row, record))
+            shown = _imported(data.profile, row, record)
+            imported = _json(shown)
             connection.execute(
                 "INSERT INTO records (key, collection_slug, series, resource_type, "
                 "resource_type_label, title, source_id, workbook, sheet, row_number, "
@@ -226,8 +232,7 @@ def _fill(connection: sqlite3.Connection, meta: dict[str, str],
                  resource_type(record), resource_type_label(record),
                  _title(record) or NO_TITLE, row.source_id, workbook or "", row.sheet,
                  row.row_number, _server_id(record), _server_url(record), position,
-                 source, imported,
-                 hashlib.sha256((source + imported).encode("utf-8")).hexdigest()[:16]),
+                 source, imported, _fingerprint(data.profile, source, shown)),
             )
         connection.executemany(
             "INSERT INTO unmatched (collection_slug, kind, source_id, sheet, row_number, "
@@ -235,6 +240,27 @@ def _fill(connection: sqlite3.Connection, meta: dict[str, str],
             [(spec.slug, left.kind, left.source_id, left.sheet, left.row_number,
               left.server_id, left.server_url, left.title) for left in data.unmatched],
         )
+
+
+def _fingerprint(profile: Profile, source: str, shown: dict) -> str:
+    """What tells one version of a record from the next: the start of the
+    hash of the row and the record as they are shown.
+
+    The import id is counted as the row has it, without the profile's
+    prefix, so that giving a profile a prefix does not by itself make every
+    record a changed one.
+    """
+    counted = {
+        **shown,
+        "fields": [
+            {**found, "values": [
+                {**value, "text": profile.defaults.source_id(value["text"])}
+                for value in found["values"]
+            ]} if found["pointer"] == IMPORT_ID else found
+            for found in shown["fields"]
+        ],
+    }
+    return hashlib.sha256((source + _json(counted)).encode("utf-8")).hexdigest()[:16]
 
 
 def _json(value: object) -> str:

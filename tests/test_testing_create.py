@@ -500,6 +500,29 @@ class TestTheSample:
                     if "inst-journal" in request.url]
 
 
+class TestAProfileWithAPrefix:
+    """After an import whose records carry the profile's prefix, the same
+    rows are sampled under the same keys, so sign-offs made before it still
+    belong to their records."""
+
+    def test_the_same_records_are_sampled_under_the_same_keys(self, world):
+        run(world)
+        before = keys(world.target)
+
+        (world.files / "profile.toml").write_text(
+            PROFILE.replace('record_id.column = "context_key"',
+                            'record_id.prefix = "bisonworks"'),
+            encoding="utf-8",
+        )
+        for found in world.server.records.values():
+            for identifier in found["metadata"]["identifiers"]:
+                identifier["identifier"] = f"bisonworks:{identifier['identifier']}"
+        run(world)
+
+        assert before
+        assert keys(world.target) == before
+
+
 class TestOnly:
     @pytest.mark.parametrize("slug", ["inst-top", "nowhere"])
     def test_a_collection_with_nothing_to_read_is_refused_before_anything_is_asked(
