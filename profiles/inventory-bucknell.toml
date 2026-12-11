@@ -161,7 +161,10 @@ ror_lookup = true
 # A record whose has_fulltext is not TRUE should have no main file; if its
 # folder holds one all the same, the file is attached and the record is
 # listed in the conversion issues.
-# A record with a file of its own but no download_url is one Digital Commons
+# download_url is used twice. Where a record has no file in Digital Commons
+# it holds the address readers were sent to, and two groups keep that link
+# as an identifier (see their download_url fields). Here it is a yes or no:
+# a record with a file of its own but no download_url is one Digital Commons
 # does not let the public download ("This document is currently not
 # available here"): the file is attached, and the record is given
 # access = { record = "public", files = "restricted" }, whatever
@@ -1812,6 +1815,19 @@ select = { column = "publication", values = ["fac_pubs"] }
   transform = "identifier"
   args = { scheme = "url", doi_references = true, find_url = true, unproxy = ["ezproxy.bucknell.edu"] }
 
+  # a work with no file in Digital Commons: its "download" link is the
+  # address of the work itself, where readers were sent. With a file
+  # deposited the column holds Digital Commons' own download address, which
+  # is not an identifier of the work. This is the one link column the export
+  # writes with "&amp;" for "&"
+  [[sheet.field]]
+  source = "download_url"
+  target = "/metadata/identifiers"
+  append = true
+  transform = "identifier"
+  args = { scheme = "url", doi_references = true, find_url = true, unescape = true, unproxy = ["ezproxy.bucknell.edu"] }
+  when = { column = "has_fulltext", values = ["FALSE"] }
+
   # notes: one that is nothing but a link is recorded as a link
   [[sheet.field]]
   source = "comments"
@@ -2121,6 +2137,19 @@ require_columns = ["context_key", "state", "document_type"]
   append = true
   transform = "identifier"
   args = { scheme = "url", doi_references = true, find_url = true, unproxy = ["ezproxy.bucknell.edu"] }
+
+  # a work with no file in Digital Commons: its "download" link is the
+  # address of the work itself, where readers were sent. With a file
+  # deposited the column holds Digital Commons' own download address, which
+  # is not an identifier of the work. This is the one link column the export
+  # writes with "&amp;" for "&"
+  [[sheet.field]]
+  source = "download_url"
+  target = "/metadata/identifiers"
+  append = true
+  transform = "identifier"
+  args = { scheme = "url", doi_references = true, find_url = true, unescape = true, unproxy = ["ezproxy.bucknell.edu"] }
+  when = { column = "has_fulltext", values = ["FALSE"] }
 
   [[sheet.field]]
   source = "embargo_date"

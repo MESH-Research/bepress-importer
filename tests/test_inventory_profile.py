@@ -2301,3 +2301,60 @@ class TestEmbargoes:
 
     def test_a_date_before_the_deposit_is_not_an_embargo(self, profile, publication):
         assert self.access(profile, publication, "1970-01-01") is None
+
+
+DIGITAL_COMMONS_DOWNLOAD = (
+    "https://digitalcommons.bucknell.edu/cgi/viewcontent.cgi?article=1001&context=fac_pubs"
+)
+GROUPS_THAT_KEEP_THE_OUTSIDE_LINK = ("bipp-faculty-scholarship", "fac_pubs")
+
+
+@pytest.mark.parametrize("publication", GROUPS_THAT_KEEP_THE_OUTSIDE_LINK)
+class TestTheLinkToAWorkKeptElsewhere:
+    """Where Digital Commons holds no file for a work, `download_url` is the
+    address readers were sent to: often the only pointer to the work itself."""
+
+    def test_the_link_is_an_identifier_of_the_record(self, profile, publication):
+        record = converted(
+            profile, publication=publication, has_fulltext="FALSE",
+            download_url=SPRINGER_ARTICLE,
+        )
+        assert link_identifiers(record) == [SPRINGER_ARTICLE]
+
+    def test_a_link_to_a_doi_is_the_records_doi(self, profile, publication):
+        record = converted(
+            profile, publication=publication, has_fulltext="FALSE",
+            download_url="https://doi.org/10.1007/s11109-019-09579-0",
+        )
+        assert record["pids"]["doi"]["identifier"] == "10.1007/s11109-019-09579-0"
+        assert link_identifiers(record) == []
+
+    def test_a_link_through_the_library_proxy_is_made_public(self, profile, publication):
+        record = converted(
+            profile, publication=publication, has_fulltext="FALSE",
+            download_url="https://www-jstor-org.ezproxy.bucknell.edu/stable/1234",
+        )
+        assert link_identifiers(record) == ["https://www.jstor.org/stable/1234"]
+
+    def test_a_link_exported_with_escaped_ampersands_is_kept_as_written(
+        self, profile, publication
+    ):
+        record = converted(
+            profile, publication=publication, has_fulltext="FALSE",
+            download_url="https://example.org/view?id=7&amp;part=2",
+        )
+        assert link_identifiers(record) == ["https://example.org/view?id=7&part=2"]
+
+    def test_digital_commons_own_download_address_is_not_kept(self, profile, publication):
+        record = converted(
+            profile, publication=publication, has_fulltext="TRUE",
+            download_url=DIGITAL_COMMONS_DOWNLOAD,
+        )
+        assert link_identifiers(record) == []
+
+    def test_a_link_the_row_gives_twice_is_one_identifier(self, profile, publication):
+        record = converted(
+            profile, publication=publication, has_fulltext="FALSE",
+            pub_link=SPRINGER_ARTICLE, download_url=SPRINGER_ARTICLE,
+        )
+        assert link_identifiers(record) == [SPRINGER_ARTICLE]
