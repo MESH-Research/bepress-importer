@@ -1680,7 +1680,7 @@ class TestArtExhibitions:
         record = self.exhibition(profile, venue=venue)
         assert (custom(record, "meeting:meeting") or {}).get("place") == venue
 
-    def test_technique_medium_and_format_are_its_media(self, profile):
+    def test_technique_and_medium_are_its_media(self, profile):
         record = self.exhibition(
             profile,
             technique="acrylic painting (technique);  assemblage (sculpture technique)",
@@ -1689,7 +1689,7 @@ class TestArtExhibitions:
         )
         assert sorted(custom(record, "kcr:media") or []) == sorted([
             "acrylic painting (technique)", "assemblage (sculpture technique)",
-            "found objects", "acrylic paint", "embedly",
+            "found objects", "acrylic paint",
         ])
 
     def test_one_of_them_alone_is_still_a_list(self, profile):
@@ -1907,10 +1907,19 @@ class TestTalksAndPapers:
         record = converted(profile, publication="fac_coll", rights="© 2017 Shaunna Barnhart")
         assert record["metadata"].get("copyright") == "© 2017 Shaunna Barnhart"
 
-    @pytest.mark.parametrize("publication", ["fac_coll", "fac_conf", "fac_pubs", "cinematic"])
-    def test_the_format_of_the_media_is_kept(self, profile, publication):
-        record = converted(profile, publication=publication, multimedia_format="youtube")
-        assert custom(record, "kcr:media") == ["youtube"]
+
+
+class TestHowDigitalCommonsShowedALinkIsNotWhatAWorkIsMadeOf:
+    """`multimedia_format` names the player Digital Commons put a linked item
+    in ("flash_audio" on a thesis that is a PDF), not a medium of the work."""
+
+    @pytest.mark.parametrize("publication", [*EVERY_SECTION, "cinematic"])
+    @pytest.mark.parametrize("player", ["flash_audio", "embedly", "youtube"])
+    def test_no_kind_of_record_lists_the_player_among_its_media(
+        self, profile, publication, player
+    ):
+        record = converted(profile, publication=publication, multimedia_format=player)
+        assert custom(record, "kcr:media") is None
 
 
 class TestPodcastEpisodesNameTheirPodcast:

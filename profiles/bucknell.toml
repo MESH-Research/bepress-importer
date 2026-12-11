@@ -202,12 +202,6 @@ match = "Masters Theses"
   args = { prefix = "author", max = 5, default = "Bucknell University" }
 
   [[sheet.field]]
-  source = "multimedia_format"
-  target = "/custom_fields/kcr:media"
-  transform = "split"
-  args = { sep = "," }
-
-  [[sheet.field]]
   source = "comments"
   target = "/metadata/additional_descriptions"
   transform = "additional_description"
@@ -280,12 +274,6 @@ match = "Honors Theses"
   target = "/custom_fields/thesis:thesis/university"
   transform = "author_institution"
   args = { prefix = "author", max = 5, default = "Bucknell University" }
-
-  [[sheet.field]]
-  source = "multimedia_format"
-  target = "/custom_fields/kcr:media"
-  transform = "split"
-  args = { sep = "," }
 
   [[sheet.field]]
   source = "comments"
@@ -434,12 +422,6 @@ match = "Bu Press"
   transform = "strip_html"
 
   [[sheet.field]]
-  source = "multimedia_format"
-  target = "/custom_fields/kcr:media"
-  transform = "split"
-  args = { sep = "," }
-
-  [[sheet.field]]
   source = "buy_link"
   target = "/metadata/related_identifiers"
   transform = "related_identifier"
@@ -518,12 +500,6 @@ match = "BU Digital Scholarship"
   transform = "license_url"
 
   [[sheet.field]]
-  source = "multimedia_format"
-  target = "/custom_fields/kcr:media"
-  transform = "split"
-  args = { sep = "," }
-
-  [[sheet.field]]
   source = "fulltext_url"
   target = "/metadata/identifiers"
   transform = "identifier"
@@ -584,12 +560,6 @@ match = "Student Digital Projects (DSSRF*"
   target = "/metadata/identifiers"
   transform = "identifier"
   args = { scheme = "url" }
-
-  [[sheet.field]]
-  source = "multimedia_format"
-  target = "/custom_fields/kcr:media"
-  transform = "split"
-  args = { sep = "," }
 
   [[sheet.field]]
   source = "rights"
@@ -654,12 +624,6 @@ match = "BU Podcasts"
   target = "/metadata/identifiers"
   transform = "identifier"
   args = { scheme = "url" }
-
-  [[sheet.field]]
-  source = "multimedia_format"
-  target = "/custom_fields/kcr:media"
-  transform = "split"
-  args = { sep = "," }
 
   [[sheet.field]]
   source = "duration"

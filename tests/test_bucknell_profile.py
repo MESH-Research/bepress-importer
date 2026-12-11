@@ -113,10 +113,9 @@ class TestTheses:
         sheet = profile.match_sheet(name)
         assert mapping(sheet, "concentration").target == "/custom_fields/kcr:discipline"
 
-    @pytest.mark.parametrize("name", ["Masters Theses", "Honors Theses"])
-    def test_multimedia_format_becomes_media(self, profile, name):
-        sheet = profile.match_sheet(name)
-        assert mapping(sheet, "multimedia_format").target == "/custom_fields/kcr:media"
+    def test_the_player_digital_commons_used_is_not_imported_as_a_medium(self, profile):
+        for sheet in profile.sheets:
+            assert "multimedia_format" not in {f.source for f in sheet.fields}, sheet.match
 
 
 class TestBooksAndPress:

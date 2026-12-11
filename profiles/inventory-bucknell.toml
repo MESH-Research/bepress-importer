@@ -86,6 +86,11 @@
 #     wf_areyouuploadingaf1, create_openurl
 #   - where Digital Commons listed the work: group,
 #     publications_collected_into (the KC Works collections take their place)
+#   - how Digital Commons showed a linked item: multimedia_format
+#     (flash_audio, embedly, youtube, vimeo, quicktime). It names a player,
+#     not what the work is made of, and "flash_audio" is what the deposit
+#     form left on a thesis that is a PDF. The link itself is kept ([media],
+#     multimedia_url).
 #   - document_type in the groups whose record type is fixed, and `relation`
 #     (two rows, both "Other rich media").
 # Run `bepress-importer inspect --profile` for the full unmapped list on a
@@ -450,12 +455,6 @@ select = { column = "publication", values = ["masters_theses"] }
   args = { prefix = "author", max = 5, default = "Bucknell University" }
 
   [[sheet.field]]
-  source = "multimedia_format"
-  target = "/custom_fields/kcr:media"
-  transform = "split"
-  args = { sep = "," }
-
-  [[sheet.field]]
   source = "comments"
   target = "/metadata/additional_descriptions"
   transform = "additional_description"
@@ -552,12 +551,6 @@ select = { column = "publication", values = ["honors_theses"] }
   target = "/custom_fields/thesis:thesis/university"
   transform = "author_institution"
   args = { prefix = "author", max = 5, default = "Bucknell University" }
-
-  [[sheet.field]]
-  source = "multimedia_format"
-  target = "/custom_fields/kcr:media"
-  transform = "split"
-  args = { sep = "," }
 
   [[sheet.field]]
   source = "comments"
@@ -756,12 +749,6 @@ select = { column = "publication", values = ["bucknell-press"] }
   transform = "strip_html"
 
   [[sheet.field]]
-  source = "multimedia_format"
-  target = "/custom_fields/kcr:media"
-  transform = "split"
-  args = { sep = "," }
-
-  [[sheet.field]]
   source = "buy_link"
   target = "/metadata/related_identifiers"
   transform = "related_identifier"
@@ -860,12 +847,6 @@ select = { column = "publication", values = ["bucknell_digital_scholarship"] }
   target = "/metadata/rights"
   transform = "license_url"
 
-  [[sheet.field]]
-  source = "multimedia_format"
-  target = "/custom_fields/kcr:media"
-  transform = "split"
-  args = { sep = "," }
-
   # the day the work was first deposited in Digital Commons is the day the
   # record was made
   [[sheet.field]]
@@ -938,12 +919,6 @@ select = { column = "publication", values = ["dssrf"] }
   target = "/metadata/additional_descriptions"
   transform = "additional_description"
   append = true
-
-  [[sheet.field]]
-  source = "multimedia_format"
-  target = "/custom_fields/kcr:media"
-  transform = "split"
-  args = { sep = "," }
 
   [[sheet.field]]
   source = "rights"
@@ -1025,12 +1000,6 @@ select = { column = "publication", values = ["bucknell-occupied"] }
   source = "comments"
   target = "/metadata/additional_descriptions"
   transform = "additional_description"
-
-  [[sheet.field]]
-  source = "multimedia_format"
-  target = "/custom_fields/kcr:media"
-  transform = "split"
-  args = { sep = "," }
 
   [[sheet.field]]
   source = "duration"
@@ -1431,12 +1400,6 @@ select = { column = "publication", values = ["fac_conf"] }
   args = { expired = "inactive", deposit_column = "submission_date", fulltext_column = "has_fulltext" }
 
   [[sheet.field]]
-  source = "multimedia_format"
-  target = "/custom_fields/kcr:media"
-  transform = "split"
-  args = { sep = "," }
-
-  [[sheet.field]]
   source = "rights"
   target = "/metadata/copyright"
   transform = "strip_html"
@@ -1609,12 +1572,6 @@ select = { column = "publication", values = ["fac_coll"] }
   target = "/access"
   transform = "embargo"
   args = { expired = "inactive", deposit_column = "submission_date", fulltext_column = "has_fulltext" }
-
-  [[sheet.field]]
-  source = "multimedia_format"
-  target = "/custom_fields/kcr:media"
-  transform = "split"
-  args = { sep = "," }
 
   [[sheet.field]]
   source = "rights"
@@ -1909,12 +1866,6 @@ select = { column = "publication", values = ["fac_pubs"] }
   args = { prefix = "open_access" }
   append = true
 
-  [[sheet.field]]
-  source = "multimedia_format"
-  target = "/custom_fields/kcr:media"
-  transform = "split"
-  args = { sep = "," }
-
   # the day the work was first deposited in Digital Commons is the day the
   # record was made
   [[sheet.field]]
@@ -2191,15 +2142,6 @@ require_columns = ["context_key", "state", "document_type"]
   target = "/custom_fields/meeting:meeting/place"
   transform = "strip_html"
 
-  # how a work was made and of what, with the format of any media: KC Works
-  # has one list for these
-  [[sheet.field]]
-  source = "multimedia_format"
-  target = "/custom_fields/kcr:media"
-  transform = "split"
-  args = { sep = "," }
-  append = true
-
   # what kind of work it is: a tag, since the media list says what a work
   # is made of and how
   [[sheet.field]]
@@ -2209,6 +2151,7 @@ require_columns = ["context_key", "state", "document_type"]
   args = { sep = ";" }
   append = true
 
+  # how a work was made and of what: KC Works has one list for these
   [[sheet.field]]
   source = "technique"
   target = "/custom_fields/kcr:media"
