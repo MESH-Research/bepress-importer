@@ -71,15 +71,20 @@
 #     time zone its times are in; they are sent as written, as UTC.
 #   - each author's email address, as an identifier (scheme "email") of that
 #     creator ([defaults.author_columns] emails).
+#   - each of its disciplines, as a tag after the author's keywords. Digital
+#     Commons discipline names hold commas of their own ("Oil, Gas, and
+#     Energy"; "Literature in English, British Isles"), so a cell is not
+#     split at every comma: the names are told apart by the Digital Commons
+#     list of disciplines (`keep = "dc-disciplines"`,
+#     src/bepress_importer/vocab/dc_disciplines.txt). A discipline that
+#     repeats a keyword, whatever its case, is one tag. `kcr:discipline` is
+#     one string, meant for a thesis: a thesis's `concentration` goes there.
 #   - disciplines and manuscript_id, in the record's notes. `kcr:notes`
 #     holds text, and the importer keeps a JSON object in it: each column
 #     mapped to it is one key, named for the column —
 #       {"disciplines": "Jewish Studies, …", "manuscript_id": "1321"}
-#     The disciplines are there, not in `kcr:discipline`, because Digital
-#     Commons discipline names hold commas of their own ("Oil, Gas, and
-#     Energy"; "Literature in English, British Isles"), so a cell cannot be
-#     split into a list on its commas: it is kept whole, to be worked on
-#     later. A thesis's `concentration` is its `kcr:discipline`.
+#     The disciplines cell is kept there whole as well as in the tags,
+#     because among the tags a discipline cannot be told from a keyword.
 #
 # Deliberately unmapped columns (documented, not accidental): what Digital
 # Commons kept for its own working and not as a description of the work —
@@ -286,6 +291,17 @@ select = { column = "publication", values = ["fac_journ"] }
   args = { sep = [",", ";"] }
   append = true
 
+  # each discipline is a tag. The names are told apart by the Digital
+  # Commons list of disciplines, since some hold commas of their own
+  [[sheet.field]]
+  source = "disciplines"
+  target = "/custom_fields/kcr:user_defined_tags"
+  transform = "split"
+  args = { sep = ", ", keep = "dc-disciplines" }
+  append = true
+
+  # and the cell is kept whole in the notes, where a discipline can still be
+  # told from a keyword
   [[sheet.field]]
   source = "disciplines"
   target = "/custom_fields/kcr:notes"
@@ -429,7 +445,19 @@ select = { column = "publication", values = ["masters_theses"] }
   target = "/custom_fields/kcr:user_defined_tags"
   transform = "split"
   args = { sep = [",", ";"] }
+  append = true
 
+  # each discipline is a tag. The names are told apart by the Digital
+  # Commons list of disciplines, since some hold commas of their own
+  [[sheet.field]]
+  source = "disciplines"
+  target = "/custom_fields/kcr:user_defined_tags"
+  transform = "split"
+  args = { sep = ", ", keep = "dc-disciplines" }
+  append = true
+
+  # and the cell is kept whole in the notes, where a discipline can still be
+  # told from a keyword
   [[sheet.field]]
   source = "disciplines"
   target = "/custom_fields/kcr:notes"
@@ -527,7 +555,19 @@ select = { column = "publication", values = ["honors_theses"] }
   target = "/custom_fields/kcr:user_defined_tags"
   transform = "split"
   args = { sep = [",", ";"] }
+  append = true
 
+  # each discipline is a tag. The names are told apart by the Digital
+  # Commons list of disciplines, since some hold commas of their own
+  [[sheet.field]]
+  source = "disciplines"
+  target = "/custom_fields/kcr:user_defined_tags"
+  transform = "split"
+  args = { sep = ", ", keep = "dc-disciplines" }
+  append = true
+
+  # and the cell is kept whole in the notes, where a discipline can still be
+  # told from a keyword
   [[sheet.field]]
   source = "disciplines"
   target = "/custom_fields/kcr:notes"
@@ -619,7 +659,19 @@ select = { column = "publication", values = ["books"] }
   target = "/custom_fields/kcr:user_defined_tags"
   transform = "split"
   args = { sep = [",", ";"] }
+  append = true
 
+  # each discipline is a tag. The names are told apart by the Digital
+  # Commons list of disciplines, since some hold commas of their own
+  [[sheet.field]]
+  source = "disciplines"
+  target = "/custom_fields/kcr:user_defined_tags"
+  transform = "split"
+  args = { sep = ", ", keep = "dc-disciplines" }
+  append = true
+
+  # and the cell is kept whole in the notes, where a discipline can still be
+  # told from a keyword
   [[sheet.field]]
   source = "disciplines"
   target = "/custom_fields/kcr:notes"
@@ -717,6 +769,17 @@ select = { column = "publication", values = ["bucknell-press"] }
   args = { prefix = "bu_type" }
   append = true
 
+  # each discipline is a tag. The names are told apart by the Digital
+  # Commons list of disciplines, since some hold commas of their own
+  [[sheet.field]]
+  source = "disciplines"
+  target = "/custom_fields/kcr:user_defined_tags"
+  transform = "split"
+  args = { sep = ", ", keep = "dc-disciplines" }
+  append = true
+
+  # and the cell is kept whole in the notes, where a discipline can still be
+  # told from a keyword
   [[sheet.field]]
   source = "disciplines"
   target = "/custom_fields/kcr:notes"
@@ -811,7 +874,19 @@ select = { column = "publication", values = ["bucknell_digital_scholarship"] }
   target = "/custom_fields/kcr:user_defined_tags"
   transform = "split"
   args = { sep = [",", ";"] }
+  append = true
 
+  # each discipline is a tag. The names are told apart by the Digital
+  # Commons list of disciplines, since some hold commas of their own
+  [[sheet.field]]
+  source = "disciplines"
+  target = "/custom_fields/kcr:user_defined_tags"
+  transform = "split"
+  args = { sep = ", ", keep = "dc-disciplines" }
+  append = true
+
+  # and the cell is kept whole in the notes, where a discipline can still be
+  # told from a keyword
   [[sheet.field]]
   source = "disciplines"
   target = "/custom_fields/kcr:notes"
@@ -905,7 +980,19 @@ select = { column = "publication", values = ["dssrf"] }
   target = "/custom_fields/kcr:user_defined_tags"
   transform = "split"
   args = { sep = [",", ";"] }
+  append = true
 
+  # each discipline is a tag. The names are told apart by the Digital
+  # Commons list of disciplines, since some hold commas of their own
+  [[sheet.field]]
+  source = "disciplines"
+  target = "/custom_fields/kcr:user_defined_tags"
+  transform = "split"
+  args = { sep = ", ", keep = "dc-disciplines" }
+  append = true
+
+  # and the cell is kept whole in the notes, where a discipline can still be
+  # told from a keyword
   [[sheet.field]]
   source = "disciplines"
   target = "/custom_fields/kcr:notes"
@@ -988,7 +1075,19 @@ select = { column = "publication", values = ["bucknell-occupied"] }
   target = "/custom_fields/kcr:user_defined_tags"
   transform = "split"
   args = { sep = [",", ";"] }
+  append = true
 
+  # each discipline is a tag. The names are told apart by the Digital
+  # Commons list of disciplines, since some hold commas of their own
+  [[sheet.field]]
+  source = "disciplines"
+  target = "/custom_fields/kcr:user_defined_tags"
+  transform = "split"
+  args = { sep = ", ", keep = "dc-disciplines" }
+  append = true
+
+  # and the cell is kept whole in the notes, where a discipline can still be
+  # told from a keyword
   [[sheet.field]]
   source = "disciplines"
   target = "/custom_fields/kcr:notes"
@@ -1111,6 +1210,17 @@ select = { column = "publication", values = ["fac_books"] }
   args = { sep = [",", ";"] }
   append = true
 
+  # each discipline is a tag. The names are told apart by the Digital
+  # Commons list of disciplines, since some hold commas of their own
+  [[sheet.field]]
+  source = "disciplines"
+  target = "/custom_fields/kcr:user_defined_tags"
+  transform = "split"
+  args = { sep = ", ", keep = "dc-disciplines" }
+  append = true
+
+  # and the cell is kept whole in the notes, where a discipline can still be
+  # told from a keyword
   [[sheet.field]]
   source = "disciplines"
   target = "/custom_fields/kcr:notes"
@@ -1287,7 +1397,19 @@ select = { column = "publication", values = ["fac_conf"] }
   target = "/custom_fields/kcr:user_defined_tags"
   transform = "split"
   args = { sep = [",", ";"] }
+  append = true
 
+  # each discipline is a tag. The names are told apart by the Digital
+  # Commons list of disciplines, since some hold commas of their own
+  [[sheet.field]]
+  source = "disciplines"
+  target = "/custom_fields/kcr:user_defined_tags"
+  transform = "split"
+  args = { sep = ", ", keep = "dc-disciplines" }
+  append = true
+
+  # and the cell is kept whole in the notes, where a discipline can still be
+  # told from a keyword
   [[sheet.field]]
   source = "disciplines"
   target = "/custom_fields/kcr:notes"
@@ -1471,7 +1593,19 @@ select = { column = "publication", values = ["fac_coll"] }
   target = "/custom_fields/kcr:user_defined_tags"
   transform = "split"
   args = { sep = [",", ";"] }
+  append = true
 
+  # each discipline is a tag. The names are told apart by the Digital
+  # Commons list of disciplines, since some hold commas of their own
+  [[sheet.field]]
+  source = "disciplines"
+  target = "/custom_fields/kcr:user_defined_tags"
+  transform = "split"
+  args = { sep = ", ", keep = "dc-disciplines" }
+  append = true
+
+  # and the cell is kept whole in the notes, where a discipline can still be
+  # told from a keyword
   [[sheet.field]]
   source = "disciplines"
   target = "/custom_fields/kcr:notes"
@@ -1729,6 +1863,17 @@ select = { column = "publication", values = ["fac_pubs"] }
   args = { sep = [",", ";"] }
   append = true
 
+  # each discipline is a tag. The names are told apart by the Digital
+  # Commons list of disciplines, since some hold commas of their own
+  [[sheet.field]]
+  source = "disciplines"
+  target = "/custom_fields/kcr:user_defined_tags"
+  transform = "split"
+  args = { sep = ", ", keep = "dc-disciplines" }
+  append = true
+
+  # and the cell is kept whole in the notes, where a discipline can still be
+  # told from a keyword
   [[sheet.field]]
   source = "disciplines"
   target = "/custom_fields/kcr:notes"
@@ -2043,6 +2188,17 @@ require_columns = ["context_key", "state", "document_type"]
   args = { sep = [",", ";"] }
   append = true
 
+  # each discipline is a tag. The names are told apart by the Digital
+  # Commons list of disciplines, since some hold commas of their own
+  [[sheet.field]]
+  source = "disciplines"
+  target = "/custom_fields/kcr:user_defined_tags"
+  transform = "split"
+  args = { sep = ", ", keep = "dc-disciplines" }
+  append = true
+
+  # and the cell is kept whole in the notes, where a discipline can still be
+  # told from a keyword
   [[sheet.field]]
   source = "disciplines"
   target = "/custom_fields/kcr:notes"

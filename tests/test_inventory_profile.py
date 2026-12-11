@@ -172,7 +172,7 @@ class TestBooksAndPressGroups:
             f for f in sheet.fields
             if f.target == "/custom_fields/kcr:user_defined_tags"
         ]
-        assert {f.source for f in tags} == {"keywords", "bu_type"}
+        assert {f.source for f in tags} == {"keywords", "disciplines", "bu_type"}
         bu_type = next(f for f in tags if f.source == "bu_type")
         assert bu_type.transform == "prefixed_tag"
 
@@ -1188,10 +1188,12 @@ class TestFacultyContributionsToBooks:
     def test_subject_details_are_carried(self, profile):
         record = chapter(
             profile, abstract="<p>About Cooper.</p>", keywords="Cooper, Ecocriticism",
-            disciplines="Philosophy; Sustainability", department="English",
+            disciplines="Philosophy, Sustainability", department="English",
         )
         assert record["metadata"]["description"] == "About Cooper."
-        assert record["custom_fields"]["kcr:user_defined_tags"] == ["Cooper", "Ecocriticism"]
+        assert record["custom_fields"]["kcr:user_defined_tags"] == [
+            "Cooper", "Ecocriticism", "Philosophy", "Sustainability",
+        ]
         assert json.loads(record["custom_fields"]["kcr:notes"]) == {
             "disciplines": "Philosophy, Sustainability"}
         assert "kcr:discipline" not in record["custom_fields"]
@@ -1665,12 +1667,45 @@ def record_notes(record):
         return text
 
 
-class TestDisciplinesAreKeptInTheNotes:
-    """Digital Commons discipline names hold commas of their own ("Oil, Gas,
-    and Energy"), so a cell cannot yet be told apart into a list. Until that
-    is worked out the whole cell is kept in the record's notes."""
+DISCIPLINES = "Jewish Studies, Oil, Gas, and Energy, Near Eastern Languages and Societies"
 
-    CELL = "Jewish Studies, Oil, Gas, and Energy, Near Eastern Languages and Societies"
+
+@pytest.mark.parametrize("publication", EVERY_SECTION)
+class TestEachDisciplineIsATag:
+    """Digital Commons showed a work's disciplines to its readers. Its
+    discipline names hold commas of their own ("Oil, Gas, and Energy"), so a
+    cell is told apart by the list of those names, not at every comma."""
+
+    def test_each_discipline_is_a_tag_of_its_own(self, profile, publication):
+        record = converted(profile, publication=publication, disciplines=DISCIPLINES)
+        assert tags(record) == [
+            "Jewish Studies", "Oil, Gas, and Energy", "Near Eastern Languages and Societies",
+        ]
+
+    def test_they_come_after_the_authors_keywords(self, profile, publication):
+        record = converted(
+            profile, publication=publication, keywords="slate; lichens",
+            disciplines="Geology, Botany",
+        )
+        assert tags(record) == ["slate", "lichens", "Geology", "Botany"]
+
+    def test_a_discipline_that_repeats_a_keyword_is_one_tag(self, profile, publication):
+        record = converted(
+            profile, publication=publication, keywords="Public Policy; slate",
+            disciplines="Public policy, Economics",
+        )
+        assert tags(record) == ["Public Policy", "slate", "Economics"]
+
+    def test_a_row_with_no_disciplines_has_its_keywords_alone(self, profile, publication):
+        record = converted(profile, publication=publication, keywords="slate; lichens")
+        assert tags(record) == ["slate", "lichens"]
+
+
+class TestDisciplinesAreKeptInTheNotes:
+    """Once among the tags a discipline cannot be told from an author's
+    keyword, so the cell is also kept whole in the record's notes."""
+
+    CELL = DISCIPLINES
 
     @pytest.mark.parametrize("publication", EVERY_SECTION)
     def test_every_kind_of_record_keeps_the_cell_in_its_notes(self, profile, publication):
