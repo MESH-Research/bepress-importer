@@ -1421,10 +1421,11 @@ select = { column = "publication", values = ["fac_conf"] }
   transform = "timestamp"
 
 # ------------------------------------------------------ faculty colloquia
-# `fac_coll`: talks given at the faculty colloquium, most of them recorded.
-# Mapped exactly as the conference papers above; every item is a
-# presentation, whatever type the export gives it (the recordings are typed
-# videoRecording).
+# `fac_coll`: talks given at the faculty colloquium. Mapped exactly as the
+# conference papers above, but for the record type: the export types every
+# talk videoRecording, and the recording is all a record holds (no slides,
+# no text), so a recorded talk is a video recording. A talk of any other
+# type is a presentation.
 [[sheet]]
 match = "*"
 collection = "fac_coll"
@@ -1436,7 +1437,16 @@ select = { column = "publication", values = ["fac_coll"] }
   keep = ["published"]
 
   [sheet.resource_type]
-  constant = "presentation-other"
+  column = "document_type"
+  default = "presentation-other"
+
+  [sheet.resource_type.map]
+  videoRecording = "audiovisual-videoRecording"
+  presentation = "presentation-other"
+  conference_paper = "presentation-other"
+  keynote = "presentation-other"
+  article = "presentation-other"
+  journalArticle = "presentation-other"
 
   [[sheet.field]]
   source = "title"

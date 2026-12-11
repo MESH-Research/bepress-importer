@@ -1350,12 +1350,18 @@ class TestFacultyConferencePapers:
 
 class TestFacultyColloquia:
     """`fac_coll`: talks given at the faculty colloquium. They are mapped as
-    the conference papers are, and every one is a presentation."""
+    the conference papers are. The export types every one as a video
+    recording, and the recording is all the record holds."""
+
+    def test_a_recorded_talk_is_a_video_recording(self, profile):
+        record, result = sourced(profile, "fac_coll", document_type="videoRecording")
+        assert record["metadata"]["resource_type"] == {"id": "audiovisual-videoRecording"}
+        assert result.issues == []
 
     @pytest.mark.parametrize(
-        "document_type", ["videoRecording", "presentation", "conference_paper", "article", ""]
+        "document_type", ["presentation", "conference_paper", "article", "keynote", ""]
     )
-    def test_every_item_is_a_presentation(self, profile, document_type):
+    def test_a_talk_of_any_other_type_is_a_presentation(self, profile, document_type):
         record, result = sourced(profile, "fac_coll", document_type=document_type)
         assert record["metadata"]["resource_type"] == {"id": "presentation-other"}
         assert result.issues == []
