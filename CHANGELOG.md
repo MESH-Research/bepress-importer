@@ -1,3 +1,69 @@
+## 1.13.0 (2026-12-11)
+
+### Feat
+
+- **bucknell**: a podcast episode carries the title of its podcast
+- **bucknell**: a DOI written in a conference paper's citation is the paper's own
+- **bucknell**: keep student authors' class years in the notes
+- **bucknell**: an article from a student journal names its journal
+- **bucknell**: an ENST 411 report names the course it was written for
+- **bucknell**: an editor named outside the book collections is a contributor
+- **bucknell**: keep disciplines and manuscript_id in the record's notes
+- **convert**: a record's notes are a JSON object, one key for each column mapped to them
+- **convert**: a cover image with no download link is not a withheld file
+- **bucknell**: import the metadata columns the profile was leaving behind
+- **testing-app**: show a record's created date as a field
+- **convert**: import authors' email addresses as identifiers when a profile asks
+- **convert**: timestamp, joined and places transforms; affiliations and unnamed people in name lists
+- **testing-app**: Dockerfile, compose file and README for the generated folder
+- **testing**: read the file lists of restricted records one by one
+- **testing-app**: design the pages
+- **cli**: add create-testing
+- **testing-app**: tie each cell to the fields it fed
+- **testing**: write the data file of sampled records
+- **testing-app**: pages, password and sign-off
+- **testing**: draw a repeatable sample of every kind
+- **testing**: describe an imported record in readable fields
+- **testing**: say which columns feed which field
+- **testing-app**: read the data file and keep sign-offs
+- **testing**: copy the base app into a folder of its own
+- **testing**: find the rows a profile imports
+- **testing**: read every record of a collection from the server
+- **readers**: keep each row's spreadsheet row number
+- **testing**: outline the generator and the data file it writes
+
+### Fix
+
+- **bucknell**: a conference paper typed as an article is a conference paper
+- **bucknell**: a copyright notice typed as a comment on a conference paper is the copyright
+- **bucknell**: work out a missing publisher from the row's download link too
+- **bucknell**: the kind of work an exhibition shows is a tag, not one of its media
+- **bucknell**: keep the cover images of two books public
+- **create-testing**: show each sampled record as the server holds it, not as its listing does
+- **testing-app**: keep a changed record's note on its own row of the list
+- **testing-app**: a changed record keeps its problems and is to be checked again
+- **convert**: keep mapped contributors beside those of the contributor columns
+- **testing-app**: keep sign-offs and problem reports standing when a record changes
+- **bucknell**: import the description column as the abstract
+- **testing-app**: tolerate sparse records in the data file
+- **testing-app**: clear answers for a broken data file, a huge id and a refused sign-off
+- **testing-app**: say which sign-offs count in the CSV, and make it open cleanly in Excel
+- **testing-app**: pressing Enter never signs a record
+- **testing-app**: sign only the record the tester was shown
+- **testing**: give the data file the permissions the umask asks for
+- **testing**: refuse odd targets and never remove what the copy did not write
+- **testing**: credit the record id column to the import id only
+- **testing**: list each group's records in spreadsheet order
+- **testing**: steadier, clearer reads of a collection
+- **testing**: say when listed files are restricted, and keep the DOI field to the DOI
+- **cli**: refuse create-testing --only for a collection with no workbook
+- **testing**: keep the rest of a titled table when describing a record
+- **testing**: do not credit a column to a mapping that passes it over
+- **testing**: keep the sample steady when records are added or removed
+- **testing-app**: refuse cross-site posts and keep notes inert in the CSV
+- **testing**: refuse a data file that is a symlink
+- **testing**: never write through a symlink in the target folder
+
 ## 1.12.2 (2026-12-03)
 
 ### Fix
