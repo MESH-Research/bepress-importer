@@ -1059,6 +1059,11 @@ select = { column = "publication", values = ["bucknell-occupied"] }
   "/metadata/publisher" = "Bucknell University"
   # the group is one podcast: its title is the episodes' series title
   "/custom_fields/kcr:project_title" = "Bucknell: Occupied"
+  # every episode is an interview: FAST subject headings say what it is
+  "/metadata/subjects" = [
+    { id = "http://id.worldcat.org/fast/1742480", subject = "Podcasts", scheme = "FAST-topical" },
+    { id = "http://id.worldcat.org/fast/1726298", subject = "Interviews (Sound recordings)", scheme = "FAST-formgenre" },
+  ]
 
 # ------------------------------------------- faculty contributions to books
 # `fac_books`: chapters, encyclopedia entries and essays that faculty wrote
@@ -1797,6 +1802,15 @@ select = { column = "publication", values = ["fac_pubs"] }
   append = true
   otherwise = true
 
+  # KC Works has no "exhibition" type: the FAST subject heading says it
+  [[sheet.field]]
+  source = "document_type"
+  target = "/metadata/subjects"
+  transform = "constant_if_present"
+  args = { value = [{ id = "http://id.worldcat.org/fast/815239", subject = "Art--Exhibitions", scheme = "FAST-topical" }] }
+  append = true
+  when = { column = "document_type", values = ["exhibition"] }
+
   # the export's own publisher where it names one, else inferred from a DOI
   # or a link, else "Unspecified"
   # download_url is read too: where Digital Commons kept no file it holds the
@@ -2215,6 +2229,33 @@ require_columns = ["context_key", "state", "document_type"]
   transform = "prefixed_tag"
   args = { prefix = "exhibition_type" }
   append = true
+
+  # KC Works has no "exhibition" or "installation" type: the FAST subject heading says it
+  [[sheet.field]]
+  source = "document_type"
+  target = "/metadata/subjects"
+  transform = "constant_if_present"
+  args = { value = [{ id = "http://id.worldcat.org/fast/815239", subject = "Art--Exhibitions", scheme = "FAST-topical" }] }
+  append = true
+  when = { column = "document_type", values = ["exhibition"] }
+
+  [[sheet.field]]
+  source = "document_type"
+  target = "/metadata/subjects"
+  transform = "constant_if_present"
+  args = { value = [{ id = "http://id.worldcat.org/fast/2003978", subject = "Installation works (Art)", scheme = "FAST-formgenre" }, { id = "http://id.worldcat.org/fast/974250", subject = "Installations (Art)", scheme = "FAST-topical" }] }
+  append = true
+  when = { column = "document_type", values = ["installation"] }
+
+  # a solo exhibition has a heading of its own; the tag above is kept on
+  # every kind, so that all five are recorded one way
+  [[sheet.field]]
+  source = "exhibition_type"
+  target = "/metadata/subjects"
+  transform = "constant_if_present"
+  args = { value = [{ id = "http://id.worldcat.org/fast/2008969", subject = "Solo exhibitions (Art)", scheme = "FAST-topical" }] }
+  append = true
+  when = { column = "exhibition_type", values = ["Solo"] }
 
   # field stations, courses and places (Coal Region, ENST 411, posters)
   [[sheet.field]]

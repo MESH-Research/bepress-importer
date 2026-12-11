@@ -2115,3 +2115,73 @@ class TestADoiWrittenInAConferencePapersCitation:
             profile, "fac_coll", document_type="videoRecording", custom_citation=self.CITATION
         )
         assert record["pids"]["doi"]["identifier"] == "10.1109/FIE.2017.8190454"
+
+
+def fast(number, subject, scheme):
+    return {"id": f"http://id.worldcat.org/fast/{number}", "subject": subject, "scheme": scheme}
+
+
+ART_EXHIBITIONS = fast(815239, "Art--Exhibitions", "FAST-topical")
+INSTALLATION_WORKS = fast(2003978, "Installation works (Art)", "FAST-formgenre")
+INSTALLATIONS = fast(974250, "Installations (Art)", "FAST-topical")
+SOLO_EXHIBITIONS = fast(2008969, "Solo exhibitions (Art)", "FAST-topical")
+PODCASTS = fast(1742480, "Podcasts", "FAST-topical")
+INTERVIEWS = fast(1726298, "Interviews (Sound recordings)", "FAST-formgenre")
+
+
+class TestSubjectHeadingsSayWhatTheTypeCannot:
+    """KC Works has no exhibition or installation type, and its podcast
+    episode does not say an episode is an interview: a FAST heading does."""
+
+    def subjects(self, profile, **cells):
+        return converted(profile, **cells)["metadata"].get("subjects", [])
+
+    def test_an_exhibition_is_under_art_exhibitions(self, profile):
+        found = self.subjects(
+            profile, publication="art-faculty-exhibitions", document_type="exhibition"
+        )
+        assert found == [ART_EXHIBITIONS]
+
+    def test_an_exhibition_among_the_faculty_publications_is_too(self, profile):
+        found = self.subjects(profile, publication="fac_pubs", document_type="exhibition")
+        assert found == [ART_EXHIBITIONS]
+
+    def test_an_installation_has_the_two_headings_for_installations(self, profile):
+        found = self.subjects(
+            profile, publication="art-faculty-exhibitions", document_type="installation"
+        )
+        assert found == [INSTALLATION_WORKS, INSTALLATIONS]
+
+    def test_a_solo_exhibition_says_so_as_well(self, profile):
+        found = self.subjects(
+            profile, publication="art-faculty-exhibitions", document_type="exhibition",
+            exhibition_type="Solo",
+        )
+        assert found == [ART_EXHIBITIONS, SOLO_EXHIBITIONS]
+
+    @pytest.mark.parametrize("kind", ["Group", "Two Person", "Juried", "Invitational"])
+    def test_an_exhibition_of_another_kind_does_not(self, profile, kind):
+        found = self.subjects(
+            profile, publication="art-faculty-exhibitions", document_type="exhibition",
+            exhibition_type=kind,
+        )
+        assert found == [ART_EXHIBITIONS]
+
+    def test_the_kind_of_exhibition_is_still_a_tag(self, profile):
+        record = converted(
+            profile, publication="art-faculty-exhibitions", document_type="exhibition",
+            exhibition_type="Solo",
+        )
+        assert "exhibition_type: Solo" in tags(record)
+
+    def test_a_podcast_episode_is_a_podcast_and_an_interview(self, profile):
+        found = self.subjects(profile, publication="bucknell-occupied", document_type="interview")
+        assert found == [PODCASTS, INTERVIEWS]
+
+    @pytest.mark.parametrize(("publication", "document_type"), [
+        ("fac_journ", "article"), ("fac_pubs", "article"), ("fac_pubs", "performance"),
+        ("art-faculty-exhibitions", "artwork"), ("dssrf", "digital_project"),
+        ("masters_theses", "thesis"), ("student-posters", "poster"),
+    ])
+    def test_no_other_record_is_given_a_subject(self, profile, publication, document_type):
+        assert self.subjects(profile, publication=publication, document_type=document_type) == []
