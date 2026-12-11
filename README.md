@@ -1007,6 +1007,28 @@ does not say which zone it is in), `joined` (the cell and the cells of
 of places, separated by `args.sep`, as `metadata.locations` features: map it
 to `/metadata/locations/features`).
 
+`embargo` reads an embargo date as the record's access on the day of
+conversion (`--as-of`). An embargo still running is sent as active; one that
+has run out is left out. Three arguments say more:
+
+```toml
+[[sheet.field]]
+source = "embargo_date"
+target = "/access"
+transform = "embargo"
+args = { expired = "inactive", deposit_column = "submission_date", fulltext_column = "has_fulltext" }
+```
+
+- `fulltext_column`: a running embargo is sent with `record: "public"` and
+  `files: "restricted"` beside it, and only for a row with full text. KC
+  Works leaves out an embargo that comes with neither, and an embargo on a
+  record with no files holds nothing back.
+- `expired = "inactive"`: an embargo that has run out is carried as lifted
+  (`active: false`, with its date), the record and its files public.
+- `deposit_column`: a date on or before the day the work was deposited is
+  not an embargo and is left out. Digital Commons fills the embargo date in
+  with the day of deposit on a work that was never embargoed.
+
 A field can target a single key of a custom field, so a chapter's book is
 described with ordinary field mappings:
 
@@ -1202,11 +1224,13 @@ uv run ruff check
   that still goes in one request; try one on staging before a production run.
 - With files, the `--debug` replay command of `upload-client` reproduces the
   metadata only: it does not attach the files.
-- The only access restriction `convert` sets is on records with no download
-  link (above). A manifest import can also restrict the files of every
-  record of a collection (`files = "restricted"`). A single record the
-  client wants restricted for another reason, or one under embargo, would
-  have its files public on import.
+- `convert` restricts the files of a record with no download link (above)
+  and, where the profile's `embargo` field names a `fulltext_column`, of a
+  record under a running embargo. A manifest import can also restrict the
+  files of every record of a collection (`files = "restricted"`). A single
+  record the client wants restricted for another reason would have its
+  files public on import, and so would one under embargo in a profile whose
+  `embargo` field names no `fulltext_column`.
 - Media links: the first `convert` of a profile with a `[media]` column
   downloads every recording it can (about 150 GB for the Bucknell workbooks),
   and `upload-client` then sends them; `size_limit` leaves out any file above

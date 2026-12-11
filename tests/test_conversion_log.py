@@ -2,13 +2,15 @@
 
 import json
 from pathlib import Path
+from types import MappingProxyType
 
 from click.testing import CliRunner
 
 from bepress_importer.cli import cli
 from bepress_importer.convert import convert_workbook
 from bepress_importer.profiles import load_profile
-from bepress_importer.readers import read_workbook
+from bepress_importer.readers import Table, Workbook, read_workbook
+from bepress_importer.transforms import known_transforms
 
 FIXTURES = Path(__file__).parent / "fixtures"
 AS_OF = "2026-07-28"
@@ -323,3 +325,65 @@ def test_the_log_shows_the_prefix_put_before_each_rows_id(tmp_path):
         sheet_docs=result.sheet_docs, value_changes=result.value_changes,
     ))
     assert "bisonworks" in text
+
+
+EMBARGO_PROFILE = """
+[profile]
+name = "p"
+
+[[sheet]]
+match = "*"
+collection = "theses"
+[sheet.resource_type]
+constant = "textDocument-thesis"
+[[sheet.field]]
+source = "title"
+target = "/metadata/title"
+[[sheet.field]]
+source = "embargo_date"
+target = "/access"
+transform = "embargo"
+args = { expired = "inactive", deposit_column = "submission_date", fulltext_column = "has_fulltext" }
+"""
+
+
+# every work was deposited on 1 May 2019
+EMBARGO_ROWS = MappingProxyType({
+    "never": {"embargo_date": "2019-05-01", "has_fulltext": "TRUE"},
+    "lifted": {"embargo_date": "2020-05-01", "has_fulltext": "TRUE"},
+    "running": {"embargo_date": "2030-05-01", "has_fulltext": "TRUE"},
+    "nothing-to-hold": {"embargo_date": "2030-05-01", "has_fulltext": "FALSE"},
+})
+
+
+class TestWhatBecameOfAnEmbargoDate:
+    def changes(self, tmp_path):
+        path = tmp_path / "p.toml"
+        path.write_text(EMBARGO_PROFILE)
+        profile = load_profile(path, known_transforms=known_transforms())
+        rows = tuple(
+            {"context_key": key, "title": key, "submission_date": "2019-05-01 09:00:00", **cells}
+            for key, cells in EMBARGO_ROWS.items()
+        )
+        columns = ("context_key", "title", "submission_date", "embargo_date", "has_fulltext")
+        table = Table(name="Inventory", columns=columns, rows=rows)
+        result = convert_workbook(Workbook(tables=(table,)), profile, as_of=AS_OF)
+        return {key: changes_for(result, key, "embargo_date")[0] for key in EMBARGO_ROWS}
+
+    def test_a_date_that_was_never_an_embargo_is_recorded_as_dropped(self, tmp_path):
+        assert self.changes(tmp_path)["never"].action == "dropped"
+
+    def test_a_lifted_embargo_is_recorded_as_carried_over(self, tmp_path):
+        change = self.changes(tmp_path)["lifted"]
+        assert change.action == "transformed"
+        assert change.result["embargo"] == {"active": False, "until": "2020-05-01"}
+
+    def test_an_embargo_with_no_full_text_to_hold_back_is_recorded_as_dropped(self, tmp_path):
+        assert self.changes(tmp_path)["nothing-to-hold"].action == "dropped"
+
+    def test_each_outcome_gives_its_own_reason(self, tmp_path):
+        reasons = {change.reason for change in self.changes(tmp_path).values()}
+        assert len(reasons) == 4
+
+    def test_no_reason_says_a_date_has_passed_when_it_has_not(self, tmp_path):
+        assert "passed" not in self.changes(tmp_path)["nothing-to-hold"].reason

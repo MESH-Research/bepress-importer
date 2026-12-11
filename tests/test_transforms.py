@@ -348,6 +348,85 @@ class TestEmbargo:
         assert apply("embargo", "1970-01-01", args={"as_of": "2026-07-28"}) is None
 
 
+class TestEmbargoThatHasRunOut:
+    ARGS = MappingProxyType({"as_of": "2026-07-28", "expired": "inactive"})
+
+    def test_it_is_carried_as_lifted_with_the_record_and_its_files_open(self):
+        assert apply("embargo", "2019-05-01", args=dict(self.ARGS)) == {
+            "record": "public", "files": "public",
+            "embargo": {"active": False, "until": "2019-05-01"},
+        }
+
+    def test_one_that_ends_on_the_day_of_conversion_has_run_out(self):
+        result = apply("embargo", "2026-07-28", args=dict(self.ARGS))
+        assert result["embargo"] == {"active": False, "until": "2026-07-28"}
+
+    def test_a_time_of_day_in_the_cell_is_left_out_of_the_date(self):
+        result = apply("embargo", "2019-05-01 00:00:00", args=dict(self.ARGS))
+        assert result["embargo"]["until"] == "2019-05-01"
+
+    def test_one_still_running_stays_active(self):
+        result = apply("embargo", "2029-01-01", args=dict(self.ARGS))
+        assert result == {"embargo": {"active": True, "until": "2029-01-01"}}
+
+
+class TestEmbargoDateThatIsTheDayOfDeposit:
+    """Digital Commons fills the embargo date in with the day of deposit on a
+    work that was never embargoed."""
+
+    ARGS = MappingProxyType(
+        {"as_of": "2026-07-28", "expired": "inactive", "deposit_column": "submission_date"}
+    )
+
+    def embargo(self, value, deposited):
+        return apply("embargo", value, row={"submission_date": deposited}, args=dict(self.ARGS))
+
+    def test_a_date_that_is_the_day_of_deposit_is_no_embargo(self):
+        assert self.embargo("2019-05-01", "2019-05-01 14:02:11") is None
+
+    def test_a_date_before_the_day_of_deposit_is_no_embargo(self):
+        assert self.embargo("1970-01-01", "2019-05-01 14:02:11") is None
+
+    def test_a_date_after_the_day_of_deposit_is_an_embargo(self):
+        assert self.embargo("2019-11-01", "2019-05-01 14:02:11") == {
+            "record": "public", "files": "public",
+            "embargo": {"active": False, "until": "2019-11-01"},
+        }
+
+    def test_a_row_with_no_day_of_deposit_is_judged_on_its_date_alone(self):
+        assert self.embargo("2019-11-01", "")["embargo"]["active"] is False
+
+    def test_a_running_embargo_is_kept_whenever_the_work_was_deposited(self):
+        assert self.embargo("2029-01-01", "2019-05-01 14:02:11") == {
+            "embargo": {"active": True, "until": "2029-01-01"}
+        }
+
+
+class TestRunningEmbargoHoldsBackTheFullText:
+    ARGS = MappingProxyType({"as_of": "2026-07-28", "fulltext_column": "has_fulltext"})
+
+    def embargo(self, value, has_fulltext):
+        return apply("embargo", value, row={"has_fulltext": has_fulltext}, args=dict(self.ARGS))
+
+    def test_the_files_of_a_record_with_full_text_are_restricted(self):
+        assert self.embargo("2029-01-01", "TRUE") == {
+            "record": "public", "files": "restricted",
+            "embargo": {"active": True, "until": "2029-01-01"},
+        }
+
+    def test_the_full_text_flag_is_read_whatever_its_case(self):
+        assert self.embargo("2029-01-01", "true")["files"] == "restricted"
+
+    def test_a_record_with_no_full_text_has_nothing_to_embargo(self):
+        assert self.embargo("2029-01-01", "FALSE") is None
+
+    def test_an_empty_full_text_flag_means_no_full_text(self):
+        assert self.embargo("2029-01-01", "") is None
+
+    def test_an_embargo_that_has_run_out_is_still_omitted_unless_asked_for(self):
+        assert self.embargo("2019-05-01", "TRUE") is None
+
+
 class TestLanguageList:
     def test_single_code(self):
         assert apply("language_list", "eng") == [{"id": "eng"}]

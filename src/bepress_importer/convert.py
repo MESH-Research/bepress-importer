@@ -43,6 +43,7 @@ from bepress_importer.ror import RorResolver
 from bepress_importer.transforms import (
     apply_transform,
     derives_value,
+    embargo_outcome,
     is_opportunistic,
     names_a_series,
     names_an_asin,
@@ -777,6 +778,19 @@ def _describe_change(
         return f"not a valid http(s) URL — value omitted (as of {as_of})" \
             if value is None else "URL kept"
     if transform == "embargo":
+        outcome = embargo_outcome(raw, row, {**args, "as_of": as_of})
+        if outcome == "never":
+            return (
+                "the date is on or before the day the work was deposited — never an "
+                "embargo, none carried over"
+            )
+        if outcome == "nothing-to-hold":
+            return (
+                "embargo still running, but the record has no full text for it to hold "
+                "back — no embargo carried over"
+            )
+        if outcome == "ended" and value is not None:
+            return f"embargo had run out as of {as_of} — carried over as lifted"
         if value is None:
             return f"embargo date has already passed as of {as_of} — no embargo carried over"
         return "future embargo converted to a KC Works access embargo"

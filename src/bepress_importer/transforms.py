@@ -227,13 +227,60 @@ def url(value: str, row: dict[str, str], args: dict) -> object | None:
     return None
 
 
+def _day(cell: str) -> str:
+    """The date of a cell that may also give a time of day."""
+    return cell.strip().replace("T", " ").split(" ")[0]
+
+
+def embargo_outcome(value: str, row: dict[str, str], args: dict) -> str:
+    """What an embargo date amounts to on the day of conversion (args["as_of"]):
+
+    - "never": on or before the day the work was deposited (args.deposit_column),
+      which is how Digital Commons fills the date in on a work never embargoed;
+    - "ended": an embargo that has run out;
+    - "nothing-to-hold": still running, on a record with no full text
+      (args.fulltext_column) for it to hold back;
+    - "running": still running.
+    """
+    until = _day(value)
+    deposited = _day(row.get(args.get("deposit_column", ""), ""))
+    if deposited and until <= deposited:  # ISO date strings compare chronologically
+        return "never"
+    if until <= args["as_of"]:
+        return "ended"
+    fulltext_column = args.get("fulltext_column")
+    if fulltext_column and row.get(fulltext_column, "").strip().upper() != "TRUE":
+        return "nothing-to-hold"
+    return "running"
+
+
 @transform("embargo")
 def embargo(value: str, row: dict[str, str], args: dict) -> object | None:
-    """Embargo date → {"embargo": {...}} if still active at args["as_of"], else None."""
-    until = value.split(" ")[0]
-    if until <= args["as_of"]:  # ISO date strings compare chronologically
+    """Embargo date → the record's access, as it stands at args["as_of"].
+
+    An embargo still running is {"embargo": {"active": true, "until": …}}.
+    Naming args.fulltext_column puts `record` and `files` beside it — the
+    record open, its files restricted — and leaves the embargo out of a
+    record with no full text, where there is nothing for it to hold back.
+
+    An embargo that has run out is omitted, unless args.expired is
+    "inactive": it is then carried as lifted, with the record and its files
+    open. A date on or before the day of deposit (args.deposit_column) was
+    never an embargo and is always omitted.
+    """
+    until = _day(value)
+    outcome = embargo_outcome(value, row, args)
+    if outcome == "ended" and args.get("expired") == "inactive":
+        return {
+            "record": "public", "files": "public",
+            "embargo": {"active": False, "until": until},
+        }
+    if outcome != "running":
         return None
-    return {"embargo": {"active": True, "until": until}}
+    running = {"embargo": {"active": True, "until": until}}
+    if args.get("fulltext_column"):
+        return {"record": "public", "files": "restricted", **running}
+    return running
 
 
 @transform("language_list")
