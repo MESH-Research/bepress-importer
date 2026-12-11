@@ -62,6 +62,8 @@ def inspect(input_file: str, profile_path: str | None, scaffold: bool) -> None:
 def _scaffold_profile(workbook: Workbook) -> str:
     lines = ['[profile]', 'name = "CHANGEME"', "schema_version = 1", ""]
     lines += ["[defaults]", 'record_id.column = "context_key"',
+              "# Put before each row's id, with a colon, on the record's import-recid:",
+              '# record_id.prefix = "CHANGEME"',
               'url_identifier.column = "calc_url"', "files_enabled = false", ""]
     for table in workbook.tables:
         lines += ["[[sheet]]", f'match = "{table.name}"', ""]

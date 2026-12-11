@@ -382,8 +382,8 @@ uv run bepress-importer create-testing --app-directory=test-framework-bucknell m
 
 The command reads each collection's workbook as `convert` reads it (the same
 sheets, the same rows), reads every record of the collection from the server,
-and pairs a row with the record that carries its id as `import-recid`. It
-then draws the sample, and reads each record of the sample again by itself:
+and pairs a row with the record that carries its id as `import-recid`
+(behind the profile's `record_id.prefix`, when it has one). It then draws the sample, and reads each record of the sample again by itself:
 that is what the app shows. The listing of a collection comes from the
 server's search index, which can be behind the records (a record an import
 has changed in place may still be listed with its old created date), and it
@@ -492,6 +492,13 @@ or record has changed, a reported problem still stands and stays in the list
 of problems, marked as reported on an earlier version, until its tester
 signs again; a check is cancelled, though still shown, and the record is
 "check again" (yellow) until it is checked as it now is.
+
+A sign-off belongs to a record by its collection and the id its row has in
+the spreadsheet, and the sample is drawn on that id too. Neither takes the
+profile's `record_id.prefix`, so giving a profile a prefix, deleting the
+records and importing them again leaves every sign-off with its record. The
+prefix is shown in the record's "Import id" but is not counted in its
+fingerprint: a check on a record that is otherwise as it was still stands.
 
 Keep the seed, and do not make the sample smaller, and the sample stays as
 it was. Each record added to the import or removed from it since can change
@@ -730,7 +737,8 @@ uv run bepress-importer upload-client converted/honors_theses.json --collection-
   never downloaded at upload: one that is missing, or of another size than
   the record says, stops its batch, and running `convert` again puts it right.
 - `--held-back DIR` (default `held-back-files/`): hidden files are **not sent
-  to KC Works**. They are saved as `<DIR>/<collection>/<import-recid>/<name>`,
+  to KC Works**. They are saved as `<DIR>/<collection>/<import-recid>/<name>`
+  (the id as the record carries it, prefix and all: `bisonworks:6523974`),
   and `<DIR>/index.csv` has one row per file: `collection`, `import_recid`,
   `title`, `key`, `size`, `source`, and the `kcworks_record_id` and
   `kcworks_record_url` the record was given. Later runs add to the index.
@@ -863,6 +871,24 @@ collection export) and `inventory-bucknell.toml` (site-wide Content
 Inventory report: one flattened table of every collection keyed on
 `context_key`, arriving either as a cp1252 CSV or as a "Content Inventory"
 .xlsx workbook whose "Field Names" legend sheet is skipped).
+
+A record's `import-recid` is the value of its row in the profile's
+`record_id.column`. A profile can put a prefix before it, so that ids from
+one source cannot be taken for another's on a server that holds both:
+
+```toml
+[defaults]
+record_id.column = "context_key"
+record_id.prefix = "bisonworks"     # 11658341 → bisonworks:11658341
+```
+
+The prefix is one word, with no colon or space in it, and is joined to the
+id with a colon. Both Bucknell profiles say `bisonworks`. A profile without
+one leaves ids as the spreadsheet has them. Reports name a record by the id
+it carries; `show --record` takes the id either way. A record imported
+before its profile had a prefix carries the bare id and is another record to
+the server: delete such records ([hard delete](#clearing-a-test-import-hard-delete))
+before importing again, or there will be two of each.
 
 An inventory export mixes every collection in one table, so
 `inventory-bucknell.toml` routes rows to per-collection mapping groups with
