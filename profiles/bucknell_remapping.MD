@@ -189,7 +189,7 @@ Named groups:
 | Group | Column | Target |
 | --- | --- | --- |
 | Fac Journal, Fac Books, Fac Pubs | `open_access` | tag `open_access: …` in `kcr:user_defined_tags` (this replaces the earlier decision to leave it out) |
-| Fac Journal, Books, Fac Books, Fac Conf, Fac Coll, Fac Pubs, catch-all | `department2` | written after `department` in `kcr:institution_department` ("English; German Studies"); answers question 8 |
+| Fac Journal, Books, Fac Books, Fac Conf, Fac Coll, Fac Pubs, catch-all | `department2` | written after `department` in `kcr:institution_department`, with a pipe between them ("English|German Studies"; a semicolon and a space until 11 December 2026); answers question 8 |
 | Fac Conf, Fac Coll, Fac Pubs | `multimedia_format` | `kcr:media` |
 | Fac Journal, Fac Pubs, catch-all | `download_url` | read, beside the DOI and link columns, to work out a publisher the row does not name |
 | Fac Conf | `document_type` `article`, `journalArticle` | record type `presentation-conferencePaper` |

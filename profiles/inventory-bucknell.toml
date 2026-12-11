@@ -281,7 +281,7 @@ select = { column = "publication", values = ["fac_journ"] }
   source = "department"
   target = "/custom_fields/kcr:institution_department"
   transform = "joined"
-  args = { also_columns = ["department2"] }
+  args = { also_columns = ["department2"], sep = "|" }
 
   # doi before pub_link: the doi column wins if the two name different DOIs
   [[sheet.field]]
@@ -639,7 +639,7 @@ select = { column = "publication", values = ["books"] }
   source = "department"
   target = "/custom_fields/kcr:institution_department"
   transform = "joined"
-  args = { also_columns = ["department2"] }
+  args = { also_columns = ["department2"], sep = "|" }
 
   [[sheet.field]]
   source = "buy_link"
@@ -827,7 +827,7 @@ select = { column = "publication", values = ["bucknell_digital_scholarship"] }
   source = "department"
   target = "/custom_fields/kcr:institution_department"
   transform = "joined"
-  args = { also_columns = ["department2"] }
+  args = { also_columns = ["department2"], sep = "|" }
 
   [[sheet.field]]
   source = "comments"
@@ -1139,7 +1139,7 @@ select = { column = "publication", values = ["fac_books"] }
   source = "department"
   target = "/custom_fields/kcr:institution_department"
   transform = "joined"
-  args = { also_columns = ["department2"] }
+  args = { also_columns = ["department2"], sep = "|" }
 
   # ---- the book the contribution appeared in
   [[sheet.field]]
@@ -1315,7 +1315,7 @@ select = { column = "publication", values = ["fac_conf"] }
   source = "department"
   target = "/custom_fields/kcr:institution_department"
   transform = "joined"
-  args = { also_columns = ["department2"] }
+  args = { also_columns = ["department2"], sep = "|" }
 
   [[sheet.field]]
   source = "source_publication"
@@ -1494,7 +1494,7 @@ select = { column = "publication", values = ["fac_coll"] }
   source = "department"
   target = "/custom_fields/kcr:institution_department"
   transform = "joined"
-  args = { also_columns = ["department2"] }
+  args = { also_columns = ["department2"], sep = "|" }
 
   [[sheet.field]]
   source = "source_publication"
@@ -1756,7 +1756,7 @@ select = { column = "publication", values = ["fac_pubs"] }
   source = "department"
   target = "/custom_fields/kcr:institution_department"
   transform = "joined"
-  args = { also_columns = ["department2"] }
+  args = { also_columns = ["department2"], sep = "|" }
 
   # ---- the source publication, by kind of item
   [[sheet.field]]
@@ -2080,7 +2080,7 @@ require_columns = ["context_key", "state", "document_type"]
   source = "department"
   target = "/custom_fields/kcr:institution_department"
   transform = "joined"
-  args = { also_columns = ["department2"] }
+  args = { also_columns = ["department2"], sep = "|" }
 
   [[sheet.field]]
   source = "degree_name"

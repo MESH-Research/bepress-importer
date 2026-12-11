@@ -1875,14 +1875,21 @@ class TestFieldStationsCoursesAndPlaces:
 class TestSecondDepartment:
     @pytest.mark.parametrize(
         "publication", ["fac_journ", "books", "fac_books", "fac_conf", "fac_coll", "fac_pubs",
-                        "lit_pubs"]
+                        "bucknell_digital_scholarship", "lit_pubs"]
     )
-    def test_a_second_department_is_written_after_the_first(self, profile, publication):
+    def test_a_second_department_is_written_after_the_first_with_a_pipe_between(
+            self, profile, publication):
         record = converted(
             profile, publication=publication, department="English",
             department2="German Studies",
         )
-        assert custom(record, "kcr:institution_department") == "English; German Studies"
+        assert custom(record, "kcr:institution_department") == "English|German Studies"
+
+    def test_a_second_department_that_repeats_the_first_is_written_once(self, profile):
+        record = converted(
+            profile, publication="fac_journ", department="English", department2="English",
+        )
+        assert custom(record, "kcr:institution_department") == "English"
 
     def test_one_department_is_as_it_was(self, profile):
         record = converted(profile, publication="fac_journ", department="English")
