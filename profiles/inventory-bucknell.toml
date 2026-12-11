@@ -1054,6 +1054,8 @@ select = { column = "publication", values = ["bucknell-occupied"] }
   # no outside publisher: KC Works needs one to register the record's DOI
   [sheet.constants]
   "/metadata/publisher" = "Bucknell University"
+  # the group is one podcast: its title is the episodes' series title
+  "/custom_fields/kcr:project_title" = "Bucknell: Occupied"
 
 # ------------------------------------------- faculty contributions to books
 # `fac_books`: chapters, encyclopedia entries and essays that faculty wrote

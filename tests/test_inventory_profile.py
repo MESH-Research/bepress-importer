@@ -1894,6 +1894,27 @@ class TestTalksAndPapers:
         assert custom(record, "kcr:media") == ["youtube"]
 
 
+class TestPodcastEpisodesNameTheirPodcast:
+    def test_an_episode_carries_the_title_of_its_series(self, profile):
+        record = converted(profile, publication="bucknell-occupied", document_type="interview")
+        assert custom(record, "kcr:project_title") == "Bucknell: Occupied"
+
+    def test_it_does_so_whether_or_not_its_keywords_name_the_podcast(self, profile):
+        record = converted(
+            profile, publication="bucknell-occupied", document_type="interview",
+            keywords="Bucknell: Occupied, protest",
+        )
+        assert custom(record, "kcr:project_title") == "Bucknell: Occupied"
+
+    def test_bucknell_is_still_its_publisher(self, profile):
+        record = converted(profile, publication="bucknell-occupied", document_type="interview")
+        assert record["metadata"]["publisher"] == "Bucknell University"
+
+    def test_no_other_collection_is_given_the_podcasts_title(self, profile):
+        record = converted(profile, publication="dssrf", document_type="digital_project")
+        assert custom(record, "kcr:project_title") is None
+
+
 class TestPodcastContributors:
     def test_each_person_named_is_a_contributor(self, profile):
         record = converted(
