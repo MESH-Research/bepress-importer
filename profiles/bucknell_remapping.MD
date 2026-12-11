@@ -210,6 +210,7 @@ posters, reports, Griot, election data and the rest):
 | `fieldstation` ("Field Station") | tag `fieldstation: …` |
 | `location` ("Location"), `geo_coverage` ("Geographic Coverage") | `metadata.locations.features[].place` |
 | `project_coursename` ("Project or Course Name") | `kcr:course_title` |
+| (every `enst411` row) | `kcr:course_title` "Environmental Studies 411 (ENST 411): Environmental Community Projects", unless the row names a course itself |
 | `course_instructor` ("Course Instructor") | `metadata.contributors`, role `supervisor` |
 | `ed_name` | `metadata.contributors`, role `editor` (no row of the group fills it yet) |
 | `project_types` | `kcr:project_title` |

@@ -1867,3 +1867,22 @@ class TestEditorsOutsideTheBookCollections:
             ed_name="Grace Hopper",
         )
         assert contributors(record) == [("Wooden, Amanda", "supervisor"), ("Hopper, Grace", "editor")]
+
+
+class TestReportsWrittenForEnst411:
+    COURSE = "Environmental Studies 411 (ENST 411): Environmental Community Projects"
+
+    def test_a_report_names_the_course_it_was_written_for(self, profile):
+        record = converted(profile, publication="enst411", document_type="report")
+        assert custom(record, "kcr:course_title") == self.COURSE
+
+    def test_a_course_typed_into_the_row_is_kept(self, profile):
+        record = converted(
+            profile, publication="enst411", document_type="report",
+            project_coursename="ENST 411: Spring 2019",
+        )
+        assert custom(record, "kcr:course_title") == "ENST 411: Spring 2019"
+
+    def test_no_other_collection_is_given_the_course(self, profile):
+        record = converted(profile, publication="coal-region-student", document_type="report")
+        assert custom(record, "kcr:course_title") is None
