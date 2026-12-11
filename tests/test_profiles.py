@@ -357,3 +357,46 @@ match = "*"
     def test_they_are_left_out_unless_it_does(self, tmp_path):
         path = write_profile(tmp_path, self.BODY.format(setting=""))
         assert load_profile(path).defaults.authors.emails is False
+
+
+def prefixed_profile(tmp_path, record_id: str):
+    body = f'[profile]\nname = "p"\n[defaults]\n{record_id}\n[[sheet]]\nmatch = "x"\n'
+    return load_profile(write_profile(tmp_path, body))
+
+
+class TestRecordIdPrefix:
+    def test_a_rows_id_takes_the_prefix_and_a_colon(self, tmp_path):
+        defaults = prefixed_profile(tmp_path, 'record_id.prefix = "bisonworks"').defaults
+        assert defaults.import_id("1234") == "bisonworks:1234"
+
+    def test_the_prefix_is_read_beside_the_column(self, tmp_path):
+        defaults = prefixed_profile(
+            tmp_path, 'record_id.column = "key"\nrecord_id.prefix = "bisonworks"'
+        ).defaults
+        assert defaults.record_id_column == "key"
+        assert defaults.record_id_prefix == "bisonworks"
+
+    def test_a_row_with_no_id_has_no_import_id(self, tmp_path):
+        defaults = prefixed_profile(tmp_path, 'record_id.prefix = "bisonworks"').defaults
+        assert defaults.import_id("") == ""
+
+    def test_the_rows_id_is_what_follows_the_prefix(self, tmp_path):
+        defaults = prefixed_profile(tmp_path, 'record_id.prefix = "bisonworks"').defaults
+        assert defaults.source_id("bisonworks:1234") == "1234"
+
+    @pytest.mark.parametrize("other", ["1234", "other:1234", "bisonworks", "bisonworks1234", ""])
+    def test_an_id_without_the_prefix_is_left_as_it_is(self, tmp_path, other):
+        defaults = prefixed_profile(tmp_path, 'record_id.prefix = "bisonworks"').defaults
+        assert defaults.source_id(other) == other
+
+    def test_a_profile_with_no_prefix_leaves_ids_alone(self, tmp_path):
+        defaults = prefixed_profile(tmp_path, 'record_id.column = "context_key"').defaults
+        assert defaults.record_id_prefix == ""
+        assert defaults.import_id("1234") == "1234"
+        assert defaults.source_id("1234") == "1234"
+        assert defaults.source_id("bisonworks:1234") == "bisonworks:1234"
+
+    @pytest.mark.parametrize("written", ['"bisonworks:"', '"bison works"', '""', '" "', "7"])
+    def test_a_prefix_that_is_not_one_plain_word_is_an_error(self, tmp_path, written):
+        with pytest.raises(ProfileError, match=r"record_id\.prefix"):
+            prefixed_profile(tmp_path, f"record_id.prefix = {written}")

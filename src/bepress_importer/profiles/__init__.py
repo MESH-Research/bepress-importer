@@ -123,12 +123,31 @@ class DoiPid:
 @dataclass(frozen=True)
 class Defaults:
     record_id_column: str = "context_key"
+    # Put before every row's id, with a colon, to make the id its record
+    # carries on the server ("bisonworks" → "bisonworks:1234"); "" for none.
+    record_id_prefix: str = ""
     url_column: str | None = None
     files_enabled: bool = False
     season_style: str = "edtf-season"
     authors: AuthorColumns = field(default_factory=AuthorColumns)
     doi_pid: DoiPid | None = None
     affiliations: Affiliations | None = None
+
+    def import_id(self, source_id: str) -> str:
+        """The id a record carries on the server (its `import-recid`) for the
+        id its row has in the spreadsheet; "" for a row with no id."""
+        if not self.record_id_prefix or not source_id:
+            return source_id
+        return f"{self.record_id_prefix}:{source_id}"
+
+    def source_id(self, import_id: str) -> str:
+        """The id a row has in the spreadsheet, from the id its record
+        carries. An id that does not have the profile's prefix is returned
+        as it is."""
+        start = f"{self.record_id_prefix}:"
+        if self.record_id_prefix and import_id.startswith(start):
+            return import_id[len(start):]
+        return import_id
 
 
 @dataclass(frozen=True)
@@ -372,8 +391,18 @@ def _parse_defaults(raw: dict, path: Path) -> Defaults:
             provider=doi_pid_raw.get("provider", "external"),
             keep_identifiers=doi_pid_raw.get("keep_identifiers", False),
         )
+    record_id = raw.get("record_id", {})
+    prefix = record_id.get("prefix")
+    if prefix is not None and (
+        not isinstance(prefix, str) or not prefix or ":" in prefix or any(map(str.isspace, prefix))
+    ):
+        raise ProfileError(
+            f"{path}: [defaults] record_id.prefix must be one word, with no colon and "
+            f"no space in it (it is joined to each row's id with a colon), not {prefix!r}"
+        )
     return Defaults(
-        record_id_column=raw.get("record_id", {}).get("column", "context_key"),
+        record_id_column=record_id.get("column", "context_key"),
+        record_id_prefix=prefix or "",
         url_column=raw.get("url_identifier", {}).get("column"),
         files_enabled=raw.get("files_enabled", False),
         season_style=raw.get("season_style", "edtf-season"),
