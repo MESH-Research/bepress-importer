@@ -47,6 +47,11 @@
 #   - Bucknell's own work (theses, DSSRF and digital-scholarship projects,
 #     the Bucknell: Occupied podcast) has no outside publisher, so "Bucknell
 #     University" is set as a constant for those groups.
+#     Among the collections that share the last group's mapping, the series
+#     Bucknell itself brought out (student journals, course reports, a
+#     centre's working papers and data) fall back to "Bucknell University"
+#     in place of "Unspecified"; a publisher the row names or shows still
+#     comes first. The series are listed on that group's publisher field.
 #   - titles are reduced to plain text; keywords are split on commas and
 #     semicolons; library-proxy links are made public; page/volume cells that
 #     hold remarks rather than numbers are left out.
@@ -2050,15 +2055,39 @@ require_columns = ["context_key", "state", "document_type"]
   source = "degree_name"
   target = "/custom_fields/kcr:degree"
 
-  # the export's own publisher where it names one, else inferred, else
-  # "Unspecified"
+  # the export's own publisher where it names one, else inferred, else a
+  # fallback.
   # download_url is read too: where Digital Commons kept no file it holds the
   # address readers were sent to, often the row's only trace of a publisher
+  # The fallback is "Bucknell University" for a series Bucknell itself
+  # brought out (student journals, course reports, a centre's working papers
+  # and data). The other collections here gather work published elsewhere,
+  # and an exhibition has no publisher: those rows say "Unspecified". A
+  # series added to Digital Commons later is not on the list.
+  [[sheet.field]]
+  source = "publisher"
+  target = "/metadata/publisher"
+  transform = "publisher"
+  args = { doi_columns = ["doi"], link_columns = ["pub_link", "download_url"], fallback = "Bucknell University" }
+  append = true
+  when = { column = "publication", values = [
+    # student work
+    "bipp-student-scholarship", "bucknell-farm", "chr", "coal-region-student",
+    "enst411", "humanities-review", "student-posters", "student-project-reports",
+    "sylvan-dell-student",
+    # the series of Bucknell's centres and projects
+    "bipp-working-papers", "cinematic", "election_data", "griot-projects",
+    "newsletters", "nSF-SB-Cutoff-Wall-dataset", "nSF-SB-Cutoff-Wall-documents",
+    "presentations", "technical-reports",
+  ] }
+
   [[sheet.field]]
   source = "publisher"
   target = "/metadata/publisher"
   transform = "publisher"
   args = { doi_columns = ["doi"], link_columns = ["pub_link", "download_url"], fallback = "Unspecified" }
+  append = true
+  otherwise = true
 
   [[sheet.field]]
   source = "doi"

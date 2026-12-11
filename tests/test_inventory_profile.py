@@ -667,6 +667,68 @@ class TestBucknellIsThePublisherOfItsOwnWork:
         assert record["metadata"]["publisher"] == "Bucknell University Press"
 
 
+BUCKNELLS_OWN_SERIES = (
+    # student work
+    "bipp-student-scholarship", "bucknell-farm", "chr", "coal-region-student", "enst411",
+    "humanities-review", "student-posters", "student-project-reports", "sylvan-dell-student",
+    # the series of Bucknell's centres and projects
+    "bipp-working-papers", "cinematic", "election_data", "griot-projects", "newsletters",
+    "nSF-SB-Cutoff-Wall-dataset", "nSF-SB-Cutoff-Wall-documents", "presentations",
+    "technical-reports",
+)
+WORK_PUBLISHED_ELSEWHERE = (
+    "art-faculty-exhibitions", "bipp-faculty-scholarship", "lit_pubs", "scholarly-publications",
+    "staff-scholarship", "coal-region-professional",
+)
+
+
+class TestBucknellIsThePublisherOfItsOwnSeries:
+    """The collections with no instructions of their own share one mapping.
+    Some are series Bucknell itself brought out (student journals, course
+    reports, a centre's working papers); the others gather work published
+    elsewhere."""
+
+    def publisher(self, profile, publication, **cells):
+        row = import_row(context_key="1", publication=publication, **cells)
+        return records_by_id(convert_rows(profile, row))["1"]["metadata"]["publisher"]
+
+    @pytest.mark.parametrize("publication", BUCKNELLS_OWN_SERIES)
+    def test_a_row_naming_no_publisher_is_bucknells(self, profile, publication):
+        assert self.publisher(profile, publication) == "Bucknell University"
+
+    @pytest.mark.parametrize("publication", WORK_PUBLISHED_ELSEWHERE)
+    def test_work_published_elsewhere_is_not_called_bucknells(self, profile, publication):
+        assert self.publisher(profile, publication) == "Unspecified"
+
+    @pytest.mark.parametrize("publication", BUCKNELLS_OWN_SERIES)
+    def test_a_publisher_the_row_names_is_kept(self, profile, publication):
+        assert self.publisher(profile, publication, publisher="Bucknell Farm") == "Bucknell Farm"
+
+    @pytest.mark.parametrize("publication", BUCKNELLS_OWN_SERIES)
+    def test_a_publisher_the_rows_doi_shows_is_preferred(self, profile, publication):
+        found = self.publisher(profile, publication, doi="10.1177/1468087411424376")
+        assert found == "SAGE Publications"
+
+    def test_a_publisher_the_rows_download_link_shows_is_preferred(self, profile):
+        row = import_row(context_key="1", publication="chr")
+        row["download_url"] = "https://link.springer.com/article/10.1007/s11109-020-09600-8"
+        table = Table(
+            name="Content Inventory", columns=(*IMPORT_COLUMNS, "download_url"), rows=(row,)
+        )
+        result = convert_workbook(Workbook(tables=(table,)), profile, as_of=AS_OF)
+        assert records_by_id(result)["1"]["metadata"]["publisher"] == "Springer"
+
+    def test_the_conversion_log_says_once_that_the_publisher_was_filled_in(self, profile):
+        row = import_row(context_key="1", publication="enst411")
+        changes = [
+            change for change in convert_rows(profile, row).value_changes
+            if change.target == "/metadata/publisher"
+        ]
+        assert [(change.raw, change.result) for change in changes] == [
+            ("", "Bucknell University")
+        ]
+
+
 class TestNoRecordIsLeftWithoutAPublisher:
     """KC Works cannot register a DOI for a record with no publisher, so a
     record whose publisher is neither given nor inferable says "Unspecified"."""
