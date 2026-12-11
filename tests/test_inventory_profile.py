@@ -1854,3 +1854,16 @@ class TestPodcastContributors:
         [guest] = record["metadata"]["contributors"]
         assert guest["person_or_org"]["name"] == "Parsons, Elaine"
         assert guest.get("affiliations") == [{"name": "Duquesne University"}]
+
+
+class TestEditorsOutsideTheBookCollections:
+    def test_an_editor_is_a_contributor(self, profile):
+        record = converted(profile, publication="newsletters", ed_name="Grace Hopper")
+        assert contributors(record) == [("Hopper, Grace", "editor")]
+
+    def test_an_editor_is_kept_beside_a_course_instructor(self, profile):
+        record = converted(
+            profile, publication="enst411", course_instructor="Amanda Wooden",
+            ed_name="Grace Hopper",
+        )
+        assert contributors(record) == [("Wooden, Amanda", "supervisor"), ("Hopper, Grace", "editor")]

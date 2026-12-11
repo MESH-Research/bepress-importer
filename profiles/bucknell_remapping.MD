@@ -211,6 +211,7 @@ posters, reports, Griot, election data and the rest):
 | `location` ("Location"), `geo_coverage` ("Geographic Coverage") | `metadata.locations.features[].place` |
 | `project_coursename` ("Project or Course Name") | `kcr:course_title` |
 | `course_instructor` ("Course Instructor") | `metadata.contributors`, role `supervisor` |
+| `ed_name` | `metadata.contributors`, role `editor` (no row of the group fills it yet) |
 | `project_types` | `kcr:project_title` |
 | `peer_reviewed` | tag `Peer reviewed` |
 | `custom_dates` | `metadata.additional_descriptions`, "Dates: …" |

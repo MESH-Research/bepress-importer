@@ -2194,6 +2194,14 @@ require_columns = ["context_key", "state", "document_type"]
   args = { role = "supervisor" }
   append = true
 
+  # the editor of a newsletter or a journal issue, as the book groups have it
+  [[sheet.field]]
+  source = "ed_name"
+  target = "/metadata/contributors"
+  transform = "name_list"
+  args = { role = "editor" }
+  append = true
+
   [[sheet.field]]
   source = "custom_dates"
   target = "/metadata/additional_descriptions"
