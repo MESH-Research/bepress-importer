@@ -1194,8 +1194,7 @@ class TestFacultyContributionsToBooks:
         assert record["custom_fields"]["kcr:user_defined_tags"] == [
             "Cooper", "Ecocriticism", "Philosophy", "Sustainability",
         ]
-        assert json.loads(record["custom_fields"]["kcr:notes"]) == {
-            "disciplines": "Philosophy, Sustainability"}
+        assert other_notes(record) == {"disciplines": "Philosophy, Sustainability"}
         assert "kcr:discipline" not in record["custom_fields"]
         assert record["custom_fields"]["kcr:institution_department"] == "English"
 
@@ -1280,7 +1279,7 @@ class TestFacultyConferencePapers:
         record, _ = sourced(
             profile, "fac_conf", document_type="article", source_publication="DISC 2023",
         )
-        assert set(record["custom_fields"]) == {"meeting:meeting"}
+        assert set(fields_besides_notes(record)) == {"meeting:meeting"}
 
     def test_links_to_the_paper_and_its_media(self, profile):
         record, _ = sourced(
@@ -1385,6 +1384,7 @@ class TestFacultyColloquia:
         paper, _ = sourced(profile, "fac_conf", **row)
         for record in (talk, paper):
             record["metadata"].pop("resource_type")
+            record["custom_fields"].pop("kcr:notes")  # each names its own series
         assert talk == paper
 
     def test_only_published_talks_are_imported(self, profile):
@@ -1411,7 +1411,7 @@ class TestOtherFacultyPublications:
         record, _ = sourced(
             profile, "fac_pubs", document_type=document_type, source_publication="Antipode",
         )
-        assert record["custom_fields"] == {"journal:journal": {"title": "Antipode"}}
+        assert fields_besides_notes(record) == {"journal:journal": {"title": "Antipode"}}
         assert notes(record) == []
 
     @pytest.mark.parametrize("document_type", ["book_contribution", "bookSection"])
@@ -1420,7 +1420,7 @@ class TestOtherFacultyPublications:
             profile, "fac_pubs", document_type=document_type,
             source_publication="The Encyclopedia of Religion and Film",
         )
-        assert record["custom_fields"] == {
+        assert fields_besides_notes(record) == {
             "imprint:imprint": {"title": "The Encyclopedia of Religion and Film"}
         }
 
@@ -1430,7 +1430,7 @@ class TestOtherFacultyPublications:
             profile, "fac_pubs", document_type=document_type,
             source_publication="2013 NeuroMusic Conference",
         )
-        assert record["custom_fields"] == {
+        assert fields_besides_notes(record) == {
             "meeting:meeting": {"title": "2013 NeuroMusic Conference"}
         }
 
@@ -1440,7 +1440,7 @@ class TestOtherFacultyPublications:
             profile, "fac_pubs", document_type=document_type,
             source_publication="Amos Eno Gallery, Brooklyn, NY",
         )
-        assert record["custom_fields"] == {
+        assert fields_besides_notes(record) == {
             "meeting:meeting": {"place": "Amos Eno Gallery, Brooklyn, NY"}
         }
 
@@ -1453,7 +1453,7 @@ class TestOtherFacultyPublications:
             profile, "fac_pubs", document_type=document_type,
             source_publication="Albany Records",
         )
-        assert "custom_fields" not in record
+        assert fields_besides_notes(record) == {}
         (note,) = notes(record)
         assert "Albany Records" in note
         assert result.issues == []
@@ -1464,7 +1464,7 @@ class TestOtherFacultyPublications:
             profile, "fac_pubs", document_type=document_type,
             source_publication="https://www.amoseno.org/tulu-bayar-2021",
         )
-        assert "custom_fields" not in record
+        assert fields_besides_notes(record) == {}
         assert notes(record) == []
         assert link_identifiers(record) == ["https://www.amoseno.org/tulu-bayar-2021"]
 
@@ -1619,6 +1619,33 @@ def custom(record, name):
     return record.get("custom_fields", {}).get(name)
 
 
+def record_notes(record):
+    """The record's notes read as JSON; the field as it stands if they are not."""
+    text = custom(record, "kcr:notes")
+    try:
+        return json.loads(text)
+    except (TypeError, ValueError):
+        return text
+
+
+def fields_besides_notes(record):
+    """The record's custom fields, but for its notes (every record has some)."""
+    return {
+        name: value for name, value in record.get("custom_fields", {}).items()
+        if name != "kcr:notes"
+    }
+
+
+WHERE_IT_WAS_LISTED = ("publication", "group", "publications_collected_into")
+
+
+def other_notes(record):
+    """The record's notes, but for those that say where Digital Commons
+    listed the work (every record has its series among them)."""
+    held = record_notes(record) or {}
+    return {key: value for key, value in held.items() if key not in WHERE_IT_WAS_LISTED}
+
+
 def tags(record):
     return custom(record, "kcr:user_defined_tags") or []
 
@@ -1656,15 +1683,6 @@ class TestSubmissionDateIsTheCreatedDate:
 
     def test_a_row_without_one_has_no_created_date(self, profile):
         assert "created" not in converted(profile, publication="fac_journ", submission_date="")
-
-
-def record_notes(record):
-    """The record's notes read as JSON; the field as it stands if they are not."""
-    text = custom(record, "kcr:notes")
-    try:
-        return json.loads(text)
-    except (TypeError, ValueError):
-        return text
 
 
 DISCIPLINES = "Jewish Studies, Oil, Gas, and Energy, Near Eastern Languages and Societies"
@@ -1710,7 +1728,7 @@ class TestDisciplinesAreKeptInTheNotes:
     @pytest.mark.parametrize("publication", EVERY_SECTION)
     def test_every_kind_of_record_keeps_the_cell_in_its_notes(self, profile, publication):
         record = converted(profile, publication=publication, disciplines=self.CELL)
-        assert record_notes(record) == {"disciplines": self.CELL}
+        assert other_notes(record) == {"disciplines": self.CELL}
 
     @pytest.mark.parametrize("publication", EVERY_SECTION)
     def test_they_are_not_given_as_the_records_discipline(self, profile, publication):
@@ -1724,20 +1742,20 @@ class TestDisciplinesAreKeptInTheNotes:
             concentration="Mathematics",
         )
         assert custom(record, "kcr:discipline") == "Mathematics"
-        assert record_notes(record) == {"disciplines": self.CELL}
+        assert other_notes(record) == {"disciplines": self.CELL}
 
     @pytest.mark.parametrize("publication", ["masters_theses", "honors_theses"])
     def test_a_concentration_alone_leaves_no_note(self, profile, publication):
         record = converted(profile, publication=publication, concentration="Mathematics")
         assert custom(record, "kcr:discipline") == "Mathematics"
-        assert custom(record, "kcr:notes") is None
+        assert other_notes(record) == {}
 
 
 class TestTheManuscriptIdIsKeptInTheNotes:
     @pytest.mark.parametrize("publication", EVERY_SECTION)
     def test_every_kind_of_record_keeps_it(self, profile, publication):
         record = converted(profile, publication=publication, manuscript_id="1321")
-        assert record_notes(record) == {"manuscript_id": "1321"}
+        assert other_notes(record) == {"manuscript_id": "1321"}
 
     @pytest.mark.parametrize("publication", EVERY_SECTION)
     def test_it_sits_beside_the_disciplines(self, profile, publication):
@@ -1745,7 +1763,7 @@ class TestTheManuscriptIdIsKeptInTheNotes:
             profile, publication=publication, manuscript_id="1321",
             disciplines="Jewish Studies, Near Eastern Languages and Societies",
         )
-        assert record_notes(record) == {
+        assert other_notes(record) == {
             "disciplines": "Jewish Studies, Near Eastern Languages and Societies",
             "manuscript_id": "1321",
         }
@@ -1753,7 +1771,38 @@ class TestTheManuscriptIdIsKeptInTheNotes:
     @pytest.mark.parametrize("publication", EVERY_SECTION)
     def test_a_row_with_neither_has_no_notes(self, profile, publication):
         record = converted(profile, publication=publication, manuscript_id="", disciplines="")
-        assert custom(record, "kcr:notes") is None
+        assert other_notes(record) == {}
+
+
+@pytest.mark.parametrize("publication", EVERY_SECTION)
+class TestWhereDigitalCommonsListedAWork:
+    """A work sat in a series (`publication`) of a community (`group`), and
+    could be gathered into other lists as well. The KC Works collections are
+    one to a workbook, so the record itself keeps where the work was."""
+
+    def test_the_series_is_kept_in_the_notes(self, profile, publication):
+        record = converted(profile, publication=publication)
+        assert record_notes(record) == {"publication": publication}
+
+    def test_the_community_and_the_other_lists_are_kept_beside_it(self, profile, publication):
+        record = converted(
+            profile, publication=publication, group="faculty-scholarship",
+            publications_collected_into="sociology-anthropology-faculty",
+        )
+        assert record_notes(record) == {
+            "publication": publication, "group": "faculty-scholarship",
+            "publications_collected_into": "sociology-anthropology-faculty",
+        }
+
+    def test_they_sit_beside_the_disciplines_and_the_manuscript_id(self, profile, publication):
+        record = converted(
+            profile, publication=publication, group="faculty-scholarship",
+            manuscript_id="1321", disciplines="Anthropology",
+        )
+        assert record_notes(record) == {
+            "disciplines": "Anthropology", "manuscript_id": "1321",
+            "publication": publication, "group": "faculty-scholarship",
+        }
 
 
 class TestAuthorsAddresses:
@@ -2183,13 +2232,13 @@ class TestStudentAuthorsClassYears:
             profile, author1_suffix="'20", author2_fname="Grace", author2_lname="Hopper",
             author2_suffix="'18",
         )
-        assert record_notes(record) == {"author1_suffix": "'20", "author2_suffix": "'18"}
+        assert other_notes(record) == {"author1_suffix": "'20", "author2_suffix": "'18"}
 
     def test_a_third_authors_class_year_is_kept_too(self, profile):
         record = self.project(
             profile, author3_fname="Mary", author3_lname="Somerville", author3_suffix="'21"
         )
-        assert record_notes(record) == {"author3_suffix": "'21"}
+        assert other_notes(record) == {"author3_suffix": "'21"}
 
     def test_the_class_year_stays_out_of_the_name(self, profile):
         record = self.project(profile, author1_suffix="'20")
@@ -2198,7 +2247,7 @@ class TestStudentAuthorsClassYears:
 
     def test_a_name_suffix_in_another_collection_is_not_a_note(self, profile):
         record = converted(profile, publication="lit_pubs", author1_suffix="Jr.")
-        assert custom(record, "kcr:notes") is None
+        assert other_notes(record) == {}
 
 
 class TestADoiWrittenInAConferencePapersCitation:

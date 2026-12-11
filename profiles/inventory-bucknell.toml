@@ -79,12 +79,21 @@
 #     src/bepress_importer/vocab/dc_disciplines.txt). A discipline that
 #     repeats a keyword, whatever its case, is one tag. `kcr:discipline` is
 #     one string, meant for a thesis: a thesis's `concentration` goes there.
-#   - disciplines and manuscript_id, in the record's notes. `kcr:notes`
-#     holds text, and the importer keeps a JSON object in it: each column
-#     mapped to it is one key, named for the column —
-#       {"disciplines": "Jewish Studies, …", "manuscript_id": "1321"}
+#   - disciplines, manuscript_id, publication, group and
+#     publications_collected_into, in the record's notes. `kcr:notes` holds
+#     text, and the importer keeps a JSON object in it: each column mapped
+#     to it is one key, named for the column —
+#       {"disciplines": "Jewish Studies, …", "manuscript_id": "1321",
+#        "publication": "fac_journ", "group": "faculty-scholarship",
+#        "publications_collected_into": "sociology-anthropology-faculty"}
 #     The disciplines cell is kept there whole as well as in the tags,
 #     because among the tags a discipline cannot be told from a keyword.
+#     The last three say where Digital Commons listed the work: its series,
+#     the community the series belongs to, and any other lists it was
+#     gathered into. The KC Works collections are one to a workbook, so
+#     nothing else in a record says which series it came from, and 361 rows
+#     are on a list that is recorded nowhere else. The notes are not shown
+#     on the record's page.
 #
 # Deliberately unmapped columns (documented, not accidental): what Digital
 # Commons kept for its own working and not as a description of the work —
@@ -94,8 +103,6 @@
 #   - about the deposit: submitted_by, date_posted (used only where a row has
 #     no publication date), abstract_format,
 #     wf_areyouuploadingaf1, create_openurl
-#   - where Digital Commons listed the work: group,
-#     publications_collected_into (the KC Works collections take their place)
 #   - how Digital Commons showed a linked item: multimedia_format
 #     (flash_audio, embedly, youtube, vimeo, quicktime). It names a player,
 #     not what the work is made of, and "flash_audio" is what the deposit
@@ -312,6 +319,20 @@ select = { column = "publication", values = ["fac_journ"] }
   source = "manuscript_id"
   target = "/custom_fields/kcr:notes"
 
+  # where Digital Commons listed the work: its series, the community the
+  # series belongs to, and any other lists it was gathered into
+  [[sheet.field]]
+  source = "publication"
+  target = "/custom_fields/kcr:notes"
+
+  [[sheet.field]]
+  source = "group"
+  target = "/custom_fields/kcr:notes"
+
+  [[sheet.field]]
+  source = "publications_collected_into"
+  target = "/custom_fields/kcr:notes"
+
   [[sheet.field]]
   source = "department"
   target = "/custom_fields/kcr:institution_department"
@@ -468,6 +489,20 @@ select = { column = "publication", values = ["masters_theses"] }
   source = "manuscript_id"
   target = "/custom_fields/kcr:notes"
 
+  # where Digital Commons listed the work: its series, the community the
+  # series belongs to, and any other lists it was gathered into
+  [[sheet.field]]
+  source = "publication"
+  target = "/custom_fields/kcr:notes"
+
+  [[sheet.field]]
+  source = "group"
+  target = "/custom_fields/kcr:notes"
+
+  [[sheet.field]]
+  source = "publications_collected_into"
+  target = "/custom_fields/kcr:notes"
+
   [[sheet.field]]
   source = "concentration"
   target = "/custom_fields/kcr:discipline"
@@ -578,6 +613,20 @@ select = { column = "publication", values = ["honors_theses"] }
   source = "manuscript_id"
   target = "/custom_fields/kcr:notes"
 
+  # where Digital Commons listed the work: its series, the community the
+  # series belongs to, and any other lists it was gathered into
+  [[sheet.field]]
+  source = "publication"
+  target = "/custom_fields/kcr:notes"
+
+  [[sheet.field]]
+  source = "group"
+  target = "/custom_fields/kcr:notes"
+
+  [[sheet.field]]
+  source = "publications_collected_into"
+  target = "/custom_fields/kcr:notes"
+
   [[sheet.field]]
   source = "concentration"
   target = "/custom_fields/kcr:discipline"
@@ -680,6 +729,20 @@ select = { column = "publication", values = ["books"] }
 
   [[sheet.field]]
   source = "manuscript_id"
+  target = "/custom_fields/kcr:notes"
+
+  # where Digital Commons listed the work: its series, the community the
+  # series belongs to, and any other lists it was gathered into
+  [[sheet.field]]
+  source = "publication"
+  target = "/custom_fields/kcr:notes"
+
+  [[sheet.field]]
+  source = "group"
+  target = "/custom_fields/kcr:notes"
+
+  [[sheet.field]]
+  source = "publications_collected_into"
   target = "/custom_fields/kcr:notes"
 
   # the export's own publisher, else "Unspecified"
@@ -790,6 +853,20 @@ select = { column = "publication", values = ["bucknell-press"] }
   source = "manuscript_id"
   target = "/custom_fields/kcr:notes"
 
+  # where Digital Commons listed the work: its series, the community the
+  # series belongs to, and any other lists it was gathered into
+  [[sheet.field]]
+  source = "publication"
+  target = "/custom_fields/kcr:notes"
+
+  [[sheet.field]]
+  source = "group"
+  target = "/custom_fields/kcr:notes"
+
+  [[sheet.field]]
+  source = "publications_collected_into"
+  target = "/custom_fields/kcr:notes"
+
   [[sheet.field]]
   source = "language"
   target = "/metadata/languages"
@@ -895,6 +972,20 @@ select = { column = "publication", values = ["bucknell_digital_scholarship"] }
 
   [[sheet.field]]
   source = "manuscript_id"
+  target = "/custom_fields/kcr:notes"
+
+  # where Digital Commons listed the work: its series, the community the
+  # series belongs to, and any other lists it was gathered into
+  [[sheet.field]]
+  source = "publication"
+  target = "/custom_fields/kcr:notes"
+
+  [[sheet.field]]
+  source = "group"
+  target = "/custom_fields/kcr:notes"
+
+  [[sheet.field]]
+  source = "publications_collected_into"
   target = "/custom_fields/kcr:notes"
 
   [[sheet.field]]
@@ -1003,6 +1094,20 @@ select = { column = "publication", values = ["dssrf"] }
   source = "manuscript_id"
   target = "/custom_fields/kcr:notes"
 
+  # where Digital Commons listed the work: its series, the community the
+  # series belongs to, and any other lists it was gathered into
+  [[sheet.field]]
+  source = "publication"
+  target = "/custom_fields/kcr:notes"
+
+  [[sheet.field]]
+  source = "group"
+  target = "/custom_fields/kcr:notes"
+
+  [[sheet.field]]
+  source = "publications_collected_into"
+  target = "/custom_fields/kcr:notes"
+
   [[sheet.field]]
   source = "comments"
   target = "/metadata/additional_descriptions"
@@ -1096,6 +1201,20 @@ select = { column = "publication", values = ["bucknell-occupied"] }
 
   [[sheet.field]]
   source = "manuscript_id"
+  target = "/custom_fields/kcr:notes"
+
+  # where Digital Commons listed the work: its series, the community the
+  # series belongs to, and any other lists it was gathered into
+  [[sheet.field]]
+  source = "publication"
+  target = "/custom_fields/kcr:notes"
+
+  [[sheet.field]]
+  source = "group"
+  target = "/custom_fields/kcr:notes"
+
+  [[sheet.field]]
+  source = "publications_collected_into"
   target = "/custom_fields/kcr:notes"
 
   [[sheet.field]]
@@ -1229,6 +1348,20 @@ select = { column = "publication", values = ["fac_books"] }
 
   [[sheet.field]]
   source = "manuscript_id"
+  target = "/custom_fields/kcr:notes"
+
+  # where Digital Commons listed the work: its series, the community the
+  # series belongs to, and any other lists it was gathered into
+  [[sheet.field]]
+  source = "publication"
+  target = "/custom_fields/kcr:notes"
+
+  [[sheet.field]]
+  source = "group"
+  target = "/custom_fields/kcr:notes"
+
+  [[sheet.field]]
+  source = "publications_collected_into"
   target = "/custom_fields/kcr:notes"
 
   [[sheet.field]]
@@ -1418,6 +1551,20 @@ select = { column = "publication", values = ["fac_conf"] }
 
   [[sheet.field]]
   source = "manuscript_id"
+  target = "/custom_fields/kcr:notes"
+
+  # where Digital Commons listed the work: its series, the community the
+  # series belongs to, and any other lists it was gathered into
+  [[sheet.field]]
+  source = "publication"
+  target = "/custom_fields/kcr:notes"
+
+  [[sheet.field]]
+  source = "group"
+  target = "/custom_fields/kcr:notes"
+
+  [[sheet.field]]
+  source = "publications_collected_into"
   target = "/custom_fields/kcr:notes"
 
   [[sheet.field]]
@@ -1614,6 +1761,20 @@ select = { column = "publication", values = ["fac_coll"] }
 
   [[sheet.field]]
   source = "manuscript_id"
+  target = "/custom_fields/kcr:notes"
+
+  # where Digital Commons listed the work: its series, the community the
+  # series belongs to, and any other lists it was gathered into
+  [[sheet.field]]
+  source = "publication"
+  target = "/custom_fields/kcr:notes"
+
+  [[sheet.field]]
+  source = "group"
+  target = "/custom_fields/kcr:notes"
+
+  [[sheet.field]]
+  source = "publications_collected_into"
   target = "/custom_fields/kcr:notes"
 
   [[sheet.field]]
@@ -1882,6 +2043,20 @@ select = { column = "publication", values = ["fac_pubs"] }
 
   [[sheet.field]]
   source = "manuscript_id"
+  target = "/custom_fields/kcr:notes"
+
+  # where Digital Commons listed the work: its series, the community the
+  # series belongs to, and any other lists it was gathered into
+  [[sheet.field]]
+  source = "publication"
+  target = "/custom_fields/kcr:notes"
+
+  [[sheet.field]]
+  source = "group"
+  target = "/custom_fields/kcr:notes"
+
+  [[sheet.field]]
+  source = "publications_collected_into"
   target = "/custom_fields/kcr:notes"
 
   [[sheet.field]]
@@ -2207,6 +2382,20 @@ require_columns = ["context_key", "state", "document_type"]
 
   [[sheet.field]]
   source = "manuscript_id"
+  target = "/custom_fields/kcr:notes"
+
+  # where Digital Commons listed the work: its series, the community the
+  # series belongs to, and any other lists it was gathered into
+  [[sheet.field]]
+  source = "publication"
+  target = "/custom_fields/kcr:notes"
+
+  [[sheet.field]]
+  source = "group"
+  target = "/custom_fields/kcr:notes"
+
+  [[sheet.field]]
+  source = "publications_collected_into"
   target = "/custom_fields/kcr:notes"
 
   # class years typed into the authors' suffix cells (Coal Region student
