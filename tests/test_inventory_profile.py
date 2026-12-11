@@ -1170,13 +1170,18 @@ class TestFacultyConferencePapers:
             ("conference_paper", "presentation-conferencePaper"),
             ("presentation", "presentation-other"),
             ("proceedingsPaper", "textDocument-conferenceProceeding"),
-            ("article", "textDocument-journalArticle"),
             ("", "presentation-conferencePaper"),
         ],
     )
     def test_each_item_keeps_its_type(self, profile, document_type, resource_type):
         record, result = sourced(profile, "fac_conf", document_type=document_type)
         assert record["metadata"]["resource_type"] == {"id": resource_type}
+        assert result.issues == []
+
+    @pytest.mark.parametrize("document_type", ["article", "journalArticle"])
+    def test_a_paper_typed_as_an_article_is_a_conference_paper(self, profile, document_type):
+        record, result = sourced(profile, "fac_conf", document_type=document_type)
+        assert record["metadata"]["resource_type"] == {"id": "presentation-conferencePaper"}
         assert result.issues == []
 
     def test_the_conference_it_was_given_at(self, profile):

@@ -1249,7 +1249,9 @@ select = { column = "publication", values = ["fac_conf"] }
   column = "state"
   keep = ["published"]
 
-  # each item keeps the type the export gives it
+  # each item keeps the type the export gives it, but for the rows typed as
+  # articles: in this collection they are conference papers, with a
+  # conference and no journal
   [sheet.resource_type]
   column = "document_type"
   default = "presentation-conferencePaper"
@@ -1261,8 +1263,8 @@ select = { column = "publication", values = ["fac_conf"] }
   conferencePoster = "presentation-conferencePoster"
   keynote = "presentation-other"
   proceedingsPaper = "textDocument-conferenceProceeding"
-  article = "textDocument-journalArticle"
-  journalArticle = "textDocument-journalArticle"
+  article = "presentation-conferencePaper"
+  journalArticle = "presentation-conferencePaper"
   abstracts = "textDocument-abstract"
 
   [[sheet.field]]

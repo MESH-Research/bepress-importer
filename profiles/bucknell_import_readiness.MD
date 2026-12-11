@@ -401,9 +401,10 @@ Decisions taken, to confirm:
 - **Kinds with no obvious home keep the source as a note**: a record label
   ("Albany Records"), a patent number ("Patent Number: US9279188B2"), a film
   festival, a report's grant reference.
-- **Every record keeps the type the export gives it.** The 8 "article" rows
-  of `fac_conf` are papers in conference proceedings and stay journal
-  articles, with the conference in the meeting details.
+- **Every record keeps the type the export gives it**, but for the 8
+  "article" rows of `fac_conf`. They are papers given at conferences, with
+  the conference in the meeting details and no journal, and since
+  2026-12-11 they are imported as conference papers.
 
 Still on the generic mapping: 17 small Faculty collections (161 records) and
 the 10 Student ones. Columns with data it does not read there: `rights`
