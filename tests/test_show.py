@@ -177,3 +177,35 @@ class TestExplainRecordAffiliations:
         book = Workbook(tables=(Table(name="Content Inventory", columns=columns, rows=(cells,)),))
         view = explain_record(book, load_profile(path), "1", as_of=AS_OF)
         assert view.record["metadata"]["creators"][0]["affiliations"] == [{"id": "00fc1qt65"}]
+
+
+class TestExplainRecordWithAPrefix:
+    """A profile whose records carry a prefix: the row is asked for either way."""
+
+    @pytest.fixture
+    def prefixed(self, tmp_path):
+        path = tmp_path / "prefixed.toml"
+        path.write_text(PROFILE_TOML.replace(
+            'record_id.column = "context_key"',
+            'record_id.column = "context_key"\nrecord_id.prefix = "bisonworks"',
+        ))
+        return load_profile(path)
+
+    def import_ids(self, view):
+        return [i["identifier"] for i in view.record["metadata"]["identifiers"]
+                if i["scheme"] == "import-recid"]
+
+    def test_the_row_is_found_by_the_id_in_the_spreadsheet(self, prefixed):
+        view = explain_record(workbook(row("1"), row("2", title="Wanted")), prefixed,
+                              "2", as_of=AS_OF)
+        assert view.record["metadata"]["title"] == "Wanted"
+        assert self.import_ids(view) == ["bisonworks:2"]
+
+    def test_the_row_is_found_by_the_id_its_record_carries(self, prefixed):
+        view = explain_record(workbook(row("1"), row("2", title="Wanted")), prefixed,
+                              "bisonworks:2", as_of=AS_OF)
+        assert view.record["metadata"]["title"] == "Wanted"
+        assert self.import_ids(view) == ["bisonworks:2"]
+
+    def test_an_id_under_another_prefix_is_no_row(self, prefixed):
+        assert explain_record(workbook(row("2")), prefixed, "other:2", as_of=AS_OF) is None

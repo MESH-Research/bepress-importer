@@ -43,11 +43,15 @@ def explain_record(
 ) -> RecordView | None:
     """Convert just the row whose record-id column equals `record_id`.
 
+    The id is taken as the spreadsheet has it or as the record carries it,
+    behind the profile's prefix.
+
     Returns None when no profile-matched sheet has such a row. The row is
     converted even when a row filter would exclude it (the reason is
     reported in `excluded`), so withdrawn/pending records can be inspected.
     """
     id_column = profile.defaults.record_id_column
+    record_id = profile.defaults.source_id(record_id)
     for table in workbook.tables:
         blocks = profile.match_sheets(table.name, columns=table.columns)
         if not blocks:
