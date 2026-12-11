@@ -182,3 +182,37 @@ class TestFilesFromS3:
 
     def test_no_files_never_contacts_s3(self, workspace):
         assert convert("--no-files", listing=False).exit_code == 0
+
+
+EMBARGO_CSV = (
+    "context_key,title,front_end_url,has_fulltext,native_filename,supplemental_filenames,"
+    "author1_fname,author1_lname,download_url,embargo_date\n"
+    f"1,First,{SITE}/fac_journ/1,TRUE,Paper.pdf,,Ada,Lovelace,{SITE}/download/1,2030-06-01\n"
+    f"2,Second,{SITE}/fac_journ/2,TRUE,Film.mov,,Grace,Hopper,,\n"
+)
+EMBARGO_FIELD = """
+[[sheet.field]]
+source = "embargo_date"
+target = "/access"
+transform = "embargo"
+args = { fulltext_column = "has_fulltext" }
+"""
+
+
+class TestWhyFilesAreRestricted:
+    """The command says how many records have their files restricted, and
+    why: a running embargo is not the want of a download link."""
+
+    @pytest.fixture
+    def embargoed(self, workspace):
+        (workspace / "in.csv").write_text(EMBARGO_CSV)
+        (workspace / "p.toml").write_text(PROFILE.format(files=FILES) + EMBARGO_FIELD)
+        result = convert()
+        assert result.exit_code == 0, result.output
+        return result.output
+
+    def test_a_record_under_embargo_is_not_counted_as_lacking_a_download_link(self, embargoed):
+        assert "restricted on 1 record(s) with no download link" in embargoed
+
+    def test_the_records_under_a_running_embargo_are_counted_apart(self, embargoed):
+        assert "restricted on 1 record(s) under a running embargo" in embargoed

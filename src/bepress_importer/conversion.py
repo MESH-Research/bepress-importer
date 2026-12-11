@@ -228,19 +228,23 @@ def _echo_files(result, size_limit: int | None, echo: Callable[[str], None],
     attached = sum(len(block.get("entries", {})) for block in blocks)
     with_files = sum(1 for block in blocks if block.get("entries"))
     held_back = sum(len(block.get("held_back", [])) for block in blocks)
-    restricted = sum(
-        1 for records in result.collections.values() for record in records
+    closed = [
+        record["access"] for records in result.collections.values() for record in records
         if (record.get("access") or {}).get("files") == "restricted"
-    )
+    ]
+    embargoed = sum(1 for access in closed if (access.get("embargo") or {}).get("active"))
+    unlinked = len(closed) - embargoed - restricted_by_request
     echo(
         f"files: {attached} attached to {with_files} record(s), {held_back} held back "
         "(hidden files, saved on disk at upload)"
     )
-    if restricted - restricted_by_request > 0:
+    if unlinked > 0:
         echo(
-            f"files restricted on {restricted - restricted_by_request} record(s) with "
-            "no download link on the source site"
+            f"files restricted on {unlinked} record(s) with no download link on the "
+            "source site"
         )
+    if embargoed:
+        echo(f"files restricted on {embargoed} record(s) under a running embargo")
     skipped = result.skipped_files
     if not skipped:
         return
