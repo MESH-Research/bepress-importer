@@ -309,13 +309,15 @@ select = { column = "publication", values = ["fac_journ"] }
   transform = "doi_mention"
   append = true
 
+  # download_url is read too: where Digital Commons kept no file it holds the
+  # address readers were sent to, often the row's only trace of a publisher
   [[sheet.field]]
   source = "publisher"
   target = "/metadata/publisher"
   transform = "publisher"
   # `fallback` names the publisher of the rows that nothing identifies (KC
   # Works cannot register a DOI without one)
-  args = { statement_columns = ["pub_statement"], doi_columns = ["doi", "volnum", "issnum"], link_columns = ["pub_link"], fallback = "Unspecified" }
+  args = { statement_columns = ["pub_statement"], doi_columns = ["doi", "volnum", "issnum"], link_columns = ["pub_link", "download_url"], fallback = "Unspecified" }
 
   [[sheet.field]]
   source = "comments"
@@ -1756,11 +1758,13 @@ select = { column = "publication", values = ["fac_pubs"] }
 
   # the export's own publisher where it names one, else inferred from a DOI
   # or a link, else "Unspecified"
+  # download_url is read too: where Digital Commons kept no file it holds the
+  # address readers were sent to, often the row's only trace of a publisher
   [[sheet.field]]
   source = "publisher"
   target = "/metadata/publisher"
   transform = "publisher"
-  args = { doi_columns = ["doi"], link_columns = ["pub_link", "multimedia_url"], fallback = "Unspecified" }
+  args = { doi_columns = ["doi"], link_columns = ["pub_link", "multimedia_url", "download_url"], fallback = "Unspecified" }
 
   [[sheet.field]]
   source = "doi"
@@ -2011,11 +2015,13 @@ require_columns = ["context_key", "state", "document_type"]
 
   # the export's own publisher where it names one, else inferred, else
   # "Unspecified"
+  # download_url is read too: where Digital Commons kept no file it holds the
+  # address readers were sent to, often the row's only trace of a publisher
   [[sheet.field]]
   source = "publisher"
   target = "/metadata/publisher"
   transform = "publisher"
-  args = { doi_columns = ["doi"], link_columns = ["pub_link"], fallback = "Unspecified" }
+  args = { doi_columns = ["doi"], link_columns = ["pub_link", "download_url"], fallback = "Unspecified" }
 
   [[sheet.field]]
   source = "doi"

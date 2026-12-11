@@ -1933,3 +1933,44 @@ class TestStudentJournals:
     def test_no_other_collection_is_given_a_journal(self, profile):
         record = converted(profile, publication="lit_pubs", document_type="article")
         assert custom(record, "journal:journal") is None
+
+
+SPRINGER_ARTICLE = "https://link.springer.com/article/10.1007/s11109-019-09579-0"
+EVERY_GROUP_WITH_AN_OUTSIDE_LINK = ("bipp-faculty-scholarship", "fac_pubs", "fac_journ")
+
+
+class TestPublisherIsReadFromTheLinkToTheWork:
+    """`download_url` holds the address readers were sent to when Digital
+    Commons kept no file: often the only trace of the publisher on the row."""
+
+    @pytest.mark.parametrize("publication", EVERY_GROUP_WITH_AN_OUTSIDE_LINK)
+    def test_a_link_to_the_publishers_site_names_the_publisher(self, profile, publication):
+        record = converted(profile, publication=publication, download_url=SPRINGER_ARTICLE)
+        assert record["metadata"]["publisher"] == "Springer"
+
+    @pytest.mark.parametrize("publication", EVERY_GROUP_WITH_AN_OUTSIDE_LINK)
+    def test_a_doi_link_names_the_publisher_by_its_prefix(self, profile, publication):
+        record = converted(
+            profile, publication=publication,
+            download_url="https://doi.org/10.1080/10670564.2019.1594103",
+        )
+        assert record["metadata"]["publisher"] == "Taylor & Francis"
+
+    @pytest.mark.parametrize("publication", EVERY_GROUP_WITH_AN_OUTSIDE_LINK)
+    def test_digital_commons_own_download_address_names_nobody(self, profile, publication):
+        record = converted(
+            profile, publication=publication,
+            download_url=(
+                "https://digitalcommons.bucknell.edu/cgi/viewcontent.cgi"
+                "?article=1000&context=" + publication
+            ),
+        )
+        assert record["metadata"]["publisher"] == "Unspecified"
+
+    @pytest.mark.parametrize("publication", EVERY_GROUP_WITH_AN_OUTSIDE_LINK)
+    def test_a_publisher_named_in_the_row_is_kept(self, profile, publication):
+        record = converted(
+            profile, publication=publication, publisher="Russell Sage Foundation",
+            download_url=SPRINGER_ARTICLE,
+        )
+        assert record["metadata"]["publisher"] == "Russell Sage Foundation"
