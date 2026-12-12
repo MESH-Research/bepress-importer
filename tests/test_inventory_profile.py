@@ -2242,6 +2242,36 @@ class TestReportsWrittenForEnst411:
         assert custom(record, "kcr:course_title") is None
 
 
+GRANT_SENTENCE = "This material is based upon work supported by a foundation under Grant No. 7654321."
+NSF = {"funder": {"id": "021nxhr62"}}
+
+
+class TestWorkTheNationalScienceFoundationPaidFor:
+    """The six items of the cutoff-wall project say so in a sentence; the
+    funder is also said in the field KC Works has for it."""
+
+    @pytest.mark.parametrize(
+        "publication", ["nSF-SB-Cutoff-Wall-dataset", "nSF-SB-Cutoff-Wall-documents"]
+    )
+    def test_the_funder_is_the_national_science_foundation(self, profile, publication):
+        record = converted(profile, publication=publication, comments=GRANT_SENTENCE)
+        assert record["metadata"]["funding"] == [NSF]
+
+    def test_the_sentence_is_still_a_note_since_it_holds_the_grant_number(self, profile):
+        record = converted(
+            profile, publication="nSF-SB-Cutoff-Wall-dataset", comments=GRANT_SENTENCE,
+        )
+        assert additional_descriptions(record) == [GRANT_SENTENCE]
+
+    def test_an_item_that_does_not_say_so_names_no_funder(self, profile):
+        record = converted(profile, publication="nSF-SB-Cutoff-Wall-dataset")
+        assert "funding" not in record["metadata"]
+
+    def test_a_grant_acknowledged_in_another_collection_is_only_a_note(self, profile):
+        record = converted(profile, publication="technical-reports", comments=GRANT_SENTENCE)
+        assert "funding" not in record["metadata"]
+
+
 class TestStudentJournals:
     @pytest.mark.parametrize(
         "publication, journal",

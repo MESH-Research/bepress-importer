@@ -2684,6 +2684,20 @@ require_columns = ["context_key", "state", "document_type"]
   append = true
   otherwise = true
 
+  # the six items of the soil-bentonite cutoff-wall project each say in
+  # `comments` that the National Science Foundation paid for the work. The
+  # funder is also said where KC Works has a field for it (the id is the
+  # NSF's in the KC Works list of funders). The grant itself is not: an award
+  # must have a title, which no cell holds, so its number stays in the note
+  # above. This field comes after the note, or it would count as having
+  # taken the cell
+  [[sheet.field]]
+  source = "comments"
+  target = "/metadata/funding"
+  transform = "constant_if_present"
+  args = { value = [{ funder = { id = "021nxhr62" } }] }
+  when = { column = "publication", values = ["nSF-SB-Cutoff-Wall-dataset", "nSF-SB-Cutoff-Wall-documents"] }
+
   [[sheet.field]]
   source = "copyright"
   target = "/metadata/copyright"
