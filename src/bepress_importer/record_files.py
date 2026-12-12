@@ -10,6 +10,7 @@ import re
 import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from pathlib import PurePosixPath
 
 from bepress_importer.archive import (
     COVER_PAGE_PDF,
@@ -238,9 +239,21 @@ def _place(plan: RecordFiles, ref: FileRef, where: list[FileRef], limit: int | N
         where.append(ref)
 
 
-def add_media(plan: RecordFiles, ref: FileRef, limit: int | None = None) -> None:
-    """Add a file downloaded from the record's media link to its files. A
-    name the record already uses gets "media_" in front."""
+def _same_file(one: FileRef, other: FileRef) -> bool:
+    """As many bytes, and the same kind of file (its extension, whatever the
+    case): the names a media site and a depositor give one file differ."""
+    return one.size == other.size and (
+        PurePosixPath(one.key).suffix.casefold() == PurePosixPath(other.key).suffix.casefold()
+    )
+
+
+def add_media(plan: RecordFiles, ref: FileRef, limit: int | None = None) -> bool:
+    """Add a file downloaded from the record's media link to its files, and
+    say whether it was added: a download that is a file the record already
+    has (or would have, were it not too large) is left out. A name the
+    record already uses gets "media_" in front."""
+    if any(_same_file(ref, other) for other in plan.entries + [ref for ref, _ in plan.skipped]):
+        return False
     taken = {
         other.key.casefold()
         for other in plan.entries + plan.held_back + [skipped for skipped, _ in plan.skipped]
@@ -249,6 +262,7 @@ def add_media(plan: RecordFiles, ref: FileRef, limit: int | None = None) -> None
     while key.casefold() in taken:
         key = f"media_{key}"
     _place(plan, replace(ref, key=key), plan.entries, limit)
+    return True
 
 
 def _uploadable(kind: str) -> bool:

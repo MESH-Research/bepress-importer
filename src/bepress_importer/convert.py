@@ -17,7 +17,16 @@ from bepress_importer.builders import (
     implausible_journal_values,
 )
 from bepress_importer.doi import is_resolver_address
-from bepress_importer.media import FILE, GONE, INVALID, PAGE, UNFETCHED, MediaOutcome, is_link
+from bepress_importer.media import (
+    ALREADY_HELD,
+    FILE,
+    GONE,
+    INVALID,
+    PAGE,
+    UNFETCHED,
+    MediaOutcome,
+    is_link,
+)
 from bepress_importer.pids import doi_claim, keep_doi_as_link, promote_doi_pid
 from bepress_importer.profiles import (
     NOTES,
@@ -350,7 +359,24 @@ def _attach_files(
             # prefix, and its colon, stay out of the names of files
             plan.record_id = (defaults or Defaults()).source_id(_record_id(record))
             for ref in media_files.get(id(record), []):
-                add_media(plan, ref, limit)
+                if add_media(plan, ref, limit):
+                    continue
+                for kind, change in ((FILE, -1), (ALREADY_HELD, 1)):
+                    result.media[kind] = result.media.get(kind, 0) + change
+                    if not result.media[kind]:
+                        del result.media[kind]
+                result.value_changes.append(
+                    ValueChange(
+                        collection=collection,
+                        record_id=_record_id(record),
+                        source=media.column if media is not None else "",
+                        target="/files/entries",
+                        raw=ref.source,
+                        result=None,
+                        action="dropped",
+                        reason=_ALREADY_HELD,
+                    )
+                )
         make_keys_unique(plans)
         for record, plan in zip(records, plans, strict=True):
             if settings is None and id(record) not in media_files:
@@ -430,6 +456,11 @@ def _attach_files(
 
 
 _HELD_BACK = "kept back from KC Works and saved on disk at upload"
+_ALREADY_HELD = (
+    "the media the record links to was downloaded, and the record already has that "
+    "file from the archive (as many bytes, the same kind of file) — not attached a "
+    "second time; the link is kept"
+)
 _HELD_AFTER_ALL = (
     "the row is flagged as having no full text, but the record has a file — the "
     "running embargo is carried over and the record's files are restricted"

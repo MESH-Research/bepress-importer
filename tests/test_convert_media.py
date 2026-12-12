@@ -8,7 +8,15 @@ import pytest
 from bepress_importer.archive import ArchiveIndex, ArchiveObject
 from bepress_importer.conversion_log import build_payload, describe_sheet, render_text
 from bepress_importer.convert import convert_workbook
-from bepress_importer.media import FILE, GONE, INVALID, PAGE, UNFETCHED, MediaOutcome
+from bepress_importer.media import (
+    ALREADY_HELD,
+    FILE,
+    GONE,
+    INVALID,
+    PAGE,
+    UNFETCHED,
+    MediaOutcome,
+)
 from bepress_importer.profiles import load_profile
 from bepress_importer.readers import Table, Workbook
 from bepress_importer.record_files import FileOptions, parse_size
@@ -180,6 +188,51 @@ class TestADownloadedRecording:
     def test_the_records_access_is_left_as_it_was(self, tmp_path):
         result = convert(profile(tmp_path), [row("1", TALK)], Media({TALK: RECORDING}))
         assert "access" not in one(result)
+
+
+def held_in_the_archive(name, size=500):
+    """The files of a record whose archive folder holds one file."""
+    index = ArchiveIndex([ArchiveObject(PREFIX + "talks/3/" + name, size)], PREFIX)
+    return FileOptions(index=index)
+
+
+class TestARecordingTheRecordAlreadyHas:
+    """Digital Commons often holds the recording the link leads to as a file
+    of the record. The download is then the same file a second time: as many
+    bytes, of the same kind, under whatever name the media site gave it."""
+
+    def convert(self, tmp_path, held="Episode 4.mp4", size=500):
+        return convert(
+            profile(tmp_path, FILES + MEDIA), [row("1", TALK, folder="talks/3")],
+            Media({TALK: RECORDING}), files=held_in_the_archive(held, size),
+        )
+
+    def test_it_is_not_attached_a_second_time(self, tmp_path):
+        entries = one(self.convert(tmp_path))["files"]["entries"]
+        assert list(entries) == ["Episode 4.mp4"]
+
+    def test_the_case_of_the_extension_does_not_tell_two_files_apart(self, tmp_path):
+        entries = one(self.convert(tmp_path, held="Episode 4.MP4"))["files"]["entries"]
+        assert list(entries) == ["Episode 4.MP4"]
+
+    def test_the_record_still_keeps_the_link(self, tmp_path):
+        assert links(one(self.convert(tmp_path))) == [TALK]
+
+    def test_a_file_of_the_same_size_and_another_kind_is_another_file(self, tmp_path):
+        entries = one(self.convert(tmp_path, held="Slides.pdf"))["files"]["entries"]
+        assert list(entries) == ["Slides.pdf", "Talk.mp4"]
+
+    def test_a_recording_of_another_size_is_another_file(self, tmp_path):
+        entries = one(self.convert(tmp_path, size=499))["files"]["entries"]
+        assert list(entries) == ["Episode 4.mp4", "Talk.mp4"]
+
+    def test_the_log_says_why_the_download_was_left_out(self, tmp_path):
+        (change,) = changes(self.convert(tmp_path))
+        assert (change.raw, change.action, change.result) == (TALK, "dropped", None)
+        assert "already" in change.reason
+
+    def test_it_is_counted_apart_from_the_recordings_attached(self, tmp_path):
+        assert self.convert(tmp_path).media == {ALREADY_HELD: 1}
 
 
 class TestAWebPage:

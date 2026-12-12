@@ -207,8 +207,11 @@ def _echo_media(counts: dict[str, int], echo: Callable[[str], None]) -> None:
 
     kept = counts.get(media.PAGE, 0) + counts.get(media.UNFETCHED, 0)
     left_out = counts.get(media.GONE, 0) + counts.get(media.INVALID, 0)
+    held = counts.get(media.ALREADY_HELD, 0)
     echo(
-        f"media: {counts.get(media.FILE, 0)} link(s) downloaded and attached; {kept} kept "
+        f"media: {counts.get(media.FILE, 0)} link(s) downloaded and attached; "
+        + (f"{held} downloaded but already among the record's files; " if held else "")
+        + f"{kept} kept "
         f"as links only ({counts.get(media.UNFETCHED, 0)} of them could not be fetched: see "
         f"the conversion issues); {left_out} left out (dead, or not a link)"
         + (

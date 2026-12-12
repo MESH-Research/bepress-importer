@@ -796,7 +796,11 @@ none is the link kept for that reason.
 
 A downloaded file joins the record's `files.entries` beside its archive
 files, under the same `--size-limit` and unique-name rule; a name the record
-already uses gets `media_` in front. Every link that is not left out is also
+already uses gets `media_` in front. A download that is a file the record
+already has from the archive (as many bytes, with the same extension) is not
+attached a second time: Digital Commons often holds the recording itself
+beside the link to it. The conversion log names each one, and the summary
+counts them apart. Every link that is not left out is also
 recorded in `metadata.identifiers` (scheme `url`), whether or not its media
 was attached, so the record still says where the work was shown. A page
 that merely embeds a player is a web page: only a link to the recording

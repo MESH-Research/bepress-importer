@@ -258,3 +258,27 @@ class TestGettingYtDlpReady:
 
         with pytest.raises(ToolError):
             ready(tmp_path, ensure_ytdlp=unavailable("no network"))
+
+
+SITE = "https://dc.example.edu"
+FILES = '[files]\ns3 = "s3://bkt/archive/site/"\n'
+EPISODE_CSV = (
+    "context_key,title,multimedia_url,author1_fname,author1_lname,front_end_url,"
+    "has_fulltext,native_filename,supplemental_filenames\n"
+    f"1,A talk,{TALK},Ada,Lovelace,{SITE}/talks/1,TRUE,Episode.mp4,\n"
+)
+LISTING = "2026-09-09 01:44:19          7 archive/site/talks/1/Episode.mp4\n"
+
+
+class TestARecordingTheArchiveAlreadyHolds:
+    def test_the_run_says_it_was_not_attached_twice(self, tmp_path):
+        (tmp_path / "p.toml").write_text(PROFILE.format(media=MEDIA + FILES))
+        (tmp_path / "in.csv").write_text(EPISODE_CSV)
+        (tmp_path / "listing.txt").write_text(LISTING)
+        _, records, said = convert(
+            tmp_path, media_fetcher=Fetching(ANSWERS), files_listing=str(tmp_path / "listing.txt"),
+        )
+        assert list(records["A talk"]["files"]["entries"]) == ["Episode.mp4"]
+        (summary,) = [line for line in said if line.startswith("media: ") and "attached;" in line]
+        assert "0 link(s) downloaded and attached" in summary
+        assert "1 downloaded but already among the record's files" in summary

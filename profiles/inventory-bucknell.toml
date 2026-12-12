@@ -199,7 +199,9 @@ cover_column = "upload_cover_image"
 # project's web site). `convert` asks each link what it is:
 #   - a file (a PDF), or a recording of a site yt-dlp can download from
 #     (Kaltura, YouTube): downloaded into the media cache and attached to the
-#     record as a file, beside its archive files;
+#     record as a file, beside its archive files. A download that is one of
+#     those archive files (the podcast episodes, two theses' films) is not
+#     attached a second time;
 #   - a web page, or a link that could not be reached or downloaded: not
 #     attached;
 #   - a link that answers 404, or a cell that holds no link: left out.
