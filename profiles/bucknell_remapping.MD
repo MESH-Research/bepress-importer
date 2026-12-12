@@ -380,7 +380,7 @@ four entries of the earlier list that were still open. Counts are of the
 | catch-all | `front_end_url` | the volume and issue of an article in the two student journals, read from the address Digital Commons gave the item, go to `journal:journal.volume` and `.issue` (63 records: `chr` 45, `humanities-review` 18) |
 | Every group | `authorN_fname`, `authorN_lname` | an author keyed as "Editorial" "Staff" is the organization "Editorial Staff", not a person (6 records of `humanities-review`) |
 | BU Press | `bu_type` | the page count goes to `imprint:imprint.pages` and the cell, whole, to `kcr:notes`; it is no longer a tag (91 records) |
-| Every group that has it | `comments` | on a row with no abstract, a comment in prose is the record's description and is no longer also a note (54 records, 46 of them in `fac_books`) |
+| Every group that has it, but for `fac_books` | `comments` | on a row with no abstract, a comment in prose is the record's description and is no longer also a note (8 records) |
 | Theses | `comments` | a cell that holds only the word "PUBLIC" is left out (52 honors theses) |
 | Every group | `multimedia_url` | a recording downloaded from the link is not attached when the record already has that file from the archive (21 records) |
 
@@ -421,12 +421,18 @@ groups do not overlap.
 description a row offers is the record's. A comment counts as one when it is
 prose of 200 characters or more, opens with no label ("Editors: …") and is
 not a short note on rights; the new `fallback_description` transform decides.
-Of the 85 rows with a comment and no abstract, 54 qualify. The other 31 stay
-notes: remarks such as "We do not have access to the full text online",
-alternate titles, one list of editors and one rights note. 697 records still
-have no description, and nothing in their rows to make one from. In the
-conference and colloquium groups a comment that reads as a rights statement
-is still the copyright first.
+Of the 85 rows with a comment and no abstract, 54 qualify, and 8 of them are
+given the comment as their description (`fac_journ` 3, `fac_pubs` 3, `books`
+1, `student-project-reports` 1). The other 46 are in `fac_books`, where the
+rule was taken out again on 13 December: read through, about 34 of those 46
+comments are the publisher's account of the whole book ("This volume brings
+together…", many ending "-- publisher"), and only about 12 describe the
+contribution itself. No rule tells the two apart reliably, so in that group
+a comment stays a note, as it was. The 31 that do not qualify stay notes
+too: remarks such as "We do not have access to the full text online",
+alternate titles, one list of editors and one rights note. In the conference
+and colloquium groups a comment that reads as a rights statement is still
+the copyright first.
 
 **"PUBLIC".** The word is a flag the batch load of 26 March 2012 left in the
 `comments` cell. `additional_description` takes `ignore`, a list of such

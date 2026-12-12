@@ -1420,7 +1420,6 @@ select = { column = "publication", values = ["fac_books"] }
   source = "abstract"
   target = "/metadata/description"
   transform = "strip_html"
-  append = true
 
   [[sheet.field]]
   source = "keywords"
@@ -1535,22 +1534,15 @@ select = { column = "publication", values = ["fac_books"] }
   transform = "identifier"
   args = { scheme = "url", doi_references = true, find_url = true, unproxy = ["ezproxy.bucknell.edu"] }
 
-  # a comment in prose is the record's description when the row has no
-  # abstract: the first description a row offers is the record's. A short
-  # remark, or any comment beside an abstract, is a note
-  [[sheet.field]]
-  source = "comments"
-  target = "/metadata/description"
-  transform = "fallback_description"
-  args = { unless_columns = ["abstract"] }
-  append = true
-
+  # a comment stays a note here, even on a row with no abstract. In the other
+  # groups such a comment is the record's description, but three in four of
+  # these are the publisher's account of the whole book ("This volume brings
+  # together…"), which is not a description of the contribution
   [[sheet.field]]
   source = "comments"
   target = "/metadata/additional_descriptions"
   transform = "additional_description"
   append = true
-  otherwise = true
 
   [[sheet.field]]
   source = "custom_citation"

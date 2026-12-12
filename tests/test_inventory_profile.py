@@ -1829,7 +1829,12 @@ class TestWhereDigitalCommonsListedAWork:
         }
 
 
-SECTIONS_WITH_COMMENTS = tuple(name for name in EVERY_SECTION if name != "bucknell-press")
+# bucknell-press has no comments column. In fac_books the comment is, three
+# times in four, the publisher's account of the whole book, not of the
+# contribution the record is: it stays a note there
+SECTIONS_WITH_COMMENTS = tuple(
+    name for name in EVERY_SECTION if name not in ("bucknell-press", "fac_books")
+)
 BLURB = (
     "Brings together twenty essays on how the river towns were settled, worked and "
     "remembered. The contributors draw on parish registers, company ledgers and oral "
@@ -1869,6 +1874,11 @@ class TestACommentThatDescribesTheWork:
         record = converted(profile, publication=publication, comments=REMARK)
         assert "description" not in record["metadata"]
         assert additional_descriptions(record) == [REMARK]
+
+    def test_a_comment_on_a_contribution_to_a_book_stays_a_note(self, profile):
+        record = converted(profile, publication="fac_books", comments=BLURB)
+        assert "description" not in record["metadata"]
+        assert additional_descriptions(record) == [BLURB]
 
     def test_where_the_description_column_is_the_abstract_it_stays_a_note(self, profile):
         record = converted(
