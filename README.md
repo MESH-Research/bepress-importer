@@ -1162,7 +1162,11 @@ name: a title or a degree is left out, a suffix is kept apart, a cell that
 says only "N/A" names nobody and a name an earlier column gave is not given
 twice), journal/imprint column groups →
 `journal:journal` / `imprint:imprint` custom fields (page, volume and issue
-cells that hold remarks instead of numbers are left out and reported).
+cells that hold remarks instead of numbers are left out and reported; with
+`unless = { column = "document_type", values = ["book_contribution"] }` under
+`[sheet.journal]` the journal leaves alone the rows whose column holds a
+listed value, so that fields with a matching `when` can say what such a row
+appeared in instead).
 
 ### Existing DOIs and publishers
 

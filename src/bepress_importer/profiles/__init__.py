@@ -79,6 +79,9 @@ class JournalMapping:
     issn: str | None = None
     pages_first: str | None = None
     pages_last: str | None = None
+    # rows the builder leaves alone: those whose column holds one of the
+    # values (a contribution to a book filed among the journal articles)
+    unless: RowSelect | None = None
 
 
 @dataclass(frozen=True)
@@ -441,6 +444,24 @@ def _parse_when(where: str, source: str, f_raw: dict) -> RowSelect | None:
     return RowSelect(column=w_raw["column"], values=tuple(str(v) for v in values))
 
 
+def _parse_unless(where: str, j_raw: dict) -> RowSelect | None:
+    if "unless" not in j_raw:
+        return None
+    u_raw = j_raw["unless"]
+    values = u_raw.get("values") if isinstance(u_raw, dict) else None
+    if (
+        not isinstance(u_raw, dict)
+        or not isinstance(u_raw.get("column"), str)
+        or not u_raw["column"]
+        or not isinstance(values, list)
+        or not values
+    ):
+        raise ProfileError(
+            f"{where}: 'unless' on the journal needs a 'column' and a non-empty 'values' list"
+        )
+    return RowSelect(column=u_raw["column"], values=tuple(str(v) for v in values))
+
+
 def _parse_otherwise(where: str, source: str, f_raw: dict) -> bool:
     otherwise = f_raw.get("otherwise", False)
     if not isinstance(otherwise, bool):
@@ -518,6 +539,7 @@ def _parse_sheet(
             issn=j_raw.get("issn"),
             pages_first=pages.get("first"),
             pages_last=pages.get("last"),
+            unless=_parse_unless(where, j_raw),
         )
 
     imprint = None

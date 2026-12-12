@@ -35,6 +35,7 @@ from bepress_importer.profiles import (
     FileSettings,
     MediaSettings,
     Profile,
+    RowSelect,
     SheetProfile,
 )
 from bepress_importer.readers import Table, Workbook
@@ -1044,7 +1045,7 @@ def _convert_sheet(
             if contributors:
                 # after any a field mapping has already named
                 set_pointer(record, "/metadata/contributors", contributors)
-        if sheet.journal:
+        if sheet.journal and not _left_alone(row, sheet.journal.unless):
             journal = build_journal(row, sheet.journal)
             if journal:
                 set_pointer(record, "/custom_fields/journal:journal", journal)
@@ -1105,6 +1106,11 @@ def _without_repeated_tags(tags: list[str]) -> list[str]:
     for tag in tags:
         first_spellings.setdefault(tag.casefold(), tag)
     return list(first_spellings.values())
+
+
+def _left_alone(row: dict[str, str], unless: RowSelect | None) -> bool:
+    """Whether a builder is to leave this row alone: its column holds a listed value."""
+    return unless is not None and row.get(unless.column, "").strip() in unless.values
 
 
 def _apply_resource_type(
