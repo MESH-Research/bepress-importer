@@ -1125,6 +1125,31 @@ class TestAdditionalDescriptionLabel:
         ]
 
 
+class TestAdditionalDescriptionIgnoresAFlag:
+    """A cell that holds only a housekeeping word ("PUBLIC", left by a batch
+    load) says nothing about the work."""
+
+    ARGS = MappingProxyType({"ignore": ["PUBLIC"]})
+
+    def test_a_cell_that_is_only_the_flag_is_left_out(self):
+        assert apply("additional_description", "PUBLIC", args=self.ARGS) is None
+
+    @pytest.mark.parametrize("cell", ["  PUBLIC ", "<p>PUBLIC</p>", "Public", "public"])
+    def test_however_the_flag_is_written(self, cell):
+        assert apply("additional_description", cell, args=self.ARGS) is None
+
+    def test_a_note_that_only_uses_the_word_is_kept(self):
+        note = "Given as a PUBLIC lecture in 2012."
+        assert apply("additional_description", note, args=self.ARGS) == [
+            {"description": note, "type": {"id": "other"}}
+        ]
+
+    def test_without_the_arg_the_word_is_a_note_like_any_other(self):
+        assert apply("additional_description", "PUBLIC") == [
+            {"description": "PUBLIC", "type": {"id": "other"}}
+        ]
+
+
 class TestTimestamp:
     def test_a_date_and_time_becomes_a_utc_timestamp(self):
         assert apply("timestamp", "2018-02-27 08:26:11") == "2018-02-27T08:26:11Z"

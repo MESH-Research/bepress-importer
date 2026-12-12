@@ -146,6 +146,20 @@ class TestThesesGroups:
         assert mapping.source == "concentration"
 
     @pytest.mark.parametrize("collection", ["masters_theses", "honors_theses"])
+    def test_a_comment_that_is_only_the_word_public_is_not_a_note(self, profile, collection):
+        record = converted(profile, publication=collection, comments="PUBLIC")
+        assert "additional_descriptions" not in record["metadata"]
+
+    @pytest.mark.parametrize("collection", ["masters_theses", "honors_theses"])
+    def test_any_other_comment_on_a_thesis_is_kept(self, profile, collection):
+        record = converted(
+            profile, publication=collection, comments="Not for PUBLIC release before 2014.",
+        )
+        assert [
+            note["description"] for note in record["metadata"]["additional_descriptions"]
+        ] == ["Not for PUBLIC release before 2014."]
+
+    @pytest.mark.parametrize("collection", ["masters_theses", "honors_theses"])
     def test_advisors_become_committee_members(self, profile, collection):
         contributors = block(profile, collection).contributors
         assert contributors.prefix == "advisor"

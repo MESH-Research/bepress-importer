@@ -832,6 +832,12 @@ def _describe_change(
             "of its own — used as the description"
         )
     if transform == "additional_description":
+        if value is None:
+            ignored = ", ".join(f'"{flag}"' for flag in args.get("ignore", []))
+            return (
+                f"the cell holds only a word the profile says is a flag, not a note "
+                f"({ignored}) — left out"
+            )
         return "HTML removed; stored as an additional description"
     if transform == "url":
         return f"not a valid http(s) URL — value omitted (as of {as_of})" \

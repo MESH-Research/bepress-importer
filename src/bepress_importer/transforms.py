@@ -344,12 +344,19 @@ def language_list(value: str, row: dict[str, str], args: dict) -> object | None:
     return [{"id": code} for code in codes if code] or None
 
 
+def is_ignored(text: str, args: dict) -> bool:
+    """True when the text is, whole, one of the values args.ignore lists."""
+    return text.strip().casefold() in {flag.casefold() for flag in args.get("ignore", [])}
+
+
 @transform("additional_description")
 def additional_description(value: str, row: dict[str, str], args: dict) -> object | None:
     """HTML-ish note → InvenioRDM additional_descriptions entry list.
-    args.label, when given, is written before the note ("Source: ...")."""
+    args.label, when given, is written before the note ("Source: ...").
+    A cell that holds nothing but one of args.ignore, whatever its case, is a
+    housekeeping flag and not a note: it is left out."""
     text = strip_html(value, row, {})
-    if not text:
+    if not text or is_ignored(text, args):
         return None
     if args.get("label"):
         text = f"{args['label']}: {text}"

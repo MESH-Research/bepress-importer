@@ -993,7 +993,9 @@ its check digit, is left out and reported), `doi_mention` (a DOI typed
 into some other cell), `publisher`, `rights_statement`,
 `misplaced_description`, `plain_text`, `split` (one separator or several;
 `keep` names a list of names that are not to be broken, see below),
-`strip_html`, `additional_description`, `url`, `embargo`, `language_list`,
+`strip_html`, `additional_description` (`label` is written before the note;
+a cell that is nothing but one of the words in `ignore`, such as a flag a
+batch load left behind, is left out), `url`, `embargo`, `language_list`,
 `license_url`, and for works that appeared inside a book: `name_list` (a
 free-text list of names, "A. Smith, B. Jones and C. Lee, editors", read into
 separate contributors with the role in `args.role`), `isbn` (the valid ISBN

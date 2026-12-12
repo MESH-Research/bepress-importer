@@ -527,10 +527,13 @@ select = { column = "publication", values = ["masters_theses"] }
   transform = "author_institution"
   args = { prefix = "author", max = 5, default = "Bucknell University" }
 
+  # "PUBLIC" alone is a flag the batch load of March 2012 left in the cell,
+  # not a note about the thesis
   [[sheet.field]]
   source = "comments"
   target = "/metadata/additional_descriptions"
   transform = "additional_description"
+  args = { ignore = ["PUBLIC"] }
 
   [[sheet.field]]
   source = "embargo_date"
@@ -651,10 +654,13 @@ select = { column = "publication", values = ["honors_theses"] }
   transform = "author_institution"
   args = { prefix = "author", max = 5, default = "Bucknell University" }
 
+  # "PUBLIC" alone is a flag the batch load of March 2012 left in the cell,
+  # not a note about the thesis
   [[sheet.field]]
   source = "comments"
   target = "/metadata/additional_descriptions"
   transform = "additional_description"
+  args = { ignore = ["PUBLIC"] }
 
   [[sheet.field]]
   source = "embargo_date"

@@ -387,3 +387,46 @@ class TestWhatBecameOfAnEmbargoDate:
 
     def test_no_reason_says_a_date_has_passed_when_it_has_not(self, tmp_path):
         assert "passed" not in self.changes(tmp_path)["nothing-to-hold"].reason
+
+
+FLAG_PROFILE = """
+[profile]
+name = "p"
+[defaults]
+record_id.column = "context_key"
+[[sheet]]
+match = "*"
+collection = "theses"
+[sheet.resource_type]
+constant = "textDocument-thesis"
+[[sheet.field]]
+source = "title"
+target = "/metadata/title"
+[[sheet.field]]
+source = "comments"
+target = "/metadata/additional_descriptions"
+transform = "additional_description"
+args = { ignore = ["PUBLIC"] }
+"""
+
+
+class TestACommentThatIsOnlyAFlag:
+    def changes(self, tmp_path):
+        path = tmp_path / "p.toml"
+        path.write_text(FLAG_PROFILE)
+        profile = load_profile(path, known_transforms=known_transforms())
+        rows = (
+            {"context_key": "flag", "title": "One", "comments": "PUBLIC"},
+            {"context_key": "note", "title": "Two", "comments": "<p>With thanks.</p>"},
+        )
+        table = Table(name="Inventory", columns=("context_key", "title", "comments"), rows=rows)
+        result = convert_workbook(Workbook(tables=(table,)), profile, as_of=AS_OF)
+        return {key: changes_for(result, key, "comments")[0] for key in ("flag", "note")}
+
+    def test_it_is_recorded_as_dropped(self, tmp_path):
+        assert self.changes(tmp_path)["flag"].action == "dropped"
+
+    def test_the_reason_is_not_the_one_given_for_a_note_that_was_kept(self, tmp_path):
+        changes = self.changes(tmp_path)
+        assert changes["flag"].reason != changes["note"].reason
+        assert "PUBLIC" in changes["flag"].reason
