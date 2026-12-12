@@ -518,3 +518,58 @@ class TestAVolumeReadOutOfAnAddress:
 
     def test_an_address_that_holds_no_number_is_not_a_loss(self, tmp_path):
         assert self.changes(tmp_path)["plain"] == []
+
+
+NOTE_PROFILE = """
+[profile]
+name = "p"
+[defaults]
+record_id.column = "context_key"
+[[sheet]]
+match = "*"
+collection = "books"
+[sheet.resource_type]
+constant = "textDocument-book"
+[[sheet.field]]
+source = "title"
+target = "/metadata/title"
+[[sheet.field]]
+source = "comments"
+target = "/metadata/description"
+transform = "fallback_description"
+args = { unless_columns = ["abstract"] }
+append = true
+[[sheet.field]]
+source = "abstract"
+target = "/metadata/description"
+append = true
+"""
+LONG_NOTE = (
+    "Brings together twenty essays on how the river towns were settled, worked and "
+    "remembered. The contributors draw on parish registers, company ledgers and oral "
+    "history to follow three families across four generations of the valley."
+)
+
+
+class TestACommentUsedAsTheDescription:
+    def changes(self, tmp_path):
+        path = tmp_path / "p.toml"
+        path.write_text(NOTE_PROFILE)
+        profile = load_profile(path, known_transforms=known_transforms())
+        rows = (
+            {"context_key": "bare", "title": "One", "comments": LONG_NOTE, "abstract": ""},
+            {"context_key": "abstracted", "title": "Two", "comments": LONG_NOTE,
+             "abstract": "About rivers."},
+        )
+        columns = ("context_key", "title", "comments", "abstract")
+        table = Table(name="Inventory", columns=columns, rows=rows)
+        result = convert_workbook(Workbook(tables=(table,)), profile, as_of=AS_OF)
+        return {key: changes_for(result, key, "comments") for key in ("bare", "abstracted")}
+
+    def test_the_log_says_why_the_comment_is_the_description(self, tmp_path):
+        (change,) = self.changes(tmp_path)["bare"]
+        assert (change.target, change.action) == ("/metadata/description", "transformed")
+        assert "no abstract" in change.reason
+
+    def test_a_comment_beside_an_abstract_is_not_logged_as_lost(self, tmp_path):
+        assert self.changes(tmp_path)["abstracted"] == []

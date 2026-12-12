@@ -991,7 +991,13 @@ ISBNs written in the cell are read out of it, each its own identifier, so
 one, and a cell without a valid ISBN, such as an ASIN or a number that fails
 its check digit, is left out and reported), `doi_mention` (a DOI typed
 into some other cell), `publisher`, `rights_statement`,
-`misplaced_description`, `plain_text`, `split` (one separator or several;
+`misplaced_description`, `fallback_description` (a note that describes the
+work is the record's description when none of `unless_columns`, the row's
+abstract, is filled: it must be prose of at least `min_length` characters,
+200 unless set, that opens with no label such as "Editors:" and is not a
+short note on rights; any other cell is passed over, for a later mapping
+marked `otherwise` to keep as a note), `plain_text`, `split` (one separator
+or several;
 `keep` names a list of names that are not to be broken, see below),
 `strip_html`, `additional_description` (`label` is written before the note;
 a cell that is nothing but one of the words in `ignore`, such as a flag a

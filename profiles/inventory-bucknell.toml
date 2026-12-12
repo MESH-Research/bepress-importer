@@ -383,11 +383,22 @@ select = { column = "publication", values = ["fac_journ"] }
   # Works cannot register a DOI without one)
   args = { statement_columns = ["pub_statement"], doi_columns = ["doi", "volnum", "issnum"], link_columns = ["pub_link", "download_url"], fallback = "Unspecified" }
 
+  # a comment in prose is the record's description when the row has no
+  # abstract: the first description a row offers is the record's. A short
+  # remark, or any comment beside an abstract, is a note
+  [[sheet.field]]
+  source = "comments"
+  target = "/metadata/description"
+  transform = "fallback_description"
+  args = { unless_columns = ["abstract"] }
+  append = true
+
   [[sheet.field]]
   source = "comments"
   target = "/metadata/additional_descriptions"
   transform = "additional_description"
   append = true
+  otherwise = true
 
   [[sheet.field]]
   source = "custom_citation"
@@ -465,6 +476,7 @@ select = { column = "publication", values = ["masters_theses"] }
   source = "abstract"
   target = "/metadata/description"
   transform = "strip_html"
+  append = true
 
   [[sheet.field]]
   source = "keywords"
@@ -530,6 +542,16 @@ select = { column = "publication", values = ["masters_theses"] }
   transform = "author_institution"
   args = { prefix = "author", max = 5, default = "Bucknell University" }
 
+  # a comment in prose is the record's description when the row has no
+  # abstract: the first description a row offers is the record's. A short
+  # remark, or any comment beside an abstract, is a note
+  [[sheet.field]]
+  source = "comments"
+  target = "/metadata/description"
+  transform = "fallback_description"
+  args = { unless_columns = ["abstract"] }
+  append = true
+
   # "PUBLIC" alone is a flag the batch load of March 2012 left in the cell,
   # not a note about the thesis
   [[sheet.field]]
@@ -537,6 +559,7 @@ select = { column = "publication", values = ["masters_theses"] }
   target = "/metadata/additional_descriptions"
   transform = "additional_description"
   args = { ignore = ["PUBLIC"] }
+  otherwise = true
 
   [[sheet.field]]
   source = "embargo_date"
@@ -592,6 +615,7 @@ select = { column = "publication", values = ["honors_theses"] }
   source = "abstract"
   target = "/metadata/description"
   transform = "strip_html"
+  append = true
 
   [[sheet.field]]
   source = "keywords"
@@ -657,6 +681,16 @@ select = { column = "publication", values = ["honors_theses"] }
   transform = "author_institution"
   args = { prefix = "author", max = 5, default = "Bucknell University" }
 
+  # a comment in prose is the record's description when the row has no
+  # abstract: the first description a row offers is the record's. A short
+  # remark, or any comment beside an abstract, is a note
+  [[sheet.field]]
+  source = "comments"
+  target = "/metadata/description"
+  transform = "fallback_description"
+  args = { unless_columns = ["abstract"] }
+  append = true
+
   # "PUBLIC" alone is a flag the batch load of March 2012 left in the cell,
   # not a note about the thesis
   [[sheet.field]]
@@ -664,6 +698,7 @@ select = { column = "publication", values = ["honors_theses"] }
   target = "/metadata/additional_descriptions"
   transform = "additional_description"
   args = { ignore = ["PUBLIC"] }
+  otherwise = true
 
   [[sheet.field]]
   source = "embargo_date"
@@ -713,6 +748,7 @@ select = { column = "publication", values = ["books"] }
   source = "abstract"
   target = "/metadata/description"
   transform = "strip_html"
+  append = true
 
   [[sheet.field]]
   source = "keywords"
@@ -783,10 +819,21 @@ select = { column = "publication", values = ["books"] }
   transform = "related_identifier"
   args = { scheme = "url", relation = "isdescribedby" }
 
+  # a comment in prose is the record's description when the row has no
+  # abstract: the first description a row offers is the record's. A short
+  # remark, or any comment beside an abstract, is a note
+  [[sheet.field]]
+  source = "comments"
+  target = "/metadata/description"
+  transform = "fallback_description"
+  args = { unless_columns = ["abstract"] }
+  append = true
+
   [[sheet.field]]
   source = "comments"
   target = "/metadata/additional_descriptions"
   transform = "additional_description"
+  otherwise = true
 
   # the day the work was first deposited in Digital Commons is the day the
   # record was made
@@ -961,6 +1008,7 @@ select = { column = "publication", values = ["bucknell_digital_scholarship"] }
   source = "abstract"
   target = "/metadata/description"
   transform = "strip_html"
+  append = true
 
   [[sheet.field]]
   source = "keywords"
@@ -1015,11 +1063,22 @@ select = { column = "publication", values = ["bucknell_digital_scholarship"] }
   transform = "joined"
   args = { also_columns = ["department2"], sep = "|" }
 
+  # a comment in prose is the record's description when the row has no
+  # abstract: the first description a row offers is the record's. A short
+  # remark, or any comment beside an abstract, is a note
+  [[sheet.field]]
+  source = "comments"
+  target = "/metadata/description"
+  transform = "fallback_description"
+  args = { unless_columns = ["abstract"] }
+  append = true
+
   [[sheet.field]]
   source = "comments"
   target = "/metadata/additional_descriptions"
   transform = "additional_description"
   append = true
+  otherwise = true
 
   [[sheet.field]]
   source = "custom_citation"
@@ -1081,6 +1140,7 @@ select = { column = "publication", values = ["dssrf"] }
   source = "abstract"
   target = "/metadata/description"
   transform = "strip_html"
+  append = true
 
   [[sheet.field]]
   source = "keywords"
@@ -1124,11 +1184,22 @@ select = { column = "publication", values = ["dssrf"] }
   source = "publications_collected_into"
   target = "/custom_fields/kcr:notes"
 
+  # a comment in prose is the record's description when the row has no
+  # abstract: the first description a row offers is the record's. A short
+  # remark, or any comment beside an abstract, is a note
+  [[sheet.field]]
+  source = "comments"
+  target = "/metadata/description"
+  transform = "fallback_description"
+  args = { unless_columns = ["abstract"] }
+  append = true
+
   [[sheet.field]]
   source = "comments"
   target = "/metadata/additional_descriptions"
   transform = "additional_description"
   append = true
+  otherwise = true
 
   [[sheet.field]]
   source = "custom_citation"
@@ -1190,6 +1261,7 @@ select = { column = "publication", values = ["bucknell-occupied"] }
   source = "abstract"
   target = "/metadata/description"
   transform = "strip_html"
+  append = true
 
   [[sheet.field]]
   source = "keywords"
@@ -1238,10 +1310,21 @@ select = { column = "publication", values = ["bucknell-occupied"] }
   target = "/metadata/languages"
   transform = "language_list"
 
+  # a comment in prose is the record's description when the row has no
+  # abstract: the first description a row offers is the record's. A short
+  # remark, or any comment beside an abstract, is a note
+  [[sheet.field]]
+  source = "comments"
+  target = "/metadata/description"
+  transform = "fallback_description"
+  args = { unless_columns = ["abstract"] }
+  append = true
+
   [[sheet.field]]
   source = "comments"
   target = "/metadata/additional_descriptions"
   transform = "additional_description"
+  otherwise = true
 
   [[sheet.field]]
   source = "duration"
@@ -1337,6 +1420,7 @@ select = { column = "publication", values = ["fac_books"] }
   source = "abstract"
   target = "/metadata/description"
   transform = "strip_html"
+  append = true
 
   [[sheet.field]]
   source = "keywords"
@@ -1451,11 +1535,22 @@ select = { column = "publication", values = ["fac_books"] }
   transform = "identifier"
   args = { scheme = "url", doi_references = true, find_url = true, unproxy = ["ezproxy.bucknell.edu"] }
 
+  # a comment in prose is the record's description when the row has no
+  # abstract: the first description a row offers is the record's. A short
+  # remark, or any comment beside an abstract, is a note
+  [[sheet.field]]
+  source = "comments"
+  target = "/metadata/description"
+  transform = "fallback_description"
+  args = { unless_columns = ["abstract"] }
+  append = true
+
   [[sheet.field]]
   source = "comments"
   target = "/metadata/additional_descriptions"
   transform = "additional_description"
   append = true
+  otherwise = true
 
   [[sheet.field]]
   source = "custom_citation"
@@ -1540,6 +1635,7 @@ select = { column = "publication", values = ["fac_conf"] }
   source = "abstract"
   target = "/metadata/description"
   transform = "strip_html"
+  append = true
 
   [[sheet.field]]
   source = "keywords"
@@ -1638,6 +1734,17 @@ select = { column = "publication", values = ["fac_conf"] }
   source = "comments"
   target = "/metadata/copyright"
   transform = "rights_statement"
+  append = true
+  otherwise = true
+
+  # a comment in prose is the record's description when the row has no
+  # abstract: the first description a row offers is the record's. A short
+  # remark, or any comment beside an abstract, is a note
+  [[sheet.field]]
+  source = "comments"
+  target = "/metadata/description"
+  transform = "fallback_description"
+  args = { unless_columns = ["abstract"] }
   append = true
   otherwise = true
 
@@ -1750,6 +1857,7 @@ select = { column = "publication", values = ["fac_coll"] }
   source = "abstract"
   target = "/metadata/description"
   transform = "strip_html"
+  append = true
 
   [[sheet.field]]
   source = "keywords"
@@ -1848,6 +1956,17 @@ select = { column = "publication", values = ["fac_coll"] }
   source = "comments"
   target = "/metadata/copyright"
   transform = "rights_statement"
+  append = true
+  otherwise = true
+
+  # a comment in prose is the record's description when the row has no
+  # abstract: the first description a row offers is the record's. A short
+  # remark, or any comment beside an abstract, is a note
+  [[sheet.field]]
+  source = "comments"
+  target = "/metadata/description"
+  transform = "fallback_description"
+  args = { unless_columns = ["abstract"] }
   append = true
   otherwise = true
 
@@ -2032,6 +2151,7 @@ select = { column = "publication", values = ["fac_pubs"] }
   source = "abstract"
   target = "/metadata/description"
   transform = "strip_html"
+  append = true
 
   [[sheet.field]]
   source = "keywords"
@@ -2181,6 +2301,17 @@ select = { column = "publication", values = ["fac_pubs"] }
   append = true
   transform = "bare_link"
   args = { scheme = "url" }
+
+  # a comment in prose is the record's description when the row has no
+  # abstract: the first description a row offers is the record's. A short
+  # remark, or any comment beside an abstract, is a note
+  [[sheet.field]]
+  source = "comments"
+  target = "/metadata/description"
+  transform = "fallback_description"
+  args = { unless_columns = ["abstract"] }
+  append = true
+  otherwise = true
 
   [[sheet.field]]
   source = "comments"
@@ -2539,6 +2670,17 @@ require_columns = ["context_key", "state", "document_type"]
   transform = "strip_html"
   append = true
   when = { column = "publication", values = ["coal-region-student"] }
+
+  # a comment in prose is the record's description when the row has no
+  # abstract: the first description a row offers is the record's. A short
+  # remark, or any comment beside an abstract, is a note
+  [[sheet.field]]
+  source = "comments"
+  target = "/metadata/description"
+  transform = "fallback_description"
+  args = { unless_columns = ["abstract", "description"] }
+  append = true
+  otherwise = true
 
   [[sheet.field]]
   source = "comments"

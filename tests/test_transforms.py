@@ -1217,6 +1217,61 @@ class TestPathNumber:
         assert apply("path_number", address, args={"after": "vol"}) is None
 
 
+PROSE = (
+    "This essay examines how a playwright's theory of drama changed through the 1950s and "
+    "1960s. It follows her writings on self-determination, on the artist's responsibility to "
+    "the community, and on the theatre she hoped to see built."
+)
+
+
+class TestFallbackDescription:
+    """A note that describes the work is the record's description when the
+    row gives it no other."""
+
+    ARGS = MappingProxyType({"unless_columns": ["abstract", "description"]})
+
+    def test_prose_is_the_description_of_a_row_that_has_none(self):
+        row = {"abstract": "", "description": ""}
+        assert apply("fallback_description", f"<p>{PROSE}</p>", row, self.ARGS) == PROSE
+
+    @pytest.mark.parametrize("column", ["abstract", "description"])
+    def test_a_row_with_a_description_of_its_own_keeps_the_note_as_a_note(self, column):
+        row = {"abstract": "", "description": "", column: "<p>What the work is about.</p>"}
+        assert apply("fallback_description", PROSE, row, self.ARGS) is None
+
+    @pytest.mark.parametrize(
+        "remark",
+        [
+            "Co-Author: Jane Doe",
+            "We do not have access to the full text version of this article.",
+            "At the International Meeting of the Society, held at the University of Tartu, 2010.",
+        ],
+    )
+    def test_a_remark_is_not_a_description(self, remark):
+        assert apply("fallback_description", remark, {}, self.ARGS) is None
+
+    def test_how_long_a_description_must_be_can_be_set(self):
+        remark = "Final project for the 2018 summer research fellows programme."
+        assert apply("fallback_description", remark, {}, {"min_length": 40}) == remark
+
+    def test_a_note_on_rights_is_not_a_description(self):
+        note = (
+            "Author's Accepted Manuscript © 2020 Ada Lovelace, CC-BY-NC. First published in "
+            "Discrete Geometry in 2020, published by the Mathematical Society. Also available "
+            "from the preprint server, where the earlier versions of the paper are kept."
+        )
+        assert len(note) >= 200
+        assert apply("fallback_description", note, {}, self.ARGS) is None
+
+    def test_long_prose_that_happens_to_use_such_a_word_is_a_description(self):
+        prose = PROSE + " " + PROSE.replace("theatre", "public domain") + " " + PROSE
+        assert apply("fallback_description", prose, {}, self.ARGS) == prose
+
+    def test_a_list_under_a_label_is_not_a_description(self):
+        people = ", ".join(f"Person Number {n}, Example University" for n in range(1, 9))
+        assert apply("fallback_description", f"Editors: {people}.", {}, self.ARGS) is None
+
+
 class TestTimestamp:
     def test_a_date_and_time_becomes_a_utc_timestamp(self):
         assert apply("timestamp", "2018-02-27 08:26:11") == "2018-02-27T08:26:11Z"

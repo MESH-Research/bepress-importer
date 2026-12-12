@@ -1829,6 +1829,56 @@ class TestWhereDigitalCommonsListedAWork:
         }
 
 
+SECTIONS_WITH_COMMENTS = tuple(name for name in EVERY_SECTION if name != "bucknell-press")
+BLURB = (
+    "Brings together twenty essays on how the river towns were settled, worked and "
+    "remembered. The contributors draw on parish registers, company ledgers and oral "
+    "history to follow three families across four generations of the valley."
+)
+REMARK = "We do not have access to the full text online."
+
+
+def additional_descriptions(record):
+    return [note["description"] for note in record["metadata"].get("additional_descriptions", [])]
+
+
+class TestACommentThatDescribesTheWork:
+    """The first description a row offers is the record's description: a
+    comment in prose is, where the row has no abstract."""
+
+    @pytest.mark.parametrize("publication", SECTIONS_WITH_COMMENTS)
+    def test_it_is_the_description_of_a_record_that_has_no_abstract(self, profile, publication):
+        record = converted(profile, publication=publication, comments=f"<p>{BLURB}</p>")
+        assert record["metadata"]["description"] == BLURB
+
+    @pytest.mark.parametrize("publication", SECTIONS_WITH_COMMENTS)
+    def test_it_is_not_then_given_a_second_time_as_a_note(self, profile, publication):
+        record = converted(profile, publication=publication, comments=BLURB)
+        assert BLURB not in additional_descriptions(record)
+
+    @pytest.mark.parametrize("publication", SECTIONS_WITH_COMMENTS)
+    def test_beside_an_abstract_it_stays_a_note(self, profile, publication):
+        record = converted(
+            profile, publication=publication, comments=BLURB, abstract="<p>About rivers.</p>",
+        )
+        assert record["metadata"]["description"] == "About rivers."
+        assert additional_descriptions(record) == [BLURB]
+
+    @pytest.mark.parametrize("publication", SECTIONS_WITH_COMMENTS)
+    def test_a_remark_is_a_note_and_the_record_has_no_description(self, profile, publication):
+        record = converted(profile, publication=publication, comments=REMARK)
+        assert "description" not in record["metadata"]
+        assert additional_descriptions(record) == [REMARK]
+
+    def test_where_the_description_column_is_the_abstract_it_stays_a_note(self, profile):
+        record = converted(
+            profile, publication="art-faculty-exhibitions", comments=BLURB,
+            description="Works on paper.",
+        )
+        assert record["metadata"]["description"] == "Works on paper."
+        assert additional_descriptions(record) == [BLURB]
+
+
 class TestAuthorsAddresses:
     @pytest.mark.parametrize("publication", EVERY_SECTION)
     def test_an_authors_address_is_an_identifier_of_theirs(self, profile, publication):

@@ -496,6 +496,32 @@ def misplaced_description(value: str, row: dict[str, str], args: dict) -> object
     return text
 
 
+_LABELLED_RE = re.compile(r"[A-Z][A-Za-z' -]{0,30}:\s")
+
+
+@transform("fallback_description", opportunistic=True)
+def fallback_description(value: str, row: dict[str, str], args: dict) -> object | None:
+    """A note that describes the work, used as the record's description when
+    the row gives it no other.
+
+    Yields the text, markup removed, only when none of args.unless_columns
+    (the row's abstract) has content and the text reads as a description:
+    it is long enough to be prose and not a remark (args.min_length, default
+    200 characters), it does not open with a label ("Editors: …",
+    "Alternate title: …"), and it is not a short note on rights.
+    """
+    if any(row.get(column, "").strip() for column in args.get("unless_columns", [])):
+        return None
+    text = strip_html(value, row, {})
+    if not text or len(text) < args.get("min_length", 200):
+        return None
+    if _LABELLED_RE.match(text):
+        return None
+    if len(text) <= _STATEMENT_LENGTH and _RIGHTS_WORDS.search(text):
+        return None
+    return text
+
+
 _ANY_TAG_RE = re.compile(r"</?[a-zA-Z][^>]*>")
 _INLINE_TAG_RE = re.compile(
     r"</?(?:em|i|b|u|strong|sub|sup|span|small|font|a|cite|code)\b[^>]*>", re.IGNORECASE

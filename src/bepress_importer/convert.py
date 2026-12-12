@@ -831,6 +831,11 @@ def _describe_change(
             "descriptive text found in a rights column, and the record has no abstract "
             "of its own — used as the description"
         )
+    if transform == "fallback_description":
+        return (
+            "a note that describes the work, and the record has no abstract of its "
+            "own — used as the description"
+        )
     if transform == "additional_description":
         if value is None:
             ignored = ", ".join(f'"{flag}"' for flag in args.get("ignore", []))
