@@ -917,3 +917,73 @@ name = "Franz Steiner Verlag"
 statement = ["Franz Steiner Verlag"]
 doi_prefixes = ["10.25162"]
 hosts = ["steiner-verlag.de"]
+
+# ------------------------------------------------------- record labels
+# a recording's label is its publisher. It is named in words where the work
+# is said to have come out, or in its citation
+[[publisher]]
+name = "New World Records"
+statement = ["New World Records"]
+
+[[publisher]]
+name = "Bright Shiny Things"
+statement = ["Bright Shiny Things"]
+
+[[publisher]]
+name = "Sono Luminus"
+statement = ["Sono Luminus"]
+
+[[publisher]]
+name = "Albany Records"
+statement = ["Albany Records"]
+hosts = ["albanyrecords.com"]
+
+# ------------------------------------ magazines and small society journals
+# each prefix is the one its registrant has at Crossref, and each host is
+# the publisher's own site
+[[publisher]]
+name = "ROAR Magazine"
+statement = ["ROAR Magazine"]
+hosts = ["roarmag.org"]
+
+[[publisher]]
+name = "EvoS Consortium"
+hosts = ["evostudies.org"]
+
+[[publisher]]
+name = "Caltech Library"
+doi_prefixes = ["10.17912"]
+hosts = ["micropublication.org"]
+
+[[publisher]]
+name = "Theta Foundation"
+doi_prefixes = ["10.7900"]
+hosts = ["mathjournals.org"]
+
+[[publisher]]
+name = "New England Botanical Society"
+doi_prefixes = ["10.3119"]
+
+[[publisher]]
+name = "International Society for Human Ethology"
+doi_prefixes = ["10.22330"]
+
+[[publisher]]
+name = "Southern Appalachian Botanical Society"
+hosts = ["castaneajournal.com"]
+
+[[publisher]]
+name = "Ammons Scientific"
+doi_prefixes = ["10.2466"]
+
+[[publisher]]
+name = "The Ohio State University Libraries"
+doi_prefixes = ["10.18061"]
+
+[[publisher]]
+name = "Scientific Journal Publishers"
+doi_prefixes = ["10.2224"]
+
+[[publisher]]
+name = "Natural Areas Association"
+doi_prefixes = ["10.3375"]

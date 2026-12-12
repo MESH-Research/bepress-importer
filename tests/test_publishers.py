@@ -48,6 +48,11 @@ class TestPublisherFromStatement:
             ("Copyright © 2010 American Physical Society", "American Physical Society"),
             ("© ASCE", "American Society of Civil Engineers"),
             ("The final publication is available at www.springerlink.com", "Springer"),
+            ("Compact disc, New World Records 80999 (with a companion book)", "New World Records"),
+            ("Bright Shiny Things", "Bright Shiny Things"),
+            ("Sono Luminus (recording label)", "Sono Luminus"),
+            ("Albany Records TROY 9999", "Albany Records"),
+            ("First published in ROAR Magazine", "ROAR Magazine"),
         ],
     )
     def test_statement_naming_a_publisher_identifies_it(self, statement, publisher):
@@ -103,6 +108,14 @@ class TestPublisherFromDoi:
             ("10.1002/ajb2.1765", "Wiley"),
             ("10.1111/russ.12239", "Wiley"),
             ("10.1007/s10479-020-03709-2", "Springer"),
+            ("10.17912/micropub.biology.999999", "Caltech Library"),
+            ("10.7900/jot.2099jan01.9999", "Theta Foundation"),
+            ("10.3119/99-99", "New England Botanical Society"),
+            ("10.22330/heb/999/001-010", "International Society for Human Ethology"),
+            ("10.2466/99.99.PR0.999.9.1-9", "Ammons Scientific"),
+            ("10.18061/emr.v99i1.9999", "The Ohio State University Libraries"),
+            ("10.2224/sbp.2099.99.9.999", "Scientific Journal Publishers"),
+            ("10.3375/099.099.0199", "Natural Areas Association"),
         ],
     )
     def test_registrant_prefix_identifies_the_publisher(self, doi, publisher):
@@ -132,6 +145,12 @@ class TestPublisherFromLink:
             ("https://besjournals.onlinelibrary.wiley.com/doi/full/10.1111/1365-2435.13228", "Wiley"),
             ("https://ieeexplore.ieee.org/document/1234567", "IEEE"),
             ("HTTP://LINK.SPRINGER.COM/article/10.1007/s11407-014-9161-y", "Springer"),
+            ("https://roarmag.org/essays/an-essay/", "ROAR Magazine"),
+            ("https://www.albanyrecords.com/catalog/troy9999/", "Albany Records"),
+            ("https://evostudies.org/evos-journal/an-article/", "EvoS Consortium"),
+            ("https://www.micropublication.org/journals/biology/micropub-biology-999999", "Caltech Library"),
+            ("http://www.mathjournals.org/jot/2099-099-001/2099-099-001-001.html", "Theta Foundation"),
+            ("https://castaneajournal.com/an-issue/", "Southern Appalachian Botanical Society"),
         ],
     )
     def test_publisher_platform_identifies_the_publisher(self, link, publisher):
