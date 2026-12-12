@@ -59,6 +59,7 @@ from bepress_importer.transforms import (
     names_a_series,
     names_an_asin,
     publisher_evidence,
+    reads_as_venue,
 )
 
 
@@ -940,6 +941,22 @@ def _describe_change(
         if value is None:
             return "no page count in this cell — value omitted"
         return "the number of pages read out of the cell"
+    if transform == "event_venue":
+        if args.get("part") == "curators":
+            return (
+                "the people the cell says curated the event — recorded with the role "
+                f"{args.get('role')!r}"
+            )
+        if not reads_as_venue(raw):
+            return (
+                "the cell does not read as dates, a venue and its place — kept whole "
+                "as the event's place"
+            )
+        return {
+            "dates": "the dates of the event read out of the cell",
+            "title": "the name of the venue read out of the cell — recorded as the event's title",
+            "place": "the place of the event read out of the cell",
+        }[args["part"]]
     return f"transform {transform!r} applied"
 
 

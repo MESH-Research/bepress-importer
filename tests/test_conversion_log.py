@@ -658,3 +658,85 @@ class TestALinkRepairedByLeavingOutItsTitle:
 
     def test_a_link_kept_as_written_is_not_said_to_have_been_repaired(self, tmp_path):
         assert all("spaces" not in c.reason for c in self.reasons(tmp_path)["clean"])
+
+
+VENUE_PROFILE = """
+[profile]
+name = "p"
+[defaults]
+record_id.column = "context_key"
+[[sheet]]
+match = "*"
+collection = "exhibitions"
+[sheet.resource_type]
+constant = "other-event"
+[[sheet.field]]
+source = "title"
+target = "/metadata/title"
+[[sheet.field]]
+source = "venue"
+target = "/custom_fields/meeting:meeting/dates"
+transform = "event_venue"
+args = { part = "dates" }
+[[sheet.field]]
+source = "venue"
+target = "/custom_fields/meeting:meeting/title"
+transform = "event_venue"
+args = { part = "title" }
+[[sheet.field]]
+source = "venue"
+target = "/custom_fields/meeting:meeting/place"
+transform = "event_venue"
+args = { part = "place" }
+[[sheet.field]]
+source = "venue"
+target = "/metadata/contributors"
+transform = "event_venue"
+args = { part = "curators", role = "organizer" }
+"""
+
+
+class TestAVenueSpreadOverTheEvent:
+    def changes(self, tmp_path):
+        path = tmp_path / "p.toml"
+        path.write_text(VENUE_PROFILE)
+        profile = load_profile(path, known_transforms=known_transforms())
+        rows = (
+            {"context_key": "read", "title": "One", "venue": (
+                "May 28-June 20, 2014, exhibition curated by Petra Lindqvist. Quarry Lane "
+                "Gallery, Eastmere, Vermont."
+            )},
+            {"context_key": "named", "title": "Two", "venue": "Quarry Lane Gallery"},
+            {"context_key": "whole", "title": "Three", "venue": (
+                "Quarry Lane Gallery, Eastmere, Vermont, press release"
+            )},
+        )
+        table = Table(name="Inventory", columns=("context_key", "title", "venue"), rows=rows)
+        result = convert_workbook(Workbook(tables=(table,)), profile, as_of=AS_OF)
+        return {
+            key: {change.target.rsplit("/", 1)[-1]: change
+                  for change in changes_for(result, key, "venue")}
+            for key in ("read", "named", "whole")
+        }
+
+    def test_the_log_says_what_each_part_of_the_cell_is(self, tmp_path):
+        read = self.changes(tmp_path)["read"]
+        assert sorted(read) == ["contributors", "dates", "place", "title"]
+        assert read["dates"].result == "2014-05-28/2014-06-20"
+        assert "dates" in read["dates"].reason
+        assert read["title"].result == "Quarry Lane Gallery"
+        assert "name of the venue" in read["title"].reason
+        assert read["place"].result == "Eastmere, Vermont"
+        assert "place" in read["place"].reason
+        assert "'organizer'" in read["contributors"].reason
+
+    def test_parts_the_cell_does_not_have_are_not_logged_as_lost(self, tmp_path):
+        named = self.changes(tmp_path)["named"]
+        assert sorted(named) == ["title"]
+        assert named["title"].action == "transformed"
+
+    def test_the_log_says_a_cell_that_cannot_be_told_apart_is_kept_whole(self, tmp_path):
+        whole = self.changes(tmp_path)["whole"]
+        assert sorted(whole) == ["place"]
+        assert whole["place"].result == "Quarry Lane Gallery, Eastmere, Vermont, press release"
+        assert "kept whole" in whole["place"].reason

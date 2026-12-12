@@ -1464,3 +1464,234 @@ class TestNameListOfUnnamedPeople:
         found = apply("name_list", cell, args={"role": "speaker"})
         assert [entry["person_or_org"]["name"] for entry in found] == names
         assert all(entry["person_or_org"]["type"] == "personal" for entry in found)
+
+
+def venue(cell):
+    """The event's dates, title and place as the cell gives them."""
+    return tuple(
+        apply("event_venue", cell, args={"part": part}) for part in ("dates", "title", "place")
+    )
+
+
+def curators(cell, role="organizer"):
+    found = apply("event_venue", cell, args={"part": "curators", "role": role})
+    return found and [(entry["person_or_org"]["name"], entry["role"]["id"]) for entry in found]
+
+
+class TestEventVenue:
+    @pytest.mark.parametrize(
+        "cell, dates",
+        [
+            ("April 3 - 19, 2015, Lantern Works, Port Halden, Oregon.", "2015-04-03/2015-04-19"),
+            ("April 3-19, 2015, Lantern Works, Port Halden, Oregon.", "2015-04-03/2015-04-19"),
+            ("April 3 \u2013 19, 2015, Lantern Works, Port Halden, Oregon.", "2015-04-03/2015-04-19"),
+            ("April 3 to 19, 2015, Lantern Works, Port Halden, Oregon.", "2015-04-03/2015-04-19"),
+            ("May 28-June 20, 2014, Lantern Works, Port Halden, Oregon.", "2014-05-28/2014-06-20"),
+            ("May 28 - June 20, 2014, Lantern Works, Port Halden", "2014-05-28/2014-06-20"),
+            ("November 30, 2016-January 8, 2017, Lantern Works", "2016-11-30/2017-01-08"),
+            ("Sept. 4-28, 2012, Lantern Works, Port Halden, Oregon", "2012-09-04/2012-09-28"),
+            ("June 9, 2016, Lantern Works, Port Halden, Oregon.", "2016-06-09"),
+            ("June 9, 2016 Lantern Works, Port Halden, Oregon.", "2016-06-09"),
+        ],
+    )
+    def test_a_date_or_a_range_with_a_year_is_written_as_edtf(self, cell, dates):
+        assert apply("event_venue", cell, args={"part": "dates"}) == dates
+
+    def test_the_name_after_the_dates_is_the_title_and_the_rest_is_the_place(self):
+        assert venue("April 3 - 19, 2015, Lantern Works, Port Halden, Oregon.") == (
+            "2015-04-03/2015-04-19", "Lantern Works", "Port Halden, Oregon",
+        )
+
+    def test_a_year_alone_stays_a_year(self):
+        assert venue("2009 The Glass Shed, Marlow Bay, Maine.") == (
+            "2009", "The Glass Shed", "Marlow Bay, Maine",
+        )
+
+    def test_a_range_with_no_year_is_kept_as_written(self):
+        assert venue("July 2-18, Saltbox Gallery, Wren Harbor, Maine.") == (
+            "July 2-18", "Saltbox Gallery", "Wren Harbor, Maine",
+        )
+
+    @pytest.mark.parametrize(
+        "cell, dates",
+        [
+            ("February 30, 2015, Saltbox Gallery, Wren Harbor", "February 30, 2015"),
+            ("June 20 - May 28, 2014, Saltbox Gallery, Wren Harbor", "June 20 - May 28, 2014"),
+        ],
+    )
+    def test_dates_that_cannot_be_are_kept_as_written(self, cell, dates):
+        assert venue(cell) == (dates, "Saltbox Gallery", "Wren Harbor")
+
+    def test_a_name_with_no_date_is_the_title(self):
+        assert venue("Saltbox Gallery") == (None, "Saltbox Gallery", None)
+
+    def test_a_name_and_a_town_with_no_date(self):
+        assert venue("Saltbox Gallery, Wren Harbor, ME") == (
+            None, "Saltbox Gallery", "Wren Harbor, ME",
+        )
+
+    def test_a_number_that_opens_a_name_is_not_a_year(self):
+        assert venue("1164 Gallery, Wren Harbor, Maine") == (
+            None, "1164 Gallery", "Wren Harbor, Maine",
+        )
+
+    @pytest.mark.parametrize(
+        "cell",
+        [
+            "April 3 - 19, 2015 exhibition at Lantern Works, Port Halden, Oregon.",
+            "April 3 - 19, 2015, solo show at Lantern Works, Port Halden, Oregon.",
+            "April 3 - 19, 2015 group exhibition, Lantern Works, Port Halden, Oregon.",
+            (
+                "April 3 - 19, 2015, exhibition curated by Petra Lindqvist, Lantern Works, "
+                "Port Halden, Oregon."
+            ),
+            (
+                "April 3 - 19, 2015, group show curated by Imogen R. Vale and Tobias Achterberg. "
+                "Lantern Works, Port Halden, Oregon."
+            ),
+            (
+                "April 3 - 19, 2015, curated by Dr. Petra Lindqvist. Lantern Works, Port Halden, "
+                "Oregon."
+            ),
+        ],
+    )
+    def test_words_that_say_it_was_an_exhibition_or_who_curated_it_are_no_part_of_the_name(
+        self, cell
+    ):
+        assert venue(cell) == ("2015-04-03/2015-04-19", "Lantern Works", "Port Halden, Oregon")
+
+    def test_a_name_may_hold_small_joining_words_and_an_abbreviation(self):
+        assert venue("Chapel Galleries at St. Aldric College of Art & Design, Dunmore, Iowa") == (
+            None, "Chapel Galleries at St. Aldric College of Art & Design", "Dunmore, Iowa",
+        )
+
+    def test_a_full_stop_that_belongs_to_the_place_is_kept(self):
+        assert venue("Tin Roof Arts, Washington, D.C.") == (
+            None, "Tin Roof Arts", "Washington, D.C.",
+        )
+
+    @pytest.mark.parametrize(
+        "cell",
+        [
+            # captions of links run on after the place
+            "April 3 - 19, 2015, Lantern Works, Port Halden, Oregon, press release.",
+            (
+                "April 3 - 19, 2015 exhibition at Lantern Works, Port Halden, Oregon Lantern Works "
+                "exhibit description Petra Lindqvist video"
+            ),
+            "April 3 - 19, 2015, Lantern Works, Port Halden, Oregon. Lantern Works Postcard",
+            # more than one event, or more than one venue
+            (
+                "June 9, 2016 art event curated by Petra Lindqvist. June 12-30 exhibition at "
+                "Lantern Works, Port Halden, Oregon."
+            ),
+            "Lantern Works, Port Halden, May 1-9, 2015, Saltbox Gallery, Wren Harbor",
+            "Lantern Works, Port Halden, May 1-9, Saltbox Gallery, Wren Harbor",
+            "Lantern Works, Port Halden, 2015, Saltbox Gallery, Wren Harbor",
+            "Lantern Works, Port Halden; Saltbox Gallery, Wren Harbor",
+            "The installation has been shown in the following venues",
+            # a name glossed in brackets, with no comma before the town
+            "LWK (Lantern Works Kollektiv) Port Halden, Norway",
+            # who curated it written after the place
+            (
+                "Lantern Works, Port Halden, OR. curated by Petra Lindqvist & Tobias Achterberg, "
+                "Video"
+            ),
+            "Lantern Works, Port Halden, Curated by Petra Lindqvist",
+            # a clause that names nobody, a date with nothing after it, an empty part
+            "April 3 - 19, 2015, exhibition curated by the artists, Lantern Works, Port Halden",
+            "April 3 - 19, 2015.",
+            "Lantern Works,, Port Halden",
+            "Lantern Works, and Saltbox Gallery, Wren Harbor",
+        ],
+    )
+    def test_a_cell_that_does_not_read_as_dates_name_and_place_is_kept_whole_as_the_place(
+        self, cell
+    ):
+        assert venue(cell) == (None, None, cell)
+
+    def test_markup_is_removed_from_a_cell_kept_whole(self):
+        cell = '<p>Shown twice; see the <a href="https://example.org/a">press release</a></p>'
+        assert venue(cell) == (None, None, "Shown twice; see the press release")
+
+    def test_markup_is_removed_before_the_cell_is_read(self):
+        assert venue("<p>Saltbox Gallery, <em>Wren Harbor</em>, Maine</p>") == (
+            None, "Saltbox Gallery", "Wren Harbor, Maine",
+        )
+
+
+class TestEventVenueCurators:
+    def test_the_people_named_after_curated_by_are_contributors(self):
+        cell = (
+            "May 28-June 20, 2014, exhibition curated by Imogen R. Vale and Tobias Achterberg. "
+            "Quarry Lane Gallery, Eastmere, Vermont."
+        )
+        assert apply("event_venue", cell, args={"part": "curators", "role": "organizer"}) == [
+            {
+                "person_or_org": {
+                    "type": "personal", "name": "Vale, Imogen R.",
+                    "given_name": "Imogen R.", "family_name": "Vale",
+                },
+                "role": {"id": "organizer"},
+            },
+            {
+                "person_or_org": {
+                    "type": "personal", "name": "Achterberg, Tobias",
+                    "given_name": "Tobias", "family_name": "Achterberg",
+                },
+                "role": {"id": "organizer"},
+            },
+        ]
+
+    def test_the_role_is_the_one_the_profile_names(self):
+        cell = "Curated by Petra Lindqvist, Quarry Lane Gallery, Eastmere"
+        assert curators(cell, role="other") == [("Lindqvist, Petra", "other")]
+
+    def test_a_comma_ends_the_names(self):
+        cell = "June 9, 2016, group show curated by Petra Lindqvist, Quarry Lane Gallery, Eastmere."
+        assert curators(cell) == [("Lindqvist, Petra", "organizer")]
+
+    def test_a_title_before_a_name_does_not_end_the_names(self):
+        cell = "June 9, 2016, curated by Dr. Petra Lindqvist. Quarry Lane Gallery, Eastmere."
+        assert curators(cell) == [("Lindqvist, Petra", "organizer")]
+
+    @pytest.mark.parametrize(
+        "cell",
+        [
+            (
+                "Quarry Lane Gallery, Eastmere, VT. curated by Petra Lindqvist & Tobias Achterberg, "
+                "Video"
+            ),
+            (
+                "June 9, 2016 art event curated by Petra Lindqvist and Tobias Achterberg. June 12-30 "
+                "exhibition at Quarry Lane Gallery, Eastmere, Vermont. Curator's website"
+            ),
+            "Shown twice (curated by Petra Lindqvist & Tobias Achterberg)",
+        ],
+    )
+    def test_curators_are_found_in_a_cell_that_is_otherwise_kept_whole(self, cell):
+        assert venue(cell)[:2] == (None, None)
+        assert curators(cell) == [
+            ("Lindqvist, Petra", "organizer"), ("Achterberg, Tobias", "organizer"),
+        ]
+
+    def test_someone_who_curated_both_events_of_a_cell_is_named_once(self):
+        cell = (
+            "June 9, 2016 art event curated by Petra Lindqvist. June 12-30 exhibition curated by "
+            "Petra Lindqvist and Tobias Achterberg, Quarry Lane Gallery, Eastmere, Vermont."
+        )
+        assert curators(cell) == [
+            ("Lindqvist, Petra", "organizer"), ("Achterberg, Tobias", "organizer"),
+        ]
+
+    @pytest.mark.parametrize(
+        "cell",
+        [
+            "April 3 - 19, 2015, Lantern Works, Port Halden, Oregon.",
+            "Saltbox Gallery",
+            "April 3 - 19, 2015, exhibition curated by the artists, Lantern Works, Port Halden",
+            "Lantern Works, Port Halden, curated by",
+        ],
+    )
+    def test_a_cell_that_names_no_curator_gives_none(self, cell):
+        assert curators(cell) is None

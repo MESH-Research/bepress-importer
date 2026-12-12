@@ -810,3 +810,164 @@ def places(value: str, row: dict[str, str], args: dict) -> object | None:
     often written "town, state")."""
     names = [" ".join(part.split()) for part in value.split(args.get("sep", ";"))]
     return [{"place": name} for name in dict.fromkeys(names) if name] or None
+
+
+_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+_MONTH = (
+    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|"
+    r"sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?"
+)
+_DAY = r"\d{1,2}(?!\w)"
+_YEAR = r"(?:1[89]|20)\d\d(?!\w)"
+# "April 3, 2015", "April 3 - 19, 2015", "April 3-May 2, 2015", "April 3 - 19", "2015"
+_EVENT_DATES_RE = re.compile(
+    rf"(?P<month>{_MONTH})\s+(?P<day>{_DAY})(?:,?\s*(?P<year>{_YEAR}))?"
+    rf"(?:\s*(?:[-\u2013\u2014]|to\b)\s*(?:(?P<last_month>{_MONTH})\s+)?(?P<last_day>{_DAY})"
+    rf"(?:,?\s*(?P<last_year>{_YEAR}))?)?"
+    rf"|(?P<only_year>{_YEAR})",
+    re.IGNORECASE,
+)
+_SHOW = r"(?:(?:group|solo|art)\s+)?(?:exhibition|exhibit|show|event)"
+# words between the dates and the name that say what was held, or who curated it
+_VENUE_LEAD_RE = re.compile(
+    rf"(?i:{_SHOW}\s+at\s+)|{_SHOW}\s*,\s*|(?i:(?:{_SHOW}\s+)?(?P<curated>curated\s+by\s+))"
+)
+_CURATED_BY_RE = re.compile(r"\bcurated\s+by\s+", re.IGNORECASE)
+_NAMES_END_RE = re.compile(r"[,;()]")
+_FULL_STOP_RE = re.compile(r"\.(?=\s|$)")
+_ABBREVIATED_RE = re.compile(r"\b(?:[a-z]|dr|mr|mrs|ms|prof|rev|st|jr|sr)$", re.IGNORECASE)
+# a second date, a second curator clause, a bracket or a semicolon: more than one venue
+_NOT_ONE_VENUE_RE = re.compile(
+    rf"[;()\[\]]|\bcurated\s+by\b|\b{_MONTH}\s+\d|\b{_YEAR}", re.IGNORECASE
+)
+_JOINING_WORDS = frozenset({
+    "and", "at", "de", "del", "der", "des", "di", "du", "for", "in", "la", "le", "of", "on",
+    "the", "und", "upon", "y",
+})
+
+
+def _sentence_end(text: str) -> int:
+    """Where the first sentence of `text` stops, or its length if it never
+    does. The full stop of an initial or a title ("R.", "Dr.", "St.") ends
+    nothing."""
+    for stop in _FULL_STOP_RE.finditer(text):
+        if not _ABBREVIATED_RE.search(text[: stop.start()]):
+            return stop.start()
+    return len(text)
+
+
+def _whole_date(year: str | None, month: str, day: str) -> str:
+    """The day as an EDTF date, or nothing if it has no year or cannot be."""
+    if not year:
+        return ""
+    date = f"{year}-{_MONTHS.index(month[:3].lower()) + 1:02d}-{int(day):02d}"
+    return date if edtf_module.is_valid(date) else ""
+
+
+def _event_dates(found: re.Match) -> str:
+    """The dates a venue cell opens with: an EDTF date or interval where
+    they are whole dates in order, a year where that is all there is, and
+    otherwise the words as written."""
+    if found["only_year"]:
+        return found["only_year"]
+    last_year = found["last_year"] or found["year"]
+    first = _whole_date(found["year"] or last_year, found["month"], found["day"])
+    if not found["last_day"]:
+        return first or found[0]
+    last = _whole_date(last_year, found["last_month"] or found["month"], found["last_day"])
+    return f"{first}/{last}" if first and last and first < last else found[0]
+
+
+def _curator_names(text: str) -> tuple[str, str]:
+    """The names `text` opens with (it follows "curated by") and what comes
+    after them. The names run to the first comma, bracket, semicolon or end
+    of a sentence; words that do not open with a capital letter name nobody."""
+    mark = _NAMES_END_RE.search(text)
+    end = min(_sentence_end(text), mark.start() if mark else len(text))
+    names = text[:end].strip()
+    return (names, text[end + 1 :]) if names[:1].isupper() else ("", text)
+
+
+def _curators(text: str) -> list[dict]:
+    """Everyone the cell says curated something, each named once."""
+    found: list[dict] = []
+    for clause in _CURATED_BY_RE.finditer(text):
+        names, _ = _curator_names(text[clause.end() :])
+        found.extend(name for name in parse_name_list(names) if name not in found)
+    return found
+
+
+def _names_one_venue(text: str, parts: list[str]) -> bool:
+    """True when `text` is a name, or a name and its place, and nothing more.
+
+    Every comma part opens with a capital letter or a number and every word
+    in it is capitalized, apart from the small words that join names ("of",
+    "at"); there is no second sentence, date or curator, and no bracket.
+    Captions run on after the place, and prose, fail this.
+    """
+    if _NOT_ONE_VENUE_RE.search(text) or _sentence_end(text) < len(text):
+        return False
+    return all(
+        (part[:1].isupper() or part[:1].isdigit())
+        and all(not word[0].islower() or word in _JOINING_WORDS for word in part.split())
+        for part in parts
+    )
+
+
+def _venue(text: str) -> tuple[str | None, str, str | None] | None:
+    """The dates, name and place a venue cell gives, or None unless the
+    whole cell reads as *[dates][,] [exhibition at | curated by NAMES] Name[, place]*."""
+    dates, rest = None, text
+    opening = _EVENT_DATES_RE.match(text)
+    if opening:
+        dates, rest = _event_dates(opening), text[opening.end() :].lstrip(", ")
+    lead = _VENUE_LEAD_RE.match(rest)
+    if lead:
+        rest = rest[lead.end() :]
+        if lead["curated"]:
+            names, rest = _curator_names(rest)
+            if not names:
+                return None
+    rest = rest.strip()
+    if _sentence_end(rest) == len(rest) - 1:
+        rest = rest[:-1]  # the full stop that closes the cell
+    parts = [part.strip() for part in rest.split(",")]
+    if not _names_one_venue(rest, parts):
+        return None
+    return dates, parts[0], ", ".join(parts[1:]) or None
+
+
+def reads_as_venue(cell: str) -> bool:
+    """True when a venue cell can be told apart into dates, a name and a place."""
+    return _venue(strip_html(cell, {}, {}) or "") is not None
+
+
+@transform("event_venue", opportunistic=True)
+def event_venue(value: str, row: dict[str, str], args: dict) -> object | None:
+    """One part (args.part) of a cell that says when and where a work was
+    shown: "April 3 - 19, 2015, exhibition curated by Ann Lee. Tin Shed,
+    Leeds, England."
+
+    dates: the date or range the cell opens with, as an EDTF date or
+    interval ("2015-04-03/2015-04-19"); a year alone stays a year, and
+    dates with no year, or that cannot be, are kept as written.
+    title: the name that follows the dates and any words on what was held
+    or who curated it ("exhibition at", "group show curated by …").
+    place: what follows the name's comma.
+    curators: the people named after "curated by", as contributors with
+    the role args.role.
+
+    Dates, title and place are given only when the whole cell reads that
+    way. Any other cell (two events, captions run on after the place, a
+    name glossed in brackets) has no dates and no title, and its place is
+    the cell whole, markup removed. Its curators are still read.
+    """
+    text = strip_html(value, row, {})
+    if not text:
+        return None
+    if args["part"] == "curators":
+        return [
+            {"person_or_org": name, "role": {"id": args["role"]}} for name in _curators(text)
+        ] or None
+    dates, title, place = _venue(text) or (None, None, text)
+    return {"dates": dates, "title": title, "place": place}[args["part"]]
