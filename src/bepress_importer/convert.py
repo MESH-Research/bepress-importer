@@ -816,7 +816,16 @@ def _describe_change(
     if transform == "split":
         if "join" in args:
             return f"list separated by {args.get('sep', ',')!r} rejoined with {args['join']!r}"
-        return f"split into separate items on {args.get('sep', ',')!r}"
+        reason = f"split into separate items on {args.get('sep', ',')!r}"
+        kept = {str(item).casefold() for item in value} if isinstance(value, list) else set()
+        left_out = [
+            item for item in args.get("drop", [])
+            if item.casefold() in raw.casefold() and item.casefold() not in kept
+        ]
+        if left_out:
+            listed = ", ".join(f'"{item}"' for item in left_out)
+            reason += f"; {listed} left out, as the profile says"
+        return reason
     if transform == "strip_html":
         return "HTML markup removed"
     if transform == "rights_statement":

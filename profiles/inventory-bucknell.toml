@@ -1263,11 +1263,14 @@ select = { column = "publication", values = ["bucknell-occupied"] }
   transform = "strip_html"
   append = true
 
+  # half the episodes list the podcast's own name first among their
+  # keywords. It is the series title of every episode (see the constants),
+  # not a subject of any
   [[sheet.field]]
   source = "keywords"
   target = "/custom_fields/kcr:user_defined_tags"
   transform = "split"
-  args = { sep = [",", ";"] }
+  args = { sep = [",", ";"], drop = ["Bucknell: Occupied"] }
   append = true
 
   # each discipline is a tag. The names are told apart by the Digital

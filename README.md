@@ -998,7 +998,8 @@ abstract, is filled: it must be prose of at least `min_length` characters,
 short note on rights; any other cell is passed over, for a later mapping
 marked `otherwise` to keep as a note), `plain_text`, `split` (one separator
 or several;
-`keep` names a list of names that are not to be broken, see below),
+`keep` names a list of names that are not to be broken, see below; `drop`
+lists items to leave out of the list, whatever their case),
 `strip_html`, `additional_description` (`label` is written before the note;
 a cell that is nothing but one of the words in `ignore`, such as a flag a
 batch load left behind, is left out), `url`, `embargo`, `language_list`,

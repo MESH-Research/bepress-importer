@@ -1150,6 +1150,35 @@ class TestAdditionalDescriptionIgnoresAFlag:
         ]
 
 
+class TestSplitDropsItems:
+    """An item the profile lists under `drop` is left out of the list: the
+    name of a series typed among the keywords of each of its episodes."""
+
+    ARGS = MappingProxyType({"sep": [",", ";"], "drop": ["The Series"]})
+
+    def test_a_listed_item_is_left_out(self):
+        assert apply("split", "The Series, protest; campus", args=self.ARGS) == [
+            "protest", "campus",
+        ]
+
+    def test_it_is_left_out_whatever_its_case_and_wherever_it_stands(self):
+        assert apply("split", "protest; THE SERIES ;campus", args=self.ARGS) == [
+            "protest", "campus",
+        ]
+
+    def test_an_item_that_only_holds_the_words_is_kept(self):
+        assert apply("split", "The Series of 1968, protest", args=self.ARGS) == [
+            "The Series of 1968", "protest",
+        ]
+
+    def test_a_cell_that_holds_nothing_else_gives_nothing(self):
+        assert apply("split", "The Series", args=self.ARGS) is None
+
+    def test_a_joined_list_leaves_it_out_too(self):
+        args = {"sep": ",", "join": "; ", "drop": ["The Series"]}
+        assert apply("split", "The Series, protest, campus", args=args) == "protest; campus"
+
+
 class TestPageCount:
     """How many pages a book has, out of a cell that describes its extent."""
 

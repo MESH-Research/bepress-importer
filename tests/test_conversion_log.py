@@ -573,3 +573,44 @@ class TestACommentUsedAsTheDescription:
 
     def test_a_comment_beside_an_abstract_is_not_logged_as_lost(self, tmp_path):
         assert self.changes(tmp_path)["abstracted"] == []
+
+
+DROP_PROFILE = """
+[profile]
+name = "p"
+[defaults]
+record_id.column = "context_key"
+[[sheet]]
+match = "*"
+collection = "episodes"
+[sheet.resource_type]
+constant = "audiovisual-podcastEpisode"
+[[sheet.field]]
+source = "title"
+target = "/metadata/title"
+[[sheet.field]]
+source = "keywords"
+target = "/custom_fields/kcr:user_defined_tags"
+transform = "split"
+args = { sep = ",", drop = ["The Series"] }
+"""
+
+
+class TestAnItemLeftOutOfAList:
+    def reasons(self, tmp_path):
+        path = tmp_path / "p.toml"
+        path.write_text(DROP_PROFILE)
+        profile = load_profile(path, known_transforms=known_transforms())
+        rows = (
+            {"context_key": "with", "title": "One", "keywords": "The Series, protest, campus"},
+            {"context_key": "without", "title": "Two", "keywords": "protest, campus"},
+        )
+        table = Table(name="Inventory", columns=("context_key", "title", "keywords"), rows=rows)
+        result = convert_workbook(Workbook(tables=(table,)), profile, as_of=AS_OF)
+        return {key: changes_for(result, key, "keywords")[0].reason for key in ("with", "without")}
+
+    def test_the_log_names_the_item_that_was_left_out(self, tmp_path):
+        assert '"The Series"' in self.reasons(tmp_path)["with"]
+
+    def test_a_list_that_did_not_hold_it_is_not_said_to_have_lost_it(self, tmp_path):
+        assert "The Series" not in self.reasons(tmp_path)["without"]

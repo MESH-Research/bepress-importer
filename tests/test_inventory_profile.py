@@ -2170,6 +2170,13 @@ class TestPodcastEpisodesNameTheirPodcast:
         )
         assert custom(record, "kcr:project_title") == "Bucknell: Occupied"
 
+    def test_the_podcasts_name_is_not_one_of_an_episodes_tags(self, profile):
+        record = converted(
+            profile, publication="bucknell-occupied", document_type="interview",
+            keywords="Bucknell: Occupied, protest, Occupied Territories",
+        )
+        assert tags(record) == ["protest", "Occupied Territories"]
+
     def test_bucknell_is_still_its_publisher(self, profile):
         record = converted(profile, publication="bucknell-occupied", document_type="interview")
         assert record["metadata"]["publisher"] == "Bucknell University"

@@ -206,6 +206,8 @@ def split(value: str, row: dict[str, str], args: dict) -> object | None:
     ("Race, Ethnicity and Post-Colonial Studies" where the separator is a
     comma). Such a name counts only where it is an item from end to end, never
     as a part of a longer one, and of two names that fit the longer is taken.
+    args.drop lists items to leave out, whatever their case: one that is the
+    whole of a listed value, not one that only holds its words.
     """
     sep = args.get("sep", ",")
     separators = sep if isinstance(sep, list) else [sep]
@@ -213,7 +215,8 @@ def split(value: str, row: dict[str, str], args: dict) -> object | None:
     kept = _kept_names(args["keep"], tuple(separators)) if "keep" in args else None
     raw_parts = [value] + [row.get(col, "") for col in args.get("also_columns", [])]
     items = [item.strip() for part in raw_parts for item in _items(part, splitter, kept)]
-    items = [item for item in items if item]
+    dropped = {item.casefold() for item in args.get("drop", [])}
+    items = [item for item in items if item and item.casefold() not in dropped]
     if not items:
         return None
     if "join" in args:
