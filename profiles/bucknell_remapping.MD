@@ -64,7 +64,7 @@ Unchanged: `city` → `imprint:imprint.place` (instruction confirmed);
 |---|---|---|
 | `buy_link` | `custom_fields.kcr:publication_url` | `metadata.related_identifiers` (scheme `url`, relation `isdescribedby`) |
 | `rights` | not imported | **two** mappings: the free text → `metadata.copyright` (HTML/whitespace cleaned), and its presence → `metadata.rights` = the "All rights reserved" licence (`arr`) |
-| `bu_type` | not imported | `custom_fields.kcr:user_defined_tags` as a namespaced tag, e.g. `"bu_type: text; 226 pages"` |
+| `bu_type` | not imported | `custom_fields.kcr:user_defined_tags` as a namespaced tag, e.g. `"bu_type: text; 226 pages"` (since 12 December 2026 the page count is the book's pagination and the cell a note: see "After the sign-off list of 12 December" below) |
 | `multimedia_format` | not imported | `custom_fields.kcr:media` (taken out again on 2026-12-11: see "After the sign-off review" below) |
 | `create_openurl` | not imported | still not imported — following the instruction's suggestion to rely on `access.files` permissions rather than a tag |
 
@@ -365,3 +365,79 @@ would lose it.
 **Colloquium talks.** This reverses the decision of 2 December that every
 `fac_coll` record is a presentation: the export types all 56 as video
 recordings, and a recording is all each record holds.
+
+## After the sign-off list of 12 December (2026-12-12)
+
+The reviewers' list of 12 December added 24 problem reports on 23 records.
+Four were already answered by the changes of 11 December (the two Coal
+Region student records and the two Griot projects). These changes to
+`inventory-bucknell.toml` answer the rest that are ours to answer, with
+four entries of the earlier list that were still open. Counts are of the
+4,388 published rows of the four final workbooks.
+
+| Group | Column | What happens now |
+|---|---|---|
+| catch-all | `front_end_url` | the volume and issue of an article in the two student journals, read from the address Digital Commons gave the item, go to `journal:journal.volume` and `.issue` (63 records: `chr` 45, `humanities-review` 18) |
+| Every group | `authorN_fname`, `authorN_lname` | an author keyed as "Editorial" "Staff" is the organization "Editorial Staff", not a person (6 records of `humanities-review`) |
+| BU Press | `bu_type` | the page count goes to `imprint:imprint.pages` and the cell, whole, to `kcr:notes`; it is no longer a tag (91 records) |
+| Every group that has it | `comments` | on a row with no abstract, a comment in prose is the record's description and is no longer also a note (54 records, 46 of them in `fac_books`) |
+| Theses | `comments` | a cell that holds only the word "PUBLIC" is left out (52 honors theses) |
+| Every group | `multimedia_url` | a recording downloaded from the link is not attached when the record already has that file from the archive (21 records) |
+
+**Volume and issue.** No column holds them for the two journals. The address
+of each item does (`.../humanities-review/vol2/iss1/5`), and a new
+`path_number` transform reads the number after "vol" and after "iss". The
+last number of the address is the item's place in the issue, not a page. A
+volume or issue typed into `volnum` or `issnum` is still the one kept. Four
+front-matter rows of `chr` (12, 13, 32, 107) have a `publication_date` that
+disagrees with the volume in their address; the record shows both, and one of
+the two is for Bucknell to correct.
+
+**Editorial Staff.** `[defaults.author_columns]` takes `organizations`, a
+list of names keyed as a person's given and family name that are a body. The
+reviewer also asked for the role "editor"; a creator's role stays "author",
+as for every creator.
+
+**Whole issues.** The reviewers asked for the record type
+`textDocument-journal` for a whole issue of a journal or newsletter (7
+records typed "Other text document" today, and the 4 newsletters). The type
+map is unchanged: on 12 December 2026 the staging server did not know that
+type, nor `textDocument-proceedingsPaper`, though production knows both, and
+a record sent with a type the server does not know is refused. The four
+lines of the catch-all's map (`fullissue`, `full_issue`, `newsletters`,
+`journal`) are to be changed, and the vocabulary snapshot refreshed, once
+the import target has the type.
+
+**Page counts.** Every one of the 91 filled cells gives a count: "N pages"
+on 89, "N p" on one, a bare number on one. The new `page_count` transform
+takes the number before "pages", "p" or "pp", or else the number that ends
+the cell, so the count of illustrations that 13 cells give first is passed
+over; those 13 statements are why the cell is also kept in the notes.
+`bucknell.toml` maps the column the same way. The pagination field holds a
+chapter's page range in `fac_books` and a book's page count here; the two
+groups do not overlap.
+
+**A comment as the description.** The rule is the reviewer's: the first
+description a row offers is the record's. A comment counts as one when it is
+prose of 200 characters or more, opens with no label ("Editors: …") and is
+not a short note on rights; the new `fallback_description` transform decides.
+Of the 85 rows with a comment and no abstract, 54 qualify. The other 31 stay
+notes: remarks such as "We do not have access to the full text online",
+alternate titles, one list of editors and one rights note. 697 records still
+have no description, and nothing in their rows to make one from. In the
+conference and colloquium groups a comment that reads as a rights statement
+is still the copyright first.
+
+**"PUBLIC".** The word is a flag the batch load of 26 March 2012 left in the
+`comments` cell. `additional_description` takes `ignore`, a list of such
+words: a cell that is nothing but one of them is left out. The other 15
+thesis comments are real text and are kept.
+
+**Recordings held twice.** For 19 podcast episodes and two theses' films the
+archive holds the very recording the media link leads to, and the download
+was attached beside it under another name: 3.06 GB sent twice. A download
+that is as many bytes as a file the record already has, with the same
+extension, is now left out. The link itself is kept on every record, the
+Kaltura links included, so that the record still says where the work was
+shown. Six podcast records and three others hold two archive files of one
+size and kind; those are the archive's own and are left as they are.
