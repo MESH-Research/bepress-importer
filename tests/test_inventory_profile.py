@@ -2233,6 +2233,10 @@ class TestReportsWrittenForEnst411:
         )
         assert custom(record, "kcr:course_title") == "ENST 411: Spring 2019"
 
+    def test_the_sylvan_dell_report_was_written_for_the_same_course(self, profile):
+        record = converted(profile, publication="sylvan-dell-student", document_type="report")
+        assert custom(record, "kcr:course_title") == self.COURSE
+
     def test_no_other_collection_is_given_the_course(self, profile):
         record = converted(profile, publication="coal-region-student", document_type="report")
         assert custom(record, "kcr:course_title") is None

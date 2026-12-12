@@ -2845,7 +2845,8 @@ require_columns = ["context_key", "state", "document_type"]
   args = { sep = "," }
   append = true
 
-  # every ENST 411 report was written for the one course; a course typed
+  # every ENST 411 report was written for the one course, and so was the one
+  # report of the Sylvan Dell series (its abstract says so); a course typed
   # into the row itself, below, replaces it
   [[sheet.field]]
   source = "publication"
@@ -2853,7 +2854,7 @@ require_columns = ["context_key", "state", "document_type"]
   transform = "constant_if_present"
   args = { value = "Environmental Studies 411 (ENST 411): Environmental Community Projects" }
   append = true
-  when = { column = "publication", values = ["enst411"] }
+  when = { column = "publication", values = ["enst411", "sylvan-dell-student"] }
 
   [[sheet.field]]
   source = "project_coursename"
