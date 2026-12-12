@@ -2249,15 +2249,19 @@ select = { column = "publication", values = ["fac_pubs"] }
   append = true
   when = { column = "document_type", values = ["exhibition"] }
 
-  # the export's own publisher where it names one, else inferred from a DOI
-  # or a link, else "Unspecified"
+  # the export's own publisher where it names one, else one the list of
+  # publishers finds named in words, else inferred from a DOI or a link,
+  # else "Unspecified"
+  # a recording's label is typed where the work came out or in its citation,
+  # never in the publisher cell. Only a name on the list counts: most of what
+  # those two cells hold is a festival, a series or an event
   # download_url is read too: where Digital Commons kept no file it holds the
   # address readers were sent to, often the row's only trace of a publisher
   [[sheet.field]]
   source = "publisher"
   target = "/metadata/publisher"
   transform = "publisher"
-  args = { doi_columns = ["doi"], link_columns = ["pub_link", "multimedia_url", "download_url"], fallback = "Unspecified" }
+  args = { statement_columns = ["source_publication", "custom_citation"], doi_columns = ["doi"], link_columns = ["pub_link", "multimedia_url", "download_url"], fallback = "Unspecified" }
 
   [[sheet.field]]
   source = "doi"

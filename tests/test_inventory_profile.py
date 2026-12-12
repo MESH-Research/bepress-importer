@@ -2348,6 +2348,29 @@ SPRINGER_ARTICLE = "https://link.springer.com/article/10.1007/s11109-019-09579-0
 EVERY_GROUP_WITH_AN_OUTSIDE_LINK = ("bipp-faculty-scholarship", "fac_pubs", "fac_journ")
 
 
+class TestAPublisherNamedInWords:
+    """A recording's label is typed where it was published, or in its
+    citation, not in the publisher cell."""
+
+    def work(self, profile, **cells):
+        return converted(profile, publication="fac_pubs", **cells)["metadata"]["publisher"]
+
+    def test_a_label_named_as_where_the_work_came_out_is_the_publisher(self, profile):
+        cell = "Compact disc, New World Records 80999"
+        assert self.work(profile, source_publication=cell) == "New World Records"
+
+    def test_one_named_in_the_citation_is_the_publisher(self, profile):
+        cell = "A. Player, Some Pieces. Albany Records, 2099."
+        assert self.work(profile, custom_citation=cell) == "Albany Records"
+
+    def test_a_publisher_typed_into_its_own_cell_still_stands(self, profile):
+        published = self.work(profile, publisher="A Small Press", source_publication="Wiley")
+        assert published == "A Small Press"
+
+    def test_a_festival_the_list_does_not_know_is_no_publisher(self, profile):
+        assert self.work(profile, source_publication="Riverside Film Festival") == "Unspecified"
+
+
 class TestPublisherIsReadFromTheLinkToTheWork:
     """`download_url` holds the address readers were sent to when Digital
     Commons kept no file: often the only trace of the publisher on the row."""
