@@ -1016,6 +1016,14 @@ relation in `args.relation`; with `drop_spaced_parts` a part of a link's
 address that holds a space, such as a book's title typed in where the site
 has a slug, is left out as long as a later part still says which work is
 meant, since such a link opens nothing as written),
+`event_venue` (reads a cell that says when and where a work was shown,
+"dates, [exhibition at | curated by NAMES] venue, town, state", and gives the
+part named by `args.part`: `dates`, an EDTF date or interval when the cell
+has a year, a bare year, otherwise as written; `title`, the venue's name;
+`place`, what follows the name; or `curators`, the people after "curated by",
+as contributors with the role `args.role`. A cell that does not read that way
+as a whole gives no dates or title and its place is the whole cell with
+markup removed, while its curators are still read),
 `path_number` (the number after `args.after` in a part of a link's path:
 Digital Commons writes a journal's volume and issue into the address of each
 item, ".../vol2/iss1/4", and into no column; an address with no such part

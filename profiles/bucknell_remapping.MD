@@ -424,7 +424,7 @@ not a short note on rights; the new `fallback_description` transform decides.
 Of the 85 rows with a comment and no abstract, 54 qualify, and 8 of them are
 given the comment as their description (`fac_journ` 3, `fac_pubs` 3, `books`
 1, `student-project-reports` 1). The other 46 are in `fac_books`, where the
-rule was taken out again on 13 December: read through, about 34 of those 46
+rule was taken out again later the same day: read through, about 34 of those 46
 comments are the publisher's account of the whole book ("This volume brings
 together…", many ending "-- publisher"), and only about 12 describe the
 contribution itself. No rule tells the two apart reliably, so in that group
@@ -447,3 +447,81 @@ extension, is now left out. The link itself is kept on every record, the
 Kaltura links included, so that the record still says where the work was
 shown. Six podcast records and three others hold two archive files of one
 size and kind; those are the archive's own and are left as they are.
+
+## A second pass over the sign-off list of 12 December (2026-12-12)
+
+Of the 88 problem reports that still counted, 31 were open on our side.
+These changes answer those that needed no answer from Bucknell or from KC
+Works. Counts are of the 4,388 published rows of the four final workbooks;
+the conversion gives 52 issues, one fewer than before.
+
+| Group | Column | What happens now |
+|---|---|---|
+| catch-all | `venue` | an exhibition's cell is told apart: its dates go to `meeting:meeting.dates`, the gallery to `.title` and the rest to `.place`; the people it says curated the show are contributors (16 of the 27 cells told apart, 6 records gain curators) |
+| BU Podcasts | `keywords` | the podcast's own name is not one of an episode's tags (14 episodes) |
+| catch-all | `comments` | the six items of the cutoff-wall project name the National Science Foundation in `metadata.funding` |
+| catch-all | `publication` | the one Sylvan Dell report carries the title of the course it was written for |
+| Fac Pubs | `source_publication`, `custom_citation` | read for a publisher the row does not name: a record label, or the publisher a citation gives (8 records) |
+| Fac Journal | `doi`, `pub_link`, `download_url` | fifteen more publishers are known to the list of publishers (31 records no longer "Unspecified") |
+| BU Press | `buy_link` | a link with the book's title typed into it is kept, without the title (29 records gain their purchase link) |
+| Fac Books | `source_publication`, `fpage`, `volnum`, `series_num` | on a row typed `article` these are the journal's title, pages, volume and issue (9 records) |
+| Fac Journal | `src_journal`, `fpage`, `volnum` | on a row typed `book_contribution` these are the book's title and pages and the volume of the book (6 records) |
+
+**The venue.** The cell reads "dates, gallery, town, state", sometimes with
+"curated by …" between the dates and the gallery. The new `event_venue`
+transform gives one part of it at a time. Dates with a year become an EDTF
+date or interval; one cell has a bare year and one a range with no year,
+which is kept as written. Eleven cells do not read that way as a whole (two
+showings in one cell, captions of links run on after the place, a name
+glossed in brackets) and are kept whole as the place, exactly as before.
+KC Works has no "curator" among its contributor roles, so the nine people
+are given the role "organizer". Three splits are worth a reviewer's eye:
+row 533, a name with no comma, is all title and has no place; row 2231
+opens with "group exhibition," which is taken as words about the show; and
+row 1438 opens with a bare year and no comma before the name. Rows 1604 and
+2764 spell one venue two ways in the source.
+
+**The podcast's name.** `split` takes `drop`, a list of items to leave out.
+Every episode already carries the name as its series title.
+
+**The funder.** The six rows say in `comments` that the National Science
+Foundation supported the work and give the grant number. The funder goes to
+`metadata.funding` by the id it has in the KC Works list of funders. The
+grant is not given as an award: KC Works wants a title for one, and no cell
+holds it. The sentence, with the number, stays a note.
+
+**Publishers.** The list of publishers
+(`src/bepress_importer/vocab/publishers.toml`) gained four record labels,
+ROAR Magazine and ten societies and libraries that each publish a journal
+or two; each DOI prefix is the registrant's at Crossref and each host is
+the publisher's own site. In `fac_pubs` a label is typed where the work is
+said to have come out, so the publisher field now reads that column and the
+citation, and takes a name only if the list knows it: most of what those
+cells hold is a festival, a series or an event. A project published by its
+author on a platform, and a conference a reviewer asked to see as the
+publisher, stay "Unspecified".
+
+**Purchase links.** 29 links of the press have the title typed into the
+address, spaces and all, where the distributor's site has a slug. Writing
+the spaces as `%20` gives a link the site answers with "not found". The
+address without the title opens the book's page, because the ISBN that ends
+it says which book is meant: all 29 did so on 12 December 2026.
+`related_identifier` takes `drop_spaced_parts` for this. Two cells are not
+links at all (row 102 has no `https://`, row 128 is a search link with a
+rights statement pasted onto it) and are dropped as before.
+
+**Articles among the books, and the reverse.** Ten rows of `fac_books` are
+typed `article`. Two are journal articles and now come out right. Five are
+chapters (rows 96, 1170, 1808, 1864, 2946) and two are proceedings papers
+(177, 1986) typed as articles: each record is now consistent with its type,
+and takes the book's fields again once Bucknell retypes the row. Row 38 is
+an article with no journal named. In `fac_journ` six rows are typed
+`book_contribution`; `[sheet.journal]` takes `unless`, so that the journal
+leaves those rows alone and the book's fields are filled instead. Row 114
+names a series as its book, and its number is given as the volume.
+
+**Still waiting.** The record types `textDocument-journal` (whole issues,
+5 reports) and `textDocument-proceedingsPaper` (4 reports) are not on the
+staging server. The slide decks of `lit_pubs` typed as articles, and the
+supervisors, sponsors and events that are named only in an abstract or in
+the PDF, are for Bucknell to key.
