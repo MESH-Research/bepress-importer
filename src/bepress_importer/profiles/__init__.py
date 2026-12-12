@@ -59,6 +59,9 @@ class AuthorColumns:
     # whether {prefix}N_email is imported, as an identifier (scheme "email")
     # of that author
     emails: bool = False
+    # names typed into the given- and family-name columns that are a body,
+    # not a person ("Editorial" "Staff"): such an author is an organization
+    organizations: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -412,6 +415,7 @@ def _parse_defaults(raw: dict, path: Path) -> Defaults:
             max=authors_raw.get("max", 32),
             json_column=authors_raw.get("json_column"),
             emails=bool(authors_raw.get("emails", False)),
+            organizations=tuple(authors_raw.get("organizations", ())),
         ),
         doi_pid=doi_pid,
         affiliations=_parse_affiliations(raw.get("affiliations"), path),

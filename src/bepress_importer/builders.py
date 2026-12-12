@@ -52,6 +52,16 @@ def _corporate_authors(row: dict[str, str], column: str | None) -> dict[int, str
     }
 
 
+def _body_named(spoken: str, config: AuthorColumns) -> str | None:
+    """The body the profile lists under this name, as the profile writes it:
+    "Editorial" and "Staff", typed as a person's two names, are one body."""
+    wanted = " ".join(spoken.split()).casefold()
+    return next(
+        (name for name in config.organizations if " ".join(name.split()).casefold() == wanted),
+        None,
+    )
+
+
 def creator_positions(row: dict[str, str], config: AuthorColumns) -> list[int]:
     """The author number N behind each creator build_creators returns, in the
     same order (numbers with no author are skipped, so the two can differ)."""
@@ -67,6 +77,9 @@ def creator_positions(row: dict[str, str], config: AuthorColumns) -> list[int]:
 
 def build_creators(row: dict[str, str], config: AuthorColumns) -> list[dict]:
     """authorN_{fname,mname,lname,suffix,institution,is_corporate} columns → creators list.
+
+    An author whose names, read together, are one of config.organizations is
+    a body keyed as a person, and is given as an organization.
 
     When config.json_column is set, corporate authors recorded only in that
     JSON author list (their numbered columns are blank) are slotted in at
@@ -95,8 +108,12 @@ def build_creators(row: dict[str, str], config: AuthorColumns) -> list[dict]:
         if _EMAIL_RE.match(institution):
             institution = ""  # an address typed into the institution cell
 
+        body = _body_named(" ".join(part for part in (fname, mname, lname) if part), config)
         if corporate:
             person_or_org: dict = {"type": "organizational", "name": lname or fname}
+        elif body:
+            corporate = True
+            person_or_org = {"type": "organizational", "name": body}
         else:
             given = " ".join(part for part in (fname, mname) if part)
             if _CLASS_YEAR_RE.match(suffix):

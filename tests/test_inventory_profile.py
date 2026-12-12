@@ -2223,6 +2223,15 @@ class TestStudentJournals:
         )
         assert custom(record, "journal:journal") == {"title": "Comparative Humanities Review"}
 
+    def test_what_its_editorial_staff_wrote_is_by_a_body_not_a_person(self, profile):
+        record = converted(
+            profile, publication="humanities-review", document_type="journalArticle",
+            author1_fname="Editorial", author1_lname="Staff",
+        )
+        assert [creator["person_or_org"] for creator in record["metadata"]["creators"]] == [
+            {"type": "organizational", "name": "Editorial Staff"}
+        ]
+
     def test_a_journal_typed_into_the_row_is_kept(self, profile):
         record = converted(
             profile, publication="chr", document_type="article", src_journal="Another Review"

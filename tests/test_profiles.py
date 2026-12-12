@@ -358,6 +358,17 @@ match = "*"
         path = write_profile(tmp_path, self.BODY.format(setting=""))
         assert load_profile(path).defaults.authors.emails is False
 
+    def test_a_profile_can_name_authors_that_are_bodies(self, tmp_path):
+        setting = 'organizations = ["Editorial Staff", "The Editors"]'
+        path = write_profile(tmp_path, self.BODY.format(setting=setting))
+        assert load_profile(path).defaults.authors.organizations == (
+            "Editorial Staff", "The Editors",
+        )
+
+    def test_a_profile_that_names_none_has_none(self, tmp_path):
+        path = write_profile(tmp_path, self.BODY.format(setting=""))
+        assert load_profile(path).defaults.authors.organizations == ()
+
 
 def prefixed_profile(tmp_path, record_id: str):
     body = f'[profile]\nname = "p"\n[defaults]\n{record_id}\n[[sheet]]\nmatch = "x"\n'

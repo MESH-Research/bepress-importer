@@ -1,5 +1,7 @@
 """Behavioural tests for multi-column builders: row in → KC Works sub-object out."""
 
+from types import MappingProxyType
+
 from bepress_importer.builders import (
     build_contributors,
     build_creators,
@@ -21,6 +23,44 @@ JOURNAL = JournalMapping(
     title="src_journal", volume="volnum", issue="issnum", pages_first="fpage", pages_last="lpage"
 )
 IMPRINT = ImprintMapping(title="publisher", isbn="isbn", place="city")
+
+
+class TestABodyTypedAsAPerson:
+    """An author keyed as given name "Editorial", family name "Staff" is a
+    body. The profile says which such names are."""
+
+    STAFF = AuthorColumns(prefix="author", max=5, organizations=("Editorial Staff",))
+    BODY = MappingProxyType({
+        "person_or_org": {"type": "organizational", "name": "Editorial Staff"},
+        "role": {"id": "author"},
+    })
+
+    def test_it_is_an_organization_under_its_name_as_spoken(self):
+        row = {
+            "author1_fname": "Editorial", "author1_lname": "Staff",
+            "author1_institution": "Bucknell University",
+        }
+        assert build_creators(row, self.STAFF) == [dict(self.BODY)]
+
+    def test_however_the_name_is_cased_it_is_given_as_the_profile_writes_it(self):
+        row = {"author1_fname": "EDITORIAL", "author1_lname": "staff"}
+        assert build_creators(row, self.STAFF) == [dict(self.BODY)]
+
+    def test_it_keeps_its_place_among_the_people(self):
+        row = {
+            "author1_fname": "Ada", "author1_lname": "Lovelace",
+            "author2_fname": "Editorial", "author2_lname": "Staff",
+        }
+        kinds = [c["person_or_org"]["type"] for c in build_creators(row, self.STAFF)]
+        assert kinds == ["personal", "organizational"]
+
+    def test_a_person_who_shares_one_of_its_words_is_a_person(self):
+        row = {"author1_fname": "Mary", "author1_lname": "Staff"}
+        assert build_creators(row, self.STAFF)[0]["person_or_org"]["name"] == "Staff, Mary"
+
+    def test_a_profile_that_names_no_bodies_takes_it_for_a_person(self):
+        row = {"author1_fname": "Editorial", "author1_lname": "Staff"}
+        assert build_creators(row, AUTHORS)[0]["person_or_org"]["name"] == "Staff, Editorial"
 
 
 class TestBuildCreators:
