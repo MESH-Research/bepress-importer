@@ -1004,7 +1004,10 @@ without a valid ISBN is left out and reported), `page_range` (first page
 joined with the last page in `args.last_column`), `page_count` (how many
 pages a book has, out of a cell such as "text, 6 b-w illus.; 214 pages": the
 number before "pages", "p" or "pp", or else the number that ends the cell),
-`book_series` (a series
+`path_number` (the number after `args.after` in a part of a link's path:
+Digital Commons writes a journal's volume and issue into the address of each
+item, ".../vol2/iss1/4", and into no column; an address with no such part
+gives nothing), `book_series` (a series
 title for `kcr:book_series`, numbered from `args.volume_column`) and
 `work_volume` (the volume of a work in several volumes, unless the row names
 a series in `args.series_column`). `name_list` with `args.affiliations` reads

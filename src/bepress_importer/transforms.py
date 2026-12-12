@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import html
 import re
+import urllib.parse
 from collections.abc import Callable
 from datetime import UTC, datetime
 from functools import cache
@@ -634,6 +635,23 @@ def page_range(value: str, row: dict[str, str], args: dict) -> object | None:
     if len(firsts) == len(lasts) > 1:
         return ", ".join(f"{a}-{b}" for a, b in zip(firsts, lasts, strict=True))
     return f"{first}-{last}"
+
+
+@transform("path_number", opportunistic=True)
+def path_number(value: str, row: dict[str, str], args: dict) -> object | None:
+    """The number that follows args.after in a part of a link's path
+    (".../vol2/iss1/4" with after = "vol" → "2").
+
+    Only a part that is args.after and a number, and nothing else, counts;
+    the host and the query are not the path. An address with no such part
+    gives nothing, which is the usual case and not a loss.
+    """
+    wanted = re.compile(rf"{re.escape(args['after'])}(\d+)", re.IGNORECASE)
+    for part in urllib.parse.urlsplit(value).path.split("/"):
+        found = wanted.fullmatch(part)
+        if found:
+            return found.group(1)
+    return None
 
 
 _PAGES_RE = re.compile(r"(\d+)\s*(?:pages?|pp?)\b", re.IGNORECASE)

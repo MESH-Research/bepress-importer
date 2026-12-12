@@ -2191,6 +2191,38 @@ class TestStudentJournals:
             "title": "Comparative Humanities Review", "volume": "3", "issue": "1",
         }
 
+    @pytest.mark.parametrize(
+        "publication, journal",
+        [
+            ("humanities-review", "The Humanities Review"),
+            ("chr", "Comparative Humanities Review"),
+        ],
+    )
+    def test_its_volume_and_issue_are_read_from_its_digital_commons_address(
+        self, profile, publication, journal
+    ):
+        record = converted(
+            profile, publication=publication, document_type="article",
+            front_end_url=f"https://digitalcommons.bucknell.edu/{publication}/vol2/iss1/5",
+        )
+        assert custom(record, "journal:journal") == {"title": journal, "volume": "2", "issue": "1"}
+
+    def test_a_volume_and_issue_typed_into_the_row_are_the_ones_kept(self, profile):
+        record = converted(
+            profile, publication="chr", document_type="article", volnum="4", issnum="2",
+            front_end_url="https://digitalcommons.bucknell.edu/chr/vol3/iss1/7",
+        )
+        assert custom(record, "journal:journal") == {
+            "title": "Comparative Humanities Review", "volume": "4", "issue": "2",
+        }
+
+    def test_an_address_that_names_no_volume_gives_none(self, profile):
+        record = converted(
+            profile, publication="chr", document_type="article",
+            front_end_url="https://digitalcommons.bucknell.edu/chr/12",
+        )
+        assert custom(record, "journal:journal") == {"title": "Comparative Humanities Review"}
+
     def test_a_journal_typed_into_the_row_is_kept(self, profile):
         record = converted(
             profile, publication="chr", document_type="article", src_journal="Another Review"

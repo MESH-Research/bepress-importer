@@ -2675,6 +2675,22 @@ require_columns = ["context_key", "state", "document_type"]
   append = true
   when = { column = "publication", values = ["chr"] }
 
+  # their volume and issue are in no column: Digital Commons wrote them into
+  # the address of each item (".../humanities-review/vol2/iss1/5"). The last
+  # number of the address is the item's place in the issue, not a page. No
+  # other series has such an address
+  [[sheet.field]]
+  source = "front_end_url"
+  target = "/custom_fields/journal:journal/volume"
+  transform = "path_number"
+  args = { after = "vol" }
+
+  [[sheet.field]]
+  source = "front_end_url"
+  target = "/custom_fields/journal:journal/issue"
+  transform = "path_number"
+  args = { after = "iss" }
+
   [[sheet.field]]
   source = "location"
   target = "/metadata/locations/features"

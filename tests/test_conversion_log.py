@@ -474,3 +474,47 @@ class TestAPageCountReadOutOfABooksExtent:
         change = self.changes(tmp_path)["uncounted"]
         assert change.action == "dropped"
         assert "no page count" in change.reason
+
+
+ADDRESS_PROFILE = """
+[profile]
+name = "p"
+[defaults]
+record_id.column = "context_key"
+[[sheet]]
+match = "*"
+collection = "articles"
+[sheet.resource_type]
+constant = "textDocument-journalArticle"
+[[sheet.field]]
+source = "title"
+target = "/metadata/title"
+[[sheet.field]]
+source = "front_end_url"
+target = "/custom_fields/journal:journal/volume"
+transform = "path_number"
+args = { after = "vol" }
+"""
+
+
+class TestAVolumeReadOutOfAnAddress:
+    def changes(self, tmp_path):
+        path = tmp_path / "p.toml"
+        path.write_text(ADDRESS_PROFILE)
+        profile = load_profile(path, known_transforms=known_transforms())
+        site = "https://dc.example.edu"
+        rows = (
+            {"context_key": "issue", "title": "One", "front_end_url": f"{site}/review/vol2/iss1/4"},
+            {"context_key": "plain", "title": "Two", "front_end_url": f"{site}/fac_journ/364"},
+        )
+        table = Table(name="Inventory", columns=("context_key", "title", "front_end_url"), rows=rows)
+        result = convert_workbook(Workbook(tables=(table,)), profile, as_of=AS_OF)
+        return {key: changes_for(result, key, "front_end_url") for key in ("issue", "plain")}
+
+    def test_the_log_says_where_the_number_was_found(self, tmp_path):
+        (change,) = self.changes(tmp_path)["issue"]
+        assert (change.action, change.result) == ("transformed", "2")
+        assert "address" in change.reason
+
+    def test_an_address_that_holds_no_number_is_not_a_loss(self, tmp_path):
+        assert self.changes(tmp_path)["plain"] == []

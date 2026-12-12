@@ -1181,6 +1181,42 @@ class TestPageCount:
         assert apply("page_count", cell) is None
 
 
+ISSUE_ADDRESS = "https://dc.example.edu/humanities-review/vol2/iss1/4"
+
+
+class TestPathNumber:
+    """A number Digital Commons wrote into an item's address: the volume and
+    issue of a journal it published are in no column of the export."""
+
+    def test_the_volume_is_read_out_of_the_address(self):
+        assert apply("path_number", ISSUE_ADDRESS, args={"after": "vol"}) == "2"
+
+    def test_the_issue_is_read_out_of_the_address(self):
+        assert apply("path_number", ISSUE_ADDRESS, args={"after": "iss"}) == "1"
+
+    def test_a_number_of_several_digits_is_read_whole(self):
+        address = "https://dc.example.edu/review/vol12/iss103/4"
+        assert apply("path_number", address, args={"after": "iss"}) == "103"
+
+    def test_the_last_part_of_the_address_can_hold_it(self):
+        assert apply("path_number", "https://dc.example.edu/review/vol7", args={"after": "vol"}) == "7"
+
+    @pytest.mark.parametrize(
+        "address",
+        [
+            "https://dc.example.edu/fac_journ/364",
+            "https://dc.example.edu/volumes/3",
+            "https://dc.example.edu/revol2/5",
+            "https://dc.example.edu/vol2a/5",
+            "https://vol2.example.edu/review/5",
+            "https://dc.example.edu/review/5?vol=vol2",
+            "volume 2",
+        ],
+    )
+    def test_an_address_with_no_such_part_gives_nothing(self, address):
+        assert apply("path_number", address, args={"after": "vol"}) is None
+
+
 class TestTimestamp:
     def test_a_date_and_time_becomes_a_utc_timestamp(self):
         assert apply("timestamp", "2018-02-27 08:26:11") == "2018-02-27T08:26:11Z"
