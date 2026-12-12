@@ -432,11 +432,35 @@ select = { column = "publication", values = ["fac_journ"] }
   target = "/created"
   transform = "timestamp"
 
+  # ---- the book, for the few rows typed as contributions to books: what
+  # such a row appeared in is a book, so its title and pages are the
+  # imprint's and its volume the volume of the book. The journal below
+  # leaves those rows alone
+  [[sheet.field]]
+  source = "src_journal"
+  target = "/custom_fields/imprint:imprint/title"
+  transform = "plain_text"
+  when = { column = "document_type", values = ["book_contribution"] }
+
+  [[sheet.field]]
+  source = "fpage"
+  target = "/custom_fields/imprint:imprint/pages"
+  transform = "page_range"
+  args = { last_column = "lpage" }
+  when = { column = "document_type", values = ["book_contribution"] }
+
+  [[sheet.field]]
+  source = "volnum"
+  target = "/custom_fields/kcr:volumes/volume"
+  transform = "work_volume"
+  when = { column = "document_type", values = ["book_contribution"] }
+
   [sheet.journal]
   title = "src_journal"
   volume = "volnum"
   issue = "issnum"
   pages = { first = "fpage", last = "lpage" }
+  unless = { column = "document_type", values = ["book_contribution"] }
 
 # ---------------------------------------------------------------- theses
 [[sheet]]

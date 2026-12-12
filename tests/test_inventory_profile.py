@@ -2349,6 +2349,42 @@ SPRINGER_ARTICLE = "https://link.springer.com/article/10.1007/s11109-019-09579-0
 EVERY_GROUP_WITH_AN_OUTSIDE_LINK = ("bipp-faculty-scholarship", "fac_pubs", "fac_journ")
 
 
+class TestAContributionToABookFiledAmongTheArticles:
+    """A few rows of `fac_journ` are typed as contributions to books. What
+    such a row appeared in is a book, and its title and pages are the
+    imprint's, not a journal's."""
+
+    CELLS = MappingProxyType({
+        "src_journal": "A Book of Essays", "volnum": "4", "fpage": "10", "lpage": "20",
+    })
+
+    def work(self, profile, document_type, **cells):
+        return converted(
+            profile, publication="fac_journ", document_type=document_type,
+            **{**self.CELLS, **cells},
+        )
+
+    def test_the_book_and_its_pages_are_the_imprints(self, profile):
+        record = self.work(profile, "book_contribution")
+        assert custom(record, "imprint:imprint") == {"title": "A Book of Essays", "pages": "10-20"}
+
+    def test_its_volume_is_the_volume_of_the_book(self, profile):
+        record = self.work(profile, "book_contribution")
+        assert custom(record, "kcr:volumes") == {"volume": "4"}
+
+    def test_it_is_given_no_journal(self, profile):
+        record = self.work(profile, "book_contribution", issnum="2")
+        assert custom(record, "journal:journal") is None
+
+    def test_an_article_is_mapped_as_it_was(self, profile):
+        record = self.work(profile, "article", issnum="2")
+        assert custom(record, "journal:journal") == {
+            "title": "A Book of Essays", "volume": "4", "issue": "2", "pages": "10-20",
+        }
+        assert custom(record, "imprint:imprint") is None
+        assert custom(record, "kcr:volumes") is None
+
+
 class TestAnArticleFiledAmongContributionsToBooks:
     """A few rows of `fac_books` are typed as articles. What such a row
     appeared in is a journal, and KC Works has its own fields for one."""
