@@ -1912,10 +1912,51 @@ class TestArtExhibitions:
         record = self.exhibition(profile, rights="Copyright 2012, Anna Kell")
         assert record["metadata"].get("copyright") == "Copyright 2012, Anna Kell"
 
-    def test_the_venue_is_where_the_exhibition_was_held(self, profile):
-        venue = "March 7 - 24, 2012, Root Division, San Francisco, California."
+    def test_the_venue_is_spread_over_the_event(self, profile):
+        record = self.exhibition(
+            profile, venue="April 3 - 19, 2015, Lantern Works, Port Halden, Oregon."
+        )
+        assert custom(record, "meeting:meeting") == {
+            "dates": "2015-04-03/2015-04-19", "title": "Lantern Works",
+            "place": "Port Halden, Oregon",
+        }
+
+    def test_a_venue_named_alone_is_the_title_of_the_event(self, profile):
+        record = self.exhibition(profile, venue="Saltbox Gallery")
+        assert custom(record, "meeting:meeting") == {"title": "Saltbox Gallery"}
+
+    def test_a_venue_that_cannot_be_told_apart_is_kept_whole_as_the_place(self, profile):
+        venue = "April 3 - 19, 2015, Lantern Works, Port Halden, Oregon, press release."
         record = self.exhibition(profile, venue=venue)
-        assert (custom(record, "meeting:meeting") or {}).get("place") == venue
+        assert custom(record, "meeting:meeting") == {"place": venue}
+
+    def test_whoever_curated_the_exhibition_is_a_contributor(self, profile):
+        record = self.exhibition(
+            profile,
+            venue="May 28-June 20, 2014, exhibition curated by Imogen R. Vale and Tobias "
+            "Achterberg. Quarry Lane Gallery, Eastmere, Vermont.",
+        )
+        assert contributors(record) == [
+            ("Vale, Imogen R.", "organizer"), ("Achterberg, Tobias", "organizer"),
+        ]
+        assert custom(record, "meeting:meeting") == {
+            "dates": "2014-05-28/2014-06-20", "title": "Quarry Lane Gallery",
+            "place": "Eastmere, Vermont",
+        }
+
+    def test_a_curator_is_a_contributor_even_when_the_venue_is_kept_whole(self, profile):
+        venue = (
+            "June 9, 2016 art event curated by Petra Lindqvist. June 12-30 exhibition at "
+            "Quarry Lane Gallery, Eastmere, Vermont."
+        )
+        record = self.exhibition(profile, venue=venue)
+        assert contributors(record) == [("Lindqvist, Petra", "organizer")]
+        assert custom(record, "meeting:meeting") == {"place": venue}
+
+    def test_an_exhibition_with_no_venue_has_no_event(self, profile):
+        record = self.exhibition(profile, medium="found objects")
+        assert custom(record, "meeting:meeting") is None
+        assert contributors(record) == []
 
     def test_technique_and_medium_are_its_media(self, profile):
         record = self.exhibition(

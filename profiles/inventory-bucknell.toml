@@ -2787,11 +2787,39 @@ require_columns = ["context_key", "state", "document_type"]
   transform = "additional_description"
   append = true
 
-  # art exhibitions: where and when the work was shown is the event's place
+  # art exhibitions: one cell says when the work was shown, where, and
+  # sometimes who curated the show ("dates, gallery, town, state"). The
+  # gallery is the event's title and what follows its name is the place.
+  # A cell that does not read that way as a whole (two showings, captions
+  # of links run on after the place) is kept whole as the place, as it was
+  # before the cell was told apart, with no dates and no title
+  [[sheet.field]]
+  source = "venue"
+  target = "/custom_fields/meeting:meeting/dates"
+  transform = "event_venue"
+  args = { part = "dates" }
+
+  [[sheet.field]]
+  source = "venue"
+  target = "/custom_fields/meeting:meeting/title"
+  transform = "event_venue"
+  args = { part = "title" }
+
   [[sheet.field]]
   source = "venue"
   target = "/custom_fields/meeting:meeting/place"
-  transform = "strip_html"
+  transform = "event_venue"
+  args = { part = "place" }
+
+  # whoever the cell says curated the show, read whether or not the rest of
+  # it can be told apart. KC Works has no "curator" among its contributor
+  # roles: "organizer" is the nearest it has
+  [[sheet.field]]
+  source = "venue"
+  target = "/metadata/contributors"
+  transform = "event_venue"
+  args = { part = "curators", role = "organizer" }
+  append = true
 
   # what kind of work it is: a tag, since the media list says what a work
   # is made of and how
