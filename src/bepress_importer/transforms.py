@@ -375,7 +375,15 @@ def constant_if_present(value: str, row: dict[str, str], args: dict) -> object |
 
 @transform("related_identifier")
 def related_identifier(value: str, row: dict[str, str], args: dict) -> object | None:
-    """Value → related_identifiers entry; url-scheme values must be real URLs."""
+    """Value → related_identifiers entry; url-scheme values must be real URLs.
+
+    args.drop_spaced_parts repairs a link that has a title typed into it
+    where the site wants a slug ("…/imprint/A Title : and More/9781…"): a
+    part of the address that holds a space is left out, when a later part
+    still says which work is meant. Such a link opens nothing as written.
+    """
+    if args.get("drop_spaced_parts"):
+        value = _without_spaced_parts(value)
     if args.get("scheme") == "url" and not re.match(r"^https?://\S+$", value):
         return None
     return [
@@ -385,6 +393,14 @@ def related_identifier(value: str, row: dict[str, str], args: dict) -> object | 
             "relation_type": {"id": args["relation"]},
         }
     ]
+
+
+def _without_spaced_parts(link: str) -> str:
+    """The link without the parts of its path that hold a space, but for the last."""
+    address = urllib.parse.urlsplit(link)
+    *parts, last = address.path.split("/")
+    path = "/".join([part for part in parts if " " not in part] + [last])
+    return urllib.parse.urlunsplit(address._replace(path=path))
 
 
 @transform("prefixed_tag")

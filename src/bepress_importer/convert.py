@@ -880,7 +880,10 @@ def _describe_change(
     if transform == "related_identifier":
         if value is None:
             return "not a valid http(s) URL — value omitted"
-        return f"linked as a related identifier ({args.get('relation', 'related')})"
+        linked = f"linked as a related identifier ({args.get('relation', 'related')})"
+        if args.get("drop_spaced_parts") and value[0]["identifier"] != raw:
+            return f"a part of the address that held spaces left out — {linked}"
+        return linked
     if transform == "prefixed_tag":
         return f"imported as a namespaced tag ({args.get('prefix', '')})"
     if transform == "author_institution":

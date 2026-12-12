@@ -614,3 +614,47 @@ class TestAnItemLeftOutOfAList:
 
     def test_a_list_that_did_not_hold_it_is_not_said_to_have_lost_it(self, tmp_path):
         assert "The Series" not in self.reasons(tmp_path)["without"]
+
+
+LINK_PROFILE = """
+[profile]
+name = "p"
+[defaults]
+record_id.column = "context_key"
+[[sheet]]
+match = "*"
+collection = "press"
+[sheet.resource_type]
+constant = "textDocument-book"
+[[sheet.field]]
+source = "title"
+target = "/metadata/title"
+[[sheet.field]]
+source = "buy_link"
+target = "/metadata/related_identifiers"
+transform = "related_identifier"
+args = { scheme = "url", relation = "isdescribedby", drop_spaced_parts = true }
+"""
+
+
+class TestALinkRepairedByLeavingOutItsTitle:
+    def reasons(self, tmp_path):
+        path = tmp_path / "p.toml"
+        path.write_text(LINK_PROFILE)
+        profile = load_profile(path, known_transforms=known_transforms())
+        rows = (
+            {"context_key": "typed", "title": "One",
+             "buy_link": "https://press.example.org/imprint/A Title/9781234567897"},
+            {"context_key": "clean", "title": "Two",
+             "buy_link": "https://press.example.org/imprint/a-title/9781234567897"},
+        )
+        table = Table(name="Inventory", columns=("context_key", "title", "buy_link"), rows=rows)
+        result = convert_workbook(Workbook(tables=(table,)), profile, as_of=AS_OF)
+        return {key: changes_for(result, key, "buy_link") for key in ("typed", "clean")}
+
+    def test_the_log_says_a_part_of_the_address_was_left_out(self, tmp_path):
+        (change,) = self.reasons(tmp_path)["typed"]
+        assert "held spaces" in change.reason
+
+    def test_a_link_kept_as_written_is_not_said_to_have_been_repaired(self, tmp_path):
+        assert all("spaces" not in c.reason for c in self.reasons(tmp_path)["clean"])

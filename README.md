@@ -1011,6 +1011,11 @@ without a valid ISBN is left out and reported), `page_range` (first page
 joined with the last page in `args.last_column`), `page_count` (how many
 pages a book has, out of a cell such as "text, 6 b-w illus.; 214 pages": the
 number before "pages", "p" or "pp", or else the number that ends the cell),
+`related_identifier` (a link or other identifier of a related work, with the
+relation in `args.relation`; with `drop_spaced_parts` a part of a link's
+address that holds a space, such as a book's title typed in where the site
+has a slug, is left out as long as a later part still says which work is
+meant, since such a link opens nothing as written),
 `path_number` (the number after `args.after` in a part of a link's path:
 Digital Commons writes a journal's volume and issue into the address of each
 item, ".../vol2/iss1/4", and into no column; an address with no such part

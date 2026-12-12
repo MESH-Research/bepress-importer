@@ -959,11 +959,16 @@ select = { column = "publication", values = ["bucknell-press"] }
   target = "/metadata/copyright"
   transform = "strip_html"
 
+  # 29 of the purchase links have the book's title typed into them, spaces
+  # and all, where the distributor's site has a slug: such a link opens
+  # nothing, and was dropped. The same address without the title does open
+  # the book's page (all 29 tried on 12 December 2026), since the ISBN that
+  # ends it says which book is meant
   [[sheet.field]]
   source = "buy_link"
   target = "/metadata/related_identifiers"
   transform = "related_identifier"
-  args = { scheme = "url", relation = "isdescribedby" }
+  args = { scheme = "url", relation = "isdescribedby", drop_spaced_parts = true }
 
   # the day the work was first deposited in Digital Commons is the day the
   # record was made

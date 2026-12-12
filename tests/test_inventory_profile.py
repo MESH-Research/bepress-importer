@@ -2348,6 +2348,25 @@ SPRINGER_ARTICLE = "https://link.springer.com/article/10.1007/s11109-019-09579-0
 EVERY_GROUP_WITH_AN_OUTSIDE_LINK = ("bipp-faculty-scholarship", "fac_pubs", "fac_journ")
 
 
+class TestAPurchaseLinkWithTheTitleTypedIntoIt:
+    def links(self, profile, **cells):
+        record = converted(profile, publication="bucknell-press", **cells)
+        return [
+            (entry["identifier"], entry["relation_type"]["id"])
+            for entry in record["metadata"].get("related_identifiers", [])
+        ]
+
+    def test_a_press_book_is_linked_at_the_address_without_the_title(self, profile):
+        link = "https://press.example.org/imprint/A Title : and its Subtitle/9781234567897"
+        assert self.links(profile, buy_link=link) == [
+            ("https://press.example.org/imprint/9781234567897", "isdescribedby")
+        ]
+
+    def test_a_link_that_was_well_formed_is_unchanged(self, profile):
+        link = "https://press.example.org/imprint/a-title/9781234567897"
+        assert self.links(profile, buy_link=link) == [(link, "isdescribedby")]
+
+
 class TestAPublisherNamedInWords:
     """A recording's label is typed where it was published, or in its
     citation, not in the publisher cell."""

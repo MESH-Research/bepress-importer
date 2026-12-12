@@ -504,6 +504,43 @@ class TestRelatedIdentifier:
         ) is None
 
 
+class TestALinkWithATitleTypedIntoIt:
+    """A purchase link may have the book's title typed into it, spaces and
+    all, where the bookseller's site wants a slug. Such a link opens nothing;
+    the same address without that part does."""
+
+    ARGS = MappingProxyType(
+        {"scheme": "url", "relation": "isdescribedby", "drop_spaced_parts": True}
+    )
+
+    def identifier(self, value, args=ARGS):
+        entries = apply("related_identifier", value, args=args)
+        return entries and [entry["identifier"] for entry in entries]
+
+    def test_the_part_that_holds_spaces_is_left_out(self):
+        link = "https://press.example.org/imprint/A Title : and its Subtitle/9781234567897"
+        assert self.identifier(link) == ["https://press.example.org/imprint/9781234567897"]
+
+    def test_a_link_with_no_spaces_is_kept_as_it_is(self):
+        link = "https://press.example.org/imprint/a-title/9781234567897?format=paper"
+        assert self.identifier(link) == [link]
+
+    def test_the_link_is_dropped_as_before_where_the_profile_does_not_ask(self):
+        link = "https://press.example.org/imprint/A Title/9781234567897"
+        assert self.identifier(link, {"scheme": "url", "relation": "isdescribedby"}) is None
+
+    def test_a_link_that_ends_in_the_spaced_part_is_not_a_link_to_the_work(self):
+        assert self.identifier("https://press.example.org/imprint/A Title") is None
+
+    def test_spaces_after_the_question_mark_are_not_repaired(self):
+        link = "https://press.example.org/search?keyword=A Title and a pasted sentence"
+        assert self.identifier(link) is None
+
+    def test_text_that_is_not_a_link_is_still_omitted(self):
+        assert self.identifier("A Bookshop") is None
+        assert self.identifier("press.example.org/imprint/A Title/9781234567897") is None
+
+
 class TestPrefixedTag:
     def test_value_becomes_namespaced_tag(self):
         assert apply("prefixed_tag", "text; 226 pages", args={"prefix": "bu_type"}) == [
