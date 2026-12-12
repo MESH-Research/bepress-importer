@@ -430,3 +430,47 @@ class TestACommentThatIsOnlyAFlag:
         changes = self.changes(tmp_path)
         assert changes["flag"].reason != changes["note"].reason
         assert "PUBLIC" in changes["flag"].reason
+
+
+EXTENT_PROFILE = """
+[profile]
+name = "p"
+[defaults]
+record_id.column = "context_key"
+[[sheet]]
+match = "*"
+collection = "books"
+[sheet.resource_type]
+constant = "textDocument-book"
+[[sheet.field]]
+source = "title"
+target = "/metadata/title"
+[[sheet.field]]
+source = "extent"
+target = "/custom_fields/imprint:imprint/pages"
+transform = "page_count"
+"""
+
+
+class TestAPageCountReadOutOfABooksExtent:
+    def changes(self, tmp_path):
+        path = tmp_path / "p.toml"
+        path.write_text(EXTENT_PROFILE)
+        profile = load_profile(path, known_transforms=known_transforms())
+        rows = (
+            {"context_key": "counted", "title": "One", "extent": "text; 184 pages"},
+            {"context_key": "uncounted", "title": "Two", "extent": "text and images"},
+        )
+        table = Table(name="Inventory", columns=("context_key", "title", "extent"), rows=rows)
+        result = convert_workbook(Workbook(tables=(table,)), profile, as_of=AS_OF)
+        return {key: changes_for(result, key, "extent")[0] for key in ("counted", "uncounted")}
+
+    def test_the_log_says_the_count_was_read_out_of_the_cell(self, tmp_path):
+        change = self.changes(tmp_path)["counted"]
+        assert (change.action, change.result) == ("transformed", "184")
+        assert "number of pages" in change.reason
+
+    def test_a_cell_with_no_count_is_recorded_as_dropped_and_why(self, tmp_path):
+        change = self.changes(tmp_path)["uncounted"]
+        assert change.action == "dropped"
+        assert "no page count" in change.reason

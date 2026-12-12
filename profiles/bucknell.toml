@@ -379,12 +379,17 @@ match = "Bu Press"
   args = { sep = "," }
   append = true
 
+  # bu_type is the book's extent ("text; 184 pages"): the page count is its
+  # pagination, and the cell is kept whole in the notes, since a few also
+  # describe the illustrations
   [[sheet.field]]
   source = "bu_type"
-  target = "/custom_fields/kcr:user_defined_tags"
-  transform = "prefixed_tag"
-  args = { prefix = "bu_type" }
-  append = true
+  target = "/custom_fields/imprint:imprint/pages"
+  transform = "page_count"
+
+  [[sheet.field]]
+  source = "bu_type"
+  target = "/custom_fields/kcr:notes"
 
   [[sheet.field]]
   source = "disciplines"

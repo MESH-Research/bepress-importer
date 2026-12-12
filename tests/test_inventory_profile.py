@@ -180,15 +180,25 @@ class TestBooksAndPressGroups:
         sheet = block(profile, "bucknell-press")
         assert sheet.constants["/metadata/publisher"] == "Bucknell University Press"
 
-    def test_press_bu_type_becomes_a_namespaced_tag(self, profile):
-        sheet = block(profile, "bucknell-press")
-        tags = [
-            f for f in sheet.fields
-            if f.target == "/custom_fields/kcr:user_defined_tags"
-        ]
-        assert {f.source for f in tags} == {"keywords", "disciplines", "bu_type"}
-        bu_type = next(f for f in tags if f.source == "bu_type")
-        assert bu_type.transform == "prefixed_tag"
+    def test_a_press_books_page_count_is_its_pagination(self, profile):
+        record = converted(profile, publication="bucknell-press", bu_type="text; 184 pages")
+        assert custom(record, "imprint:imprint")["pages"] == "184"
+
+    def test_how_a_press_book_is_described_is_kept_whole_in_the_notes(self, profile):
+        cell = "text, 6 b-w illus., 8 color illus.; 214 pages"
+        record = converted(profile, publication="bucknell-press", bu_type=cell)
+        assert custom(record, "imprint:imprint")["pages"] == "214"
+        assert other_notes(record) == {"bu_type": cell}
+
+    def test_a_press_books_page_count_is_not_one_of_its_tags(self, profile):
+        record = converted(
+            profile, publication="bucknell-press", bu_type="text; 184 pages", keywords="poetry",
+        )
+        assert tags(record) == ["poetry"]
+
+    def test_a_press_book_with_no_extent_has_no_pagination(self, profile):
+        record = converted(profile, publication="bucknell-press")
+        assert "pages" not in (custom(record, "imprint:imprint") or {})
 
     def test_press_all_rights_reserved_marker(self, profile):
         sheet = block(profile, "bucknell-press")

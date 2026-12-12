@@ -636,6 +636,26 @@ def page_range(value: str, row: dict[str, str], args: dict) -> object | None:
     return f"{first}-{last}"
 
 
+_PAGES_RE = re.compile(r"(\d+)\s*(?:pages?|pp?)\b", re.IGNORECASE)
+_LAST_NUMBER_RE = re.compile(r"(\d+)\s*$")
+
+
+@transform("page_count")
+def page_count(value: str, row: dict[str, str], args: dict) -> object | None:
+    """A book's extent ("text; 184 pages") → how many pages it has ("184").
+
+    The count is the number written before "pages", "p" or "pp" (the last
+    such, so that preliminary pages are passed over), or else the number
+    that ends the cell. A number that only starts the cell counts something
+    else (illustrations, volumes), and a cell with no count is left out.
+    """
+    counts = _PAGES_RE.findall(value)
+    if counts:
+        return counts[-1]
+    ending = _LAST_NUMBER_RE.search(value)
+    return ending.group(1) if ending else None
+
+
 _NUMBER_AFTER_TITLE_RE = re.compile(
     r"^(?P<title>.*?\D)\s*(?:[;,]\s*v(?:ol(?:ume)?)?[.:]?\s*|:\s*)(?P<number>\d{1,3})$",
     re.IGNORECASE,

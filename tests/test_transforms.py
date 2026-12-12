@@ -1150,6 +1150,37 @@ class TestAdditionalDescriptionIgnoresAFlag:
         ]
 
 
+class TestPageCount:
+    """How many pages a book has, out of a cell that describes its extent."""
+
+    @pytest.mark.parametrize(
+        "cell, pages",
+        [
+            ("text; 184 pages", "184"),
+            ("184 pages", "184"),
+            ("text; 230 p", "230"),
+            ("text; 230 p.", "230"),
+            ("text; 412 pp.", "412"),
+            ("text; 1 page", "1"),
+            ("292", "292"),
+            ("text; 292", "292"),
+        ],
+    )
+    def test_the_count_is_read_out_of_the_cell(self, cell, pages):
+        assert apply("page_count", cell) == pages
+
+    def test_a_count_of_illustrations_written_first_is_not_the_page_count(self):
+        cell = "text, 6 b-w illus., 8 color illus.; 214 pages"
+        assert apply("page_count", cell) == "214"
+
+    def test_preliminary_pages_are_not_the_page_count(self):
+        assert apply("page_count", "xii, 184 pages") == "184"
+
+    @pytest.mark.parametrize("cell", ["text", "text and images", "6 b-w illus.", "2 volumes; text"])
+    def test_a_cell_that_gives_no_page_count_is_left_out(self, cell):
+        assert apply("page_count", cell) is None
+
+
 class TestTimestamp:
     def test_a_date_and_time_becomes_a_utc_timestamp(self):
         assert apply("timestamp", "2018-02-27 08:26:11") == "2018-02-27T08:26:11Z"

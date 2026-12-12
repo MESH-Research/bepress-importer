@@ -913,6 +913,10 @@ def _describe_change(
         return "recorded as the series the book belongs to, with its number in the series"
     if transform == "work_volume":
         return "recorded as the volume of a work in several volumes"
+    if transform == "page_count":
+        if value is None:
+            return "no page count in this cell — value omitted"
+        return "the number of pages read out of the cell"
     return f"transform {transform!r} applied"
 
 

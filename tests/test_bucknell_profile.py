@@ -135,11 +135,12 @@ class TestBooksAndPress:
         assert arr.transform == "constant_if_present"
         assert arr.args["value"] == [{"id": "arr"}]
 
-    def test_press_bu_type_is_a_namespaced_tag(self, profile):
-        m = mapping(profile.match_sheet("Bu Press"), "bu_type")
-        assert m.target == "/custom_fields/kcr:user_defined_tags"
-        assert m.transform == "prefixed_tag"
-        assert m.append is True
+    def test_press_bu_type_is_the_books_page_count_and_a_note(self, profile):
+        fields = [f for f in profile.match_sheet("Bu Press").fields if f.source == "bu_type"]
+        assert {f.target: f.transform for f in fields} == {
+            "/custom_fields/imprint:imprint/pages": "page_count",
+            "/custom_fields/kcr:notes": None,
+        }
 
 
 class TestDigitalAndPodcasts:
