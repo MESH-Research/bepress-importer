@@ -9,6 +9,7 @@ else falls to a generic catch-all group.
 
 import json
 from pathlib import Path
+from types import MappingProxyType
 
 import pytest
 
@@ -2346,6 +2347,59 @@ class TestStudentJournals:
 
 SPRINGER_ARTICLE = "https://link.springer.com/article/10.1007/s11109-019-09579-0"
 EVERY_GROUP_WITH_AN_OUTSIDE_LINK = ("bipp-faculty-scholarship", "fac_pubs", "fac_journ")
+
+
+class TestAnArticleFiledAmongContributionsToBooks:
+    """A few rows of `fac_books` are typed as articles. What such a row
+    appeared in is a journal, and KC Works has its own fields for one."""
+
+    CELLS = MappingProxyType({
+        "source_publication": "A Journal of Things", "volnum": "12", "series_num": "3",
+        "fpage": "10", "lpage": "20",
+    })
+
+    def work(self, profile, document_type, **cells):
+        return converted(
+            profile, publication="fac_books", document_type=document_type,
+            **{**self.CELLS, **cells},
+        )
+
+    @pytest.mark.parametrize("document_type", ["article", "journalArticle"])
+    def test_its_journal_volume_issue_and_pages_are_the_journals(self, profile, document_type):
+        record = self.work(profile, document_type)
+        assert custom(record, "journal:journal") == {
+            "title": "A Journal of Things", "volume": "12", "issue": "3", "pages": "10-20",
+        }
+
+    def test_it_is_not_also_given_as_a_part_of_a_book(self, profile):
+        record = self.work(profile, "article")
+        assert custom(record, "imprint:imprint") is None
+        assert custom(record, "kcr:volumes") is None
+        assert custom(record, "kcr:book_series") is None
+
+    def test_a_series_named_on_an_article_is_a_series_and_not_an_issue(self, profile):
+        record = self.work(profile, "article", series_num="Studies in Things")
+        assert custom(record, "journal:journal") == {
+            "title": "A Journal of Things", "pages": "10-20",
+        }
+        assert custom(record, "kcr:book_series") == [
+            {"series_title": "Studies in Things", "series_volume": "12"}
+        ]
+
+    def test_a_contribution_to_a_book_is_mapped_as_it_was(self, profile):
+        record = self.work(profile, "book_contribution")
+        assert custom(record, "journal:journal") is None
+        assert custom(record, "imprint:imprint") == {
+            "title": "A Journal of Things", "pages": "10-20",
+        }
+        assert custom(record, "kcr:volumes") == {"volume": "12"}
+
+    def test_so_is_a_contribution_to_a_book_in_a_series(self, profile):
+        record = self.work(profile, "book_contribution", series_num="Studies in Things")
+        assert custom(record, "kcr:book_series") == [
+            {"series_title": "Studies in Things", "series_volume": "12"}
+        ]
+        assert custom(record, "kcr:volumes") is None
 
 
 class TestAPurchaseLinkWithTheTitleTypedIntoIt:

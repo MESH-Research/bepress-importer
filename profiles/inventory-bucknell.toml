@@ -1477,17 +1477,35 @@ select = { column = "publication", values = ["fac_books"] }
   transform = "joined"
   args = { also_columns = ["department2"], sep = "|" }
 
+  # ---- the journal, for the few rows typed as articles: what such a row
+  # appeared in is a journal, with its own fields, and each field of the
+  # book below then stands aside
+  [[sheet.field]]
+  source = "source_publication"
+  target = "/custom_fields/journal:journal/title"
+  transform = "plain_text"
+  when = { column = "document_type", values = ["article", "journalArticle"] }
+
+  [[sheet.field]]
+  source = "fpage"
+  target = "/custom_fields/journal:journal/pages"
+  transform = "page_range"
+  args = { last_column = "lpage" }
+  when = { column = "document_type", values = ["article", "journalArticle"] }
+
   # ---- the book the contribution appeared in
   [[sheet.field]]
   source = "source_publication"
   target = "/custom_fields/imprint:imprint/title"
   transform = "plain_text"
+  otherwise = true
 
   [[sheet.field]]
   source = "fpage"
   target = "/custom_fields/imprint:imprint/pages"
   transform = "page_range"
   args = { last_column = "lpage" }
+  otherwise = true
 
   [[sheet.field]]
   source = "city_name"
@@ -1522,17 +1540,37 @@ select = { column = "publication", values = ["fac_books"] }
   # series_num holds the title of the series, despite its name. volnum is
   # then the book's number in that series; in a row with no series it is the
   # volume of a work in several volumes (an encyclopedia, say).
+  # on an article a bare number in series_num is the issue of the journal,
+  # and volnum its volume. A series title there is still a series, and the
+  # number is then the series's: an article that names one is a chapter
+  # typed as an article
+  [[sheet.field]]
+  source = "series_num"
+  target = "/custom_fields/journal:journal/issue"
+  transform = "work_volume"
+  args = { series_column = "series_num" }
+  when = { column = "document_type", values = ["article", "journalArticle"] }
+
   [[sheet.field]]
   source = "series_num"
   target = "/custom_fields/kcr:book_series"
   transform = "book_series"
   args = { volume_column = "volnum" }
+  otherwise = true
+
+  [[sheet.field]]
+  source = "volnum"
+  target = "/custom_fields/journal:journal/volume"
+  transform = "work_volume"
+  args = { series_column = "series_num" }
+  when = { column = "document_type", values = ["article", "journalArticle"] }
 
   [[sheet.field]]
   source = "volnum"
   target = "/custom_fields/kcr:volumes/volume"
   transform = "work_volume"
   args = { series_column = "series_num" }
+  otherwise = true
 
   # odt convention: work-level URLs are identifiers
   [[sheet.field]]
