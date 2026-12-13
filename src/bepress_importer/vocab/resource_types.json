@@ -1,5 +1,5 @@
 {
-  "_comment": "Synced from https://works.hcommons.org via: bepress-importer vocab sync",
+  "_comment": "Synced from https://works.hcommons-staging.org via: bepress-importer vocab sync",
   "aliases": {
     "article": "textDocument-journalArticle",
     "book": "textDocument-book",
