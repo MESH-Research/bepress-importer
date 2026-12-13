@@ -2,8 +2,12 @@
 contribution to a book filed among the journal articles appeared in a book,
 not in a journal."""
 
-import pytest
+import json
 
+import pytest
+from click.testing import CliRunner
+
+from bepress_importer.cli import cli
 from bepress_importer.convert import convert_workbook
 from bepress_importer.profiles import ProfileError, load_profile
 from bepress_importer.readers import Table, Workbook
@@ -87,3 +91,69 @@ class TestTheSettingIsChecked:
         path.write_text(PROFILE + setting)
         with pytest.raises(ProfileError):
             load_profile(path, known_transforms=known_transforms())
+
+
+def run_convert(tmp_path, profile=PROFILE + UNLESS, header="", cells=""):
+    """Convert a one-row export from the command line; returns the output directory."""
+    source = tmp_path / "articles.csv"
+    source.write_text(
+        f"context_key,title,document_type,src_journal,volnum,issnum,fpage,lpage{header}\n"
+        f"1,T,chapter,A Book of Essays,4,,10,20{cells}\n"
+    )
+    path = tmp_path / "p.toml"
+    path.write_text(profile)
+    out = tmp_path / "out"
+    result = CliRunner().invoke(
+        cli, ["convert", str(source), "--profile", str(path), "-o", str(out),
+              "--as-of", "2026-11-26"],
+    )
+    assert result.exit_code == 0, result.output
+    return out
+
+
+def journal_builder(out):
+    log = json.loads((out / "logs" / "conversion-log.json").read_text())
+    return log["sheets"][0]["builders"]["journal"]
+
+
+def journal_lines(out):
+    """What the text log says of the journal builder, up to the next heading."""
+    lines = (out / "logs" / "conversion-log.txt").read_text().splitlines()
+    start = lines.index("Built journal:") + 1
+    end = next(n for n in range(start, len(lines)) if not lines[n].startswith(" "))
+    return "\n".join(lines[start:end])
+
+
+class TestTheConversionLogSaysWhichRowsAreLeftAlone:
+    def test_a_conversion_with_the_setting_records_it_in_its_log(self, tmp_path):
+        assert journal_builder(run_convert(tmp_path))["unless"] == {
+            "column": "document_type", "values": ["chapter"],
+        }
+
+    def test_the_log_still_names_the_columns_the_journal_is_built_from(self, tmp_path):
+        builder = journal_builder(run_convert(tmp_path))
+        assert builder["title"] == "src_journal"
+        assert builder["volume"] == "volnum"
+        assert builder["target"] == "custom_fields.journal:journal"
+
+    def test_the_text_log_says_which_rows_are_given_no_journal(self, tmp_path):
+        text = journal_lines(run_convert(tmp_path))
+        assert "document_type" in text
+        assert "chapter" in text
+        assert "RowSelect" not in text
+
+    def test_the_text_log_still_says_where_the_journal_goes(self, tmp_path):
+        text = journal_lines(run_convert(tmp_path))
+        assert "title ← src_journal" in text
+        assert "custom_fields.journal:journal" in text
+
+    def test_without_the_setting_the_log_gives_no_such_rule(self, tmp_path):
+        out = run_convert(tmp_path, profile=PROFILE)
+        assert "unless" not in journal_builder(out)
+        assert "document_type" not in journal_lines(out)
+
+    def test_the_column_the_setting_reads_counts_as_used(self, tmp_path):
+        unless = 'unless = { column = "filed_as", values = ["chapter"] }\n'
+        out = run_convert(tmp_path, profile=PROFILE + unless, header=",filed_as", cells=",chapter")
+        log = json.loads((out / "logs" / "conversion-log.json").read_text())
+        assert "filed_as" not in log["sheets"][0]["unmapped_columns"]

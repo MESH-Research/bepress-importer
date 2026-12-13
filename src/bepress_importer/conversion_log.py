@@ -9,7 +9,14 @@ from __future__ import annotations
 
 import json
 
-from bepress_importer.profiles import Defaults, FileSettings, MediaSettings, SheetProfile
+from bepress_importer.profiles import (
+    Defaults,
+    FileSettings,
+    ImprintMapping,
+    JournalMapping,
+    MediaSettings,
+    SheetProfile,
+)
 from bepress_importer.readers import Table
 from bepress_importer.record_files import format_size
 
@@ -54,10 +61,22 @@ def mapped_columns(
             mapped.add(f"{sheet.contributors.prefix}{n}")
     for composite in (sheet.journal, sheet.imprint):
         if composite:
-            for column in vars(composite).values():
-                if column:
-                    mapped.add(column)
+            mapped.update(_composite_columns(composite).values())
+    if sheet.journal and sheet.journal.unless is not None:
+        mapped.add(sheet.journal.unless.column)
     return mapped
+
+
+def _composite_columns(composite: JournalMapping | ImprintMapping) -> dict[str, str]:
+    """The source column each part of a journal or imprint is read from.
+
+    A setting of the builder that is not a column (the rows a journal leaves
+    alone) is not among them.
+    """
+    return {
+        part: column for part, column in vars(composite).items()
+        if column and isinstance(column, str)
+    }
 
 
 def column_is_empty(table: Table, column: str) -> bool:
@@ -206,13 +225,17 @@ def describe_sheet(
             f"(role {sheet.contributors.role})"
         )
     if sheet.journal:
-        builders["journal"] = {
-            k: v for k, v in vars(sheet.journal).items() if v
-        } | {"target": "custom_fields.journal:journal"}
+        builders["journal"] = _composite_columns(sheet.journal)
+        if sheet.journal.unless is not None:
+            builders["journal"]["unless"] = {
+                "column": sheet.journal.unless.column,
+                "values": list(sheet.journal.unless.values),
+            }
+        builders["journal"]["target"] = "custom_fields.journal:journal"
     if sheet.imprint:
-        builders["imprint"] = {
-            k: v for k, v in vars(sheet.imprint).items() if v
-        } | {"target": "custom_fields.imprint:imprint"}
+        builders["imprint"] = _composite_columns(sheet.imprint) | {
+            "target": "custom_fields.imprint:imprint"
+        }
     if builders:
         doc["builders"] = builders
     if sheet.constants:
@@ -463,8 +486,14 @@ def render_text(payload: dict) -> str:
             lines.append(f"Built {name}:")
             if isinstance(description, dict):
                 target = description.pop("target", "")
+                unless = description.pop("unless", None)
                 cols = ", ".join(f"{k} ← {v}" for k, v in description.items())
                 lines.append(f"  {cols} → {target}")
+                if unless:
+                    lines.append(
+                        f"    not for rows whose {unless['column']} is "
+                        + ", ".join(unless["values"])
+                    )
             else:
                 lines.append(f"  {description}")
         for pointer, value in doc.get("constants", {}).items():
