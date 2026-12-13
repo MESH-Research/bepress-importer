@@ -1,3 +1,56 @@
+## 1.14.0 (2026-12-13)
+
+### Feat
+
+- **vocab**: update vocab from Works staging
+- **bucknell**: an exhibition's venue is spread over the event's dates, title and place
+- **transforms**: event_venue reads an event's dates, venue, place and curators out of one cell
+- **profiles**: a sheet's journal can leave some kinds of row alone
+- **bucknell**: a publisher named in words is the publisher of a work in fac_pubs
+- **publishers**: the list knows four record labels and eleven small publishers
+- **bucknell**: the cutoff-wall items name the National Science Foundation as funder
+- **bucknell**: the Sylvan Dell report names the course it was written for
+- **bucknell**: a comment in prose is the description of a record that has none
+- **bucknell**: an "Editorial Staff" keyed as a person is an organization
+- **bucknell**: the student journals' articles carry their volume and issue
+- **bucknell**: a press book's page count is its pagination, not a tag
+- **bucknell**: a record's notes say where Digital Commons listed the work
+- **bucknell**: each discipline of a work is one of its tags
+- **convert**: a repeated tag is kept once
+- **transforms**: split keeps whole the names a vocabulary list holds
+- **vocab**: the Digital Commons discipline names
+- **bucknell**: the link to a work kept elsewhere is an identifier of its record
+- **transforms**: a link exported with escaped ampersands can be read as written
+- **bucknell**: Bucknell is the publisher of the series it brought out itself
+- **transforms**: an embargo is carried as lifted or with its files held back
+- **bucknell**: two departments are joined by a pipe
+- **bucknell**: FAST subject headings for exhibitions, installations and podcast episodes
+- **bucknell**: Bucknell's records carry the bisonworks prefix
+- **create-testing**: pair rows with prefixed records and keep sign-offs' keys
+- **show**: find a row by its import id, with or without the prefix
+- **convert**: records carry their profile's prefix in the import id
+- **profiles**: a profile names the prefix of its records' import ids
+
+### Fix
+
+- **log**: a journal that leaves some rows alone can be written to the conversion log
+- **bucknell**: a contribution to a book filed in fac_journ has its book in the imprint fields
+- **bucknell**: an article filed in fac_books has its journal in the journal fields
+- **bucknell**: a press book's purchase link opens though its title was typed into it
+- **bucknell**: the podcast's name is not one of an episode's tags
+- **bucknell**: a comment on a contribution to a book stays a note
+- **bucknell**: a thesis comment that is only the word "PUBLIC" is not a note
+- **convert**: a recording the record already has is not attached a second time
+- **convert**: the summary tells an embargo's restriction from a missing download link
+- **bucknell**: a recorded colloquium talk is a video recording
+- **convert**: an advisor's name is read as a name, and once
+- **names**: a particle is a particle whatever its case
+- **bucknell**: the player Digital Commons showed a link in is not a medium of the work
+- **convert**: a running embargo holds back any file the record is given
+- **bucknell**: a running embargo holds back the files, and a lifted one is kept
+- **profiles**: a record id prefix is letters, digits, dots, dashes and underscores
+- **convert**: keep the profile's prefix out of the names of files
+
 ## 1.13.0 (2026-12-11)
 
 ### Feat
