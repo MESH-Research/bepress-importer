@@ -2735,7 +2735,12 @@ class TestEmbargoes:
 DIGITAL_COMMONS_DOWNLOAD = (
     "https://digitalcommons.bucknell.edu/cgi/viewcontent.cgi?article=1001&context=fac_pubs"
 )
-GROUPS_THAT_KEEP_THE_OUTSIDE_LINK = ("bipp-faculty-scholarship", "fac_pubs")
+# one series of every group of the profile
+GROUPS_THAT_KEEP_THE_OUTSIDE_LINK = (
+    "fac_journ", "masters_theses", "honors_theses", "books", "bucknell-press",
+    "bucknell_digital_scholarship", "dssrf", "bucknell-occupied", "fac_books", "fac_conf",
+    "fac_coll", "fac_pubs", "bipp-faculty-scholarship",
+)
 
 
 @pytest.mark.parametrize("publication", GROUPS_THAT_KEEP_THE_OUTSIDE_LINK)
