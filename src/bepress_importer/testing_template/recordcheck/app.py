@@ -49,6 +49,10 @@ EXPORT_COLUMNS = (
     "created_at",
     "in_date",  # made on the record as the data file now holds it
     "counts",  # decides the record's status: in date, and not replaced or withdrawn
+    # another tester marked the problem as resolved, or removed the check
+    "set_aside_by",
+    "set_aside_at",
+    "set_aside_note",
 )
 
 
@@ -338,7 +342,7 @@ def create_app(
             return _local(g.here)
         if request.method == "GET":
             return _local(request.full_path.rstrip("?"))
-        if request.endpoint == "signoff" and request.view_args:
+        if request.endpoint in ("signoff", "set_aside") and request.view_args:
             return url_for("record", record_id=request.view_args["record_id"])
         return "/"
 
@@ -530,6 +534,40 @@ def create_app(
         response = redirect(url_for("record", record_id=found.id) + "#signoffs", code=303)
         return remember(response, who) if typed else response
 
+    @app.post("/r/<int:record_id>/set-aside")
+    def set_aside(record_id: int):
+        """Another tester's sign-off is set aside: a problem marked as
+        resolved, a check removed."""
+        found = data.record(record_id)
+        key = request.form.get("key", "")
+        if found is None and not key:
+            abort(404)
+        # As for a sign-off: nothing is done unless the page the button was
+        # on showed this record as it now is.
+        if (
+            found is None
+            or key != found.key
+            or request.form.get("fingerprint", "") != found.fingerprint
+        ):
+            return changed_page(key, request.form.get("note", ""))
+        typed = request.form.get("initials", "").strip()
+        note = request.form.get("note", "")
+        try:
+            who = clean_initials(typed) if typed else tester()
+            if not who:
+                raise SignoffError(
+                    "Type your initials, so that it is known who set the sign-off aside."
+                )
+            try:
+                signoff_id = int(request.form.get("signoff", ""))
+            except ValueError:
+                raise SignoffError("That is not a sign-off on this record.") from None
+            signoffs.set_aside(found, signoff_id, who, note)
+        except SignoffError as refused:
+            return record_page(found, error=str(refused), note=note, status=400)
+        response = redirect(url_for("record", record_id=found.id) + "#signoffs", code=303)
+        return remember(response, who) if typed else response
+
     @app.post("/initials")
     def initials():
         try:
@@ -581,6 +619,9 @@ def create_app(
                     made.created_at,
                     "yes" if made.in_date else "no",
                     "yes" if view.counts(made) else "no",
+                    made.aside.initials if made.aside else "",
+                    made.aside.created_at if made.aside else "",
+                    inert(made.aside.note) if made.aside else "",
                 )
             )
         name = re.sub(r"[^A-Za-z0-9_-]+", "-", meta().get("manifest", "")).strip("-")

@@ -93,7 +93,20 @@ Every action a tester takes (checked, problem found, withdrawn) is a new row
 in `/data/signoffs.sqlite3` on the volume. Nothing is ever changed or
 removed.
 
-- **Problems** in the app lists every record signed as having a problem.
+A tester ends their own sign-off by signing again or withdrawing it. Anyone
+else can set it aside, with the button beside it on the record's page:
+**Mark as resolved** on a problem that has been put right, **Remove this
+check** on a check that should not stand. What is in the note box goes with
+it. That is a new row too, in a table of its own (`set_aside`): the sign-off
+stays in the file and on the record's page, with who set it aside and when,
+and decides nothing from then on. So a record whose problem has been
+resolved is "checked" once somebody has checked it as it now is, and "to do"
+until then. The tester whose sign-off was set aside can sign the record
+again, and that counts as any other sign-off. A file from before this was
+possible gains the table the first time the app opens it.
+
+- **Problems** in the app lists every record signed as having a problem that
+  nobody has marked as resolved.
 - `/export.csv` (linked from the overview) gives every action as a
   spreadsheet, one row each, oldest first: the record, its collection,
   series, type, title and row number, the address of the live record, who
@@ -106,7 +119,12 @@ removed.
     progress shown in the app: a tester's latest row for a record that is
     still in the sample, and not a withdrawal. A problem counts whether or
     not the record has changed since; a check counts only while it is in
-    date. A row that the same tester later replaced or withdrew has `no`. Filter on this column to count what has been checked.
+    date. A row that the same tester later replaced or withdrew has `no`,
+    and so has one that somebody else set aside. Filter on this column to
+    count what has been checked.
+
+  Three more columns are filled for a row that somebody else set aside:
+  `set_aside_by` (their initials), `set_aside_at` and `set_aside_note`.
 
   The file is UTF-8 with a byte-order mark, so Excel opens it with accented
   letters intact.
@@ -139,7 +157,11 @@ record it was made on:
 - a problem reported on a record that has since changed still stands. It
   stays in the list of problems, marked as reported on an earlier version,
   until the tester who reported it signs the record again (as checked, once
-  the fix has been looked at, or with what is still wrong);
+  the fix has been looked at, or with what is still wrong), or somebody
+  else marks it as resolved;
+- a sign-off that somebody else set aside stays set aside. A problem that
+  was resolved does not come back because the record changed: the checks
+  made before the change are cancelled, so the record is "check again";
 - a check made on a record that has since changed is cancelled. It is still
   shown on the record's page, struck through, and counts for nothing: the
   record is "check again" (yellow), is counted apart from the records still

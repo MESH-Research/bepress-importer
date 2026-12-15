@@ -1416,6 +1416,48 @@ audio.file-view {
   background: var(--todo);
 }
 
+/* A sign-off another tester has set aside: read, and counting for nothing. */
+.made-aside {
+  color: var(--ink-soft);
+}
+
+.made-aside .status {
+  color: var(--todo);
+  text-decoration: line-through;
+}
+
+.made-aside .status-glyph {
+  background: var(--todo);
+}
+
+.made-aside-note {
+  margin-top: 0.25rem;
+  padding: 0.35rem 0.65rem;
+  background: var(--checked-tint);
+  border-left: 3px solid var(--checked);
+  font-family: var(--sans);
+  font-size: 0.94rem;
+  color: var(--ink);
+}
+
+.made-aside-said {
+  padding-left: 0.65rem;
+  color: var(--ink);
+}
+
+.made-how {
+  margin-bottom: 0.5rem;
+}
+
+.made-action {
+  margin-top: 0.3rem;
+}
+
+.button-small {
+  padding: 0.15rem 0;
+  font-size: 0.94rem;
+}
+
 .made-stale-note {
   margin-top: 0.25rem;
   padding: 0.35rem 0.65rem;

@@ -1551,6 +1551,261 @@ def test_withdrawing_what_was_never_signed_records_nothing(client):
     assert export_rows(client) == []
 
 
+# Any tester can set another tester's sign-off aside: mark a problem as
+# resolved, or remove a check. The button is beside the sign-off, and is sent
+# with the record's own sign-off form.
+
+
+def aside_button(found: Element, initials: str) -> Element:
+    """The button beside one tester's sign-off that sets it aside."""
+    return found.one(data_signoff=initials).one("button", data_set_aside=True)
+
+
+def press(client, record_id, button: Element, note="", **more):
+    """Press a set-aside button as a browser does: the form it belongs to is
+    sent, to the address the button names, with the button's own value."""
+    form = page(client.get(f"/r/{record_id}")).one("form", id=button["form"])
+    sent = {i["name"]: i["value"] for i in form.all("input", type="hidden")}
+    return client.post(
+        button["formaction"],
+        data={**sent, button["name"]: button["value"], "note": note, **more},
+        follow_redirects=True,
+    )
+
+
+def set_aside(client, record_id, whose: str, note="", **more):
+    """Set aside the sign-off that the tester `whose` made on a record."""
+    button = aside_button(page(client.get(f"/r/{record_id}")), whose)
+    return press(client, record_id, button, note, **more)
+
+
+def reported_by_is(client, record_id=LICHENS):
+    """IS reports a problem on a record; the client is then MPE's."""
+    as_tester(client, "IS")
+    sign(client, record_id, "problem", "the title is cut short")
+    return as_tester(client, "MPE")
+
+
+def test_another_testers_problem_can_be_marked_resolved(client):
+    reported_by_is(client)
+    sign(client, LICHENS, "checked")
+
+    found = page(set_aside(client, LICHENS, "IS"))
+
+    assert found.one(id="status")["data-status"] == "checked"
+    assert found.one(data_signoff="IS")["data-aside"] == "MPE"
+    assert found.one(data_signoff="IS")["data-status"] == "problem"
+    assert "the title is cut short" in found.one(data_signoff="IS").text
+    assert page(client.get("/problems")).all(data_problem=True) == []
+    listed = page(client.get(f"/c/{FACULTY}"))
+    assert listed.one(data_record=str(LICHENS))["data-status"] == "checked"
+    overall = page(client.get("/")).one(data_progress="all")
+    assert (overall["data-problem"], overall["data-checked"]) == ("0", "1")
+
+
+def test_a_problem_resolved_on_a_record_nobody_has_checked_leaves_it_to_do(client):
+    reported_by_is(client)
+
+    found = page(set_aside(client, LICHENS, "IS"))
+
+    assert found.one(id="status")["data-status"] == "todo"
+
+
+def test_another_testers_check_can_be_removed(client):
+    as_tester(client, "IS")
+    sign(client, RICH, "checked")
+    as_tester(client, "MPE")
+
+    found = page(set_aside(client, RICH, "IS"))
+
+    assert found.one(id="status")["data-status"] == "todo"
+    assert found.one(data_signoff="IS")["data-aside"] == "MPE"
+
+
+def test_setting_aside_answers_with_a_redirect_so_reloading_does_not_send_it_twice(client):
+    reported_by_is(client)
+    button = aside_button(page(client.get(f"/r/{LICHENS}")), "IS")
+
+    response = client.post(
+        button["formaction"], data={**shown(client, LICHENS), button["name"]: button["value"]}
+    )
+
+    assert response.status_code == 303
+    assert response.headers["Location"].startswith(f"/r/{LICHENS}")
+
+
+def test_the_button_is_on_other_testers_standing_sign_offs_only(client):
+    reported_by_is(client)
+    sign(client, LICHENS, "checked")
+
+    found = page(client.get(f"/r/{LICHENS}"))
+
+    assert found.one(data_signoff="IS").all("button", data_set_aside=True)
+    assert found.one(data_signoff="MPE").all("button", data_set_aside=True) == []
+    assert found.one(data_signoff="IS").get("data-aside") is None
+    after = page(set_aside(client, LICHENS, "IS"))
+    assert after.all("button", data_set_aside=True) == []
+
+
+def test_a_tester_who_has_given_no_initials_is_offered_the_button_too(
+    client, data_path, signoffs_path
+):
+    reported_by_is(client)
+    stranger = make_client(data_path, signoffs_path)
+
+    found = page(stranger.get(f"/r/{LICHENS}"))
+
+    assert aside_button(found, "IS")
+
+
+def test_the_note_typed_goes_with_the_resolution(client):
+    reported_by_is(client)
+
+    found = page(set_aside(client, LICHENS, "IS", "title corrected in the workbook"))
+
+    assert "title corrected in the workbook" in found.one(data_signoff="IS").text
+    [row] = export_rows(client)
+    assert row["set_aside_note"] == "title corrected in the workbook"
+
+
+def test_setting_aside_without_initials_asks_for_them_and_records_nothing(
+    client, data_path, signoffs_path
+):
+    reported_by_is(client)
+    stranger = make_client(data_path, signoffs_path)
+
+    response = set_aside(stranger, LICHENS, "IS")
+    found = page(response)
+
+    assert response.status_code == 400
+    assert found.all(role="alert")
+    assert found.one("form", action=f"/r/{LICHENS}/signoff").one("input", name="initials")
+    assert found.one(id="status")["data-status"] == "problem"
+    assert export_rows(client)[0]["set_aside_by"] == ""
+
+
+def test_initials_typed_with_it_are_used_and_remembered(client, data_path, signoffs_path):
+    reported_by_is(client)
+    stranger = make_client(data_path, signoffs_path)
+
+    found = page(set_aside(stranger, LICHENS, "IS", initials="jq"))
+
+    assert found.one(data_signoff="IS")["data-aside"] == "JQ"
+    assert found.one(data_signing_as=True).text == "JQ"
+    assert page(sign(stranger, RICH, "checked")).one(data_signoff="JQ")
+
+
+def test_setting_aside_from_a_page_of_an_earlier_data_file_records_nothing(
+    client, tmp_path, signoffs_path
+):
+    reported_by_is(client)
+    button = aside_button(page(client.get(f"/r/{LICHENS}")), "IS")
+    seen = shown(client, LICHENS)
+    records = fixtures.small_records()
+    records[1]["source"][0]["value"] = "Lichens on slate roofs and walls"
+    later = as_tester(remade(tmp_path, signoffs_path, records), "MPE")
+
+    response = later.post(button["formaction"], data={**seen, button["name"]: button["value"]})
+
+    assert response.status_code == 409
+    assert page(response).one("a", data_record_now=True)["href"] == f"/r/{LICHENS}"
+    assert export_rows(later)[0]["set_aside_by"] == ""
+    assert page(later.get(f"/r/{LICHENS}")).one(id="status")["data-status"] == "problem"
+
+
+def test_setting_aside_for_a_record_that_is_not_there_is_not_found(client):
+    as_tester(client, "MPE")
+
+    assert client.post("/r/999/set-aside", data={"signoff": "1"}).status_code == 404
+
+
+@pytest.mark.parametrize("which", ["own", "already set aside", "abc", "9999", ""])
+def test_a_sign_off_that_cannot_be_set_aside_is_refused_and_says_so(client, which):
+    reported_by_is(client)
+    button = aside_button(page(client.get(f"/r/{LICHENS}")), "IS")
+    sent = {**shown(client, LICHENS), "signoff": button["value"]}
+    if which == "own":
+        as_tester(client, "IS")
+    elif which == "already set aside":
+        as_tester(client, "JQ")
+        press(client, LICHENS, button, "resolved")
+        as_tester(client, "MPE")
+    else:
+        sent["signoff"] = which
+
+    response = client.post(button["formaction"], data=sent)
+    found = page(response)
+
+    assert response.status_code == 400
+    assert found.all(role="alert")
+    [row] = export_rows(client)
+    assert row["set_aside_by"] == ("JQ" if which == "already set aside" else "")
+
+
+def test_the_export_says_who_set_a_sign_off_aside_and_that_it_does_not_count(client):
+    reported_by_is(client)
+    sign(client, LICHENS, "checked")
+    set_aside(client, LICHENS, "IS", "title corrected")
+
+    rows = export_rows(client)
+
+    assert [(r["initials"], r["status"], r["counts"], r["set_aside_by"]) for r in rows] == [
+        ("IS", "problem", "no", "MPE"),
+        ("MPE", "checked", "yes", ""),
+    ]
+    assert rows[0]["set_aside_at"].startswith("20")
+    assert (rows[1]["set_aside_at"], rows[1]["set_aside_note"]) == ("", "")
+    assert rows[0]["note"] == "the title is cut short"
+
+
+def test_a_resolution_note_is_never_read_as_a_formula_when_the_export_is_opened(client):
+    reported_by_is(client)
+
+    found = page(set_aside(client, LICHENS, "IS", "=1+1"))
+
+    assert export_rows(client)[0]["set_aside_note"] == "'=1+1"
+    assert "=1+1" in found.one(data_signoff="IS").text
+
+
+def test_a_resolution_note_is_shown_as_text(client):
+    reported_by_is(client)
+
+    found = page(set_aside(client, LICHENS, "IS", "<em>fixed</em> & done"))
+
+    entry = found.one(data_signoff="IS")
+    assert "<em>fixed</em> & done" in entry.text
+    assert entry.all("em") == []
+
+
+def test_a_record_that_changes_after_a_problem_was_resolved_is_to_be_checked_again(
+    client, tmp_path, signoffs_path
+):
+    reported_by_is(client)
+    sign(client, LICHENS, "checked")
+    set_aside(client, LICHENS, "IS")
+    records = fixtures.small_records()
+    records[1]["source"][0]["value"] = "Lichens on slate roofs and walls"
+    later = as_tester(remade(tmp_path, signoffs_path, records), "MPE")
+
+    found = page(later.get(f"/r/{LICHENS}"))
+
+    assert found.one(id="status")["data-status"] == "recheck"
+    assert found.one(data_signoff="IS")["data-aside"] == "MPE"
+    assert page(later.get("/problems")).all(data_problem=True) == []
+
+
+def test_the_tester_whose_problem_was_resolved_can_report_it_again(client):
+    reported_by_is(client)
+    set_aside(client, LICHENS, "IS")
+    as_tester(client, "IS")
+
+    found = page(sign(client, LICHENS, "problem", "still cut short"))
+
+    assert found.one(id="status")["data-status"] == "problem"
+    assert found.one(data_signoff="IS").get("data-aside") is None
+    assert len(page(client.get("/problems")).all(data_problem=True)) == 1
+
+
 # A sign-off is for the record the tester was shown. The form carries that
 # record's key and fingerprint; the data file may have been made again, with
 # its ids handed out afresh, while the page was open.
@@ -1901,6 +2156,9 @@ def test_the_export_is_csv_with_a_header_and_a_line_for_every_action(client):
         "created_at",
         "in_date",
         "counts",
+        "set_aside_by",
+        "set_aside_at",
+        "set_aside_note",
     ]
     assert len(lines) == 5
     rows = export_rows(client)

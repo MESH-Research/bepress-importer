@@ -473,6 +473,12 @@ anything is contacted or written.
   "Problem found" with a note. Several people can sign one record. The
   problems are listed on a page of their own, and every sign-off can be
   exported as CSV.
+- A tester withdraws their own sign-off; anyone else can set it aside, with
+  the button beside it: "Mark as resolved" on a problem that has been put
+  right, "Remove this check" on a check that should not stand. It stays on
+  the record's page, with who did that and when, and no longer counts: a
+  record whose problem was resolved is green once somebody has checked it
+  as it now is. Who set what aside is in the export.
 - A coverage page: the counts for each collection, and the rows and records
   that did not pair up.
 
@@ -490,8 +496,10 @@ its row and its imported form. A sign-off remembers the fingerprint it was
 made on. A record that has not changed keeps its sign-offs. On one whose row
 or record has changed, a reported problem still stands and stays in the list
 of problems, marked as reported on an earlier version, until its tester
-signs again; a check is cancelled, though still shown, and the record is
-"check again" (yellow) until it is checked as it now is.
+signs again or somebody else marks it as resolved; a check is cancelled,
+though still shown, and the record is "check again" (yellow) until it is
+checked as it now is. A sign-off that was set aside stays set aside: a
+resolved problem does not come back when the record changes.
 
 A sign-off belongs to a record by its collection and the id its row has in
 the spreadsheet, and the sample is drawn on that id too. Neither takes the

@@ -139,7 +139,7 @@
 <section id="signoffs" class="signoff" aria-labelledby="signoffs-h">
   <h2 id="signoffs-h">Sign-off</h2>
   <div class="signoff-grid">
-    <form class="signoff-form" method="post" action="/r/{{ record.id }}/signoff">
+    <form id="signoff-form" class="signoff-form" method="post" action="/r/{{ record.id }}/signoff">
       <input type="hidden" name="key" value="{{ record.key }}">
       <input type="hidden" name="fingerprint" value="{{ record.fingerprint }}">
       {# The first submit control is the one Enter presses: it signs nothing. #}
@@ -151,6 +151,7 @@
       <p class="mine">
         You ({{ mine.initials }}) signed this record as
         <b>{{ 'checked' if mine.status == 'checked' else 'having a problem' }}</b>{% if not mine.in_date %}, on an earlier version of it{% endif %}.
+        {% if mine.aside %}{{ mine.aside.initials }} has since {{ 'marked that as resolved' if mine.status == 'problem' else 'removed that check' }}, so it no longer counts.{% endif %}
         Signing again replaces that.
       </p>
       {% endif %}
@@ -175,12 +176,21 @@
     <div class="signoff-made">
       <h3>Signed so far</h3>
       {% if signoffs %}
+      {% if signoffs | rejectattr('aside') | rejectattr('initials', 'equalto', tester) | list %}<p class="hint made-how">Somebody else's problem that has been put right can be marked as resolved here, and a check that should not stand can be removed. What is in the note box goes with it.</p>{% endif %}
       <ul class="made">
         {% for s in signoffs %}
-        <li class="made-one{% if not s.in_date %} made-stale{% if s.status == 'checked' %} made-cancelled{% endif %}{% endif %}" data-signoff="{{ s.initials }}" data-status="{{ s.status }}" data-in-date="{{ 'yes' if s.in_date else 'no' }}">
+        <li class="made-one{% if s.aside %} made-aside{% elif not s.in_date %} made-stale{% if s.status == 'checked' %} made-cancelled{% endif %}{% endif %}" data-signoff="{{ s.initials }}" data-status="{{ s.status }}" data-in-date="{{ 'yes' if s.in_date else 'no' }}"{% if s.aside %} data-aside="{{ s.aside.initials }}"{% endif %}>
           <p class="made-line">{{ status_mark(s.status) }} <b class="made-who">{{ s.initials }}</b> <span class="made-when">{{ moment(s.created_at) }}</span></p>
           {% if s.note %}<p class="made-note" data-note>{{ s.note }}</p>{% endif %}
-          {% if not s.in_date %}<p class="made-stale-note">{% if s.status == 'checked' %}Made on an earlier version of this record, which has changed since. It no longer counts: the record needs checking again.{% else %}Reported on an earlier version of this record, which has changed since. It still stands until {{ s.initials }} signs the record again.{% endif %}</p>{% endif %}
+          {% if s.aside %}
+          <p class="made-aside-note">{{ 'Marked as resolved' if s.status == 'problem' else 'Removed' }} by <b>{{ s.aside.initials }}</b> <span class="made-when">{{ moment(s.aside.created_at) }}</span>. It no longer counts.</p>
+          {% if s.aside.note %}<p class="made-note made-aside-said" data-aside-note>{{ s.aside.note }}</p>{% endif %}
+          {% else %}
+          {% if not s.in_date %}<p class="made-stale-note">{% if s.status == 'checked' %}Made on an earlier version of this record, which has changed since. It no longer counts: the record needs checking again.{% else %}Reported on an earlier version of this record, which has changed since. It still stands until {{ s.initials }} signs the record again, or somebody else marks it as resolved.{% endif %}</p>{% endif %}
+          {% if s.initials != tester %}
+          <p class="made-action"><button class="button button-quiet button-small" type="submit" form="signoff-form" formaction="/r/{{ record.id }}/set-aside" name="signoff" value="{{ s.id }}" data-set-aside="{{ s.id }}">{{ 'Mark as resolved' if s.status == 'problem' else 'Remove this check' }}</button></p>
+          {% endif %}
+          {% endif %}
         </li>
         {% endfor %}
       </ul>
