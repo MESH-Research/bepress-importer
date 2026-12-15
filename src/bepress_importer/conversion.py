@@ -192,7 +192,7 @@ def _media_resolver(profile, cache_dir: str, *, fetch: bool, recheck: bool, tool
             media.FILE: f"downloaded {outcome.name} ({format_size(outcome.size)}) — attached",
             media.PAGE: "a web page — kept as a link",
             media.UNFETCHED: f"not fetched ({outcome.detail}) — kept as a link",
-            media.GONE: f"dead ({outcome.detail}) — left out",
+            media.GONE: f"dead ({outcome.detail}) — kept as a link",
         }.get(outcome.kind, outcome.kind))
         return outcome
 
@@ -205,15 +205,16 @@ def _media_resolver(profile, cache_dir: str, *, fetch: bool, recheck: bool, tool
 def _echo_media(counts: dict[str, int], echo: Callable[[str], None]) -> None:
     from bepress_importer import media
 
-    kept = counts.get(media.PAGE, 0) + counts.get(media.UNFETCHED, 0)
-    left_out = counts.get(media.GONE, 0) + counts.get(media.INVALID, 0)
+    dead = counts.get(media.GONE, 0)
+    kept = counts.get(media.PAGE, 0) + counts.get(media.UNFETCHED, 0) + dead
+    left_out = counts.get(media.INVALID, 0)
     held = counts.get(media.ALREADY_HELD, 0)
     echo(
         f"media: {counts.get(media.FILE, 0)} link(s) downloaded and attached; "
         + (f"{held} downloaded but already among the record's files; " if held else "")
         + f"{kept} kept "
-        f"as links only ({counts.get(media.UNFETCHED, 0)} of them could not be fetched: see "
-        f"the conversion issues); {left_out} left out (dead, or not a link)"
+        f"as links only ({counts.get(media.UNFETCHED, 0)} of them could not be fetched and "
+        f"{dead} are dead: see the conversion issues); {left_out} left out (not a link)"
         + (
             ". To ask again about the links that gave no file, run with --recheck-media "
             "(media_recheck in a manifest)"

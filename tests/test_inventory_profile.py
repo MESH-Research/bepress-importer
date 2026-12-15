@@ -1594,7 +1594,7 @@ class TestMediaLinks:
         }
         assert link_identifiers(record) == [self.TALK]
 
-    def test_a_dead_link_on_a_thesis_leaves_nothing(self, profile):
+    def test_a_dead_link_on_a_thesis_is_kept_as_a_link_with_no_file(self, profile):
         from bepress_importer.media import GONE, MediaOutcome
 
         gone = MediaOutcome(GONE, detail="the address answers 404")
@@ -1602,7 +1602,7 @@ class TestMediaLinks:
             profile, "honors_theses", gone, link="https://www.amoseno.org/tulu-bayar",
             document_type="honors_thesis",
         )
-        assert link_identifiers(record) == []
+        assert link_identifiers(record) == ["https://www.amoseno.org/tulu-bayar"]
         assert "entries" not in record["files"]
 
     def test_a_web_page_is_a_link_in_a_collection_with_no_group_of_its_own(self, profile):

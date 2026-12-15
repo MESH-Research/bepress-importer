@@ -454,15 +454,16 @@ def render_text(payload: dict) -> str:
                     "downloaded and attached to the record as a file"
                 ),
                 (
-                    "  a web page, or a link that could not be reached or downloaded, is "
-                    "not attached; one that could not be fetched is a conversion issue"
+                    "  a web page, or a link that could not be reached or downloaded, or "
+                    "that answers 404, is not attached; one that could not be fetched, or "
+                    "is dead, is a conversion issue"
                 ),
                 (
-                    "  every link that is not dead is recorded on the record "
-                    "(metadata.identifiers, scheme url), whether or not it was downloaded"
+                    "  every link is recorded on the record (metadata.identifiers, "
+                    "scheme url), whether or not it was downloaded or still answers"
                 ),
                 (
-                    "  a link that answers 404, or a cell that holds no link, is left out"
+                    "  a cell that holds no link is left out"
                 ),
             ]
         lines.append("Field mappings:")

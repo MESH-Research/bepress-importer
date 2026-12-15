@@ -792,7 +792,7 @@ decides what becomes of it:
 | --- | --- |
 | is not a link (a date, a name, a sentence) | left out |
 | is a recording on a Kaltura host of the profile | downloaded with yt-dlp, attached |
-| answers 404 or 410 | left out |
+| answers 404 or 410 | kept as a link, and listed in the conversion issues: it is the only trace of where the work was |
 | answers with a file (a PDF, an image, a media file) | downloaded, attached |
 | is a recording on a site [yt-dlp](https://github.com/yt-dlp/yt-dlp) knows (YouTube, Kaltura, Vimeo, …) | downloaded with yt-dlp, attached |
 | is a web page | kept as a link |
@@ -808,9 +808,10 @@ already uses gets `media_` in front. A download that is a file the record
 already has from the archive (as many bytes, with the same extension) is not
 attached a second time: Digital Commons often holds the recording itself
 beside the link to it. The conversion log names each one, and the summary
-counts them apart. Every link that is not left out is also
+counts them apart. Every link is also
 recorded in `metadata.identifiers` (scheme `url`), whether or not its media
-was attached, so the record still says where the work was shown. A page
+was attached and whether or not it still answers, so the record still says
+where the work was shown. A page
 that merely embeds a player is a web page: only a link to the recording
 itself is downloaded. The best rendition on offer is taken, which for
 Kaltura is the file that was uploaded: a recorded talk can be several

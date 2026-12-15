@@ -24,7 +24,7 @@ from bepress_importer.ytdlp import YtDlpError, YtDlpNotRun
 FILE = "file"            # downloaded: a file to attach
 PAGE = "page"            # a web page: kept as a link
 UNFETCHED = "unfetched"  # could not be reached or downloaded: kept as a link
-GONE = "gone"            # the address answers 404: left out
+GONE = "gone"            # the address answers 404: kept as a link
 INVALID = "invalid"      # not a link at all: left out
 # Not an answer about a link: what a conversion counts a downloaded file as
 # when the record already has that very file from the archive.

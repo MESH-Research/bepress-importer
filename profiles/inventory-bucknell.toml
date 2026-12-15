@@ -203,11 +203,12 @@ cover_column = "upload_cover_image"
 #     record as a file, beside its archive files. A download that is one of
 #     those archive files (the podcast episodes, two theses' films) is not
 #     attached a second time;
-#   - a web page, or a link that could not be reached or downloaded: not
-#     attached;
-#   - a link that answers 404, or a cell that holds no link: left out.
-# Every link that is not left out is recorded in metadata.identifiers
-# (scheme url), whether or not its media was attached. This applies to every
+#   - a web page, a link that could not be reached or downloaded, or one
+#     that answers 404: not attached;
+#   - a cell that holds no link: left out.
+# Every link is recorded in metadata.identifiers (scheme url), whether or
+# not its media was attached and whether or not it still answers: a dead
+# link is the only trace left of where the work was. This applies to every
 # group below, so no group maps the column itself.
 [media]
 column = "multimedia_url"

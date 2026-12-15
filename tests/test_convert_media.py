@@ -3,8 +3,6 @@
 A stand-in says what each link is; nothing is fetched.
 """
 
-import pytest
-
 from bepress_importer.archive import ArchiveIndex, ArchiveObject
 from bepress_importer.conversion_log import build_payload, describe_sheet, render_text
 from bepress_importer.convert import convert_workbook
@@ -274,26 +272,50 @@ class TestALinkThatCouldNotBeFetched:
         assert TALK in issue.message
 
 
+class TestADeadLink:
+    """A link that answers 404 leads nowhere now, and is still the only
+    trace of where the work was: it is kept as a link, not left out."""
+
+    OUTCOME = MediaOutcome(GONE, detail="the address answers 404")
+
+    def test_it_is_kept_as_a_link(self, tmp_path):
+        result = convert(profile(tmp_path), [row("1", TALK)], Media({TALK: self.OUTCOME}))
+        assert links(one(result)) == [TALK]
+        assert one(result)["files"] == {"enabled": False}
+
+    def test_a_link_the_record_already_has_is_not_repeated(self, tmp_path):
+        result = convert(
+            profile(tmp_path), [row("1", TALK, pub_link=TALK)], Media({TALK: self.OUTCOME})
+        )
+        assert links(one(result)) == [TALK]
+
+    def test_the_log_says_it_was_kept_and_how_it_answered(self, tmp_path):
+        result = convert(profile(tmp_path), [row("1", TALK)], Media({TALK: self.OUTCOME}))
+        (change,) = changes(result)
+        assert (change.raw, change.action, change.result) == (
+            TALK, "transformed", {"identifier": TALK, "scheme": "url"},
+        )
+        assert "404" in change.reason
+
+    def test_it_is_raised_with_how_it_answered(self, tmp_path):
+        result = convert(profile(tmp_path), [row("1", TALK)], Media({TALK: self.OUTCOME}))
+        (issue,) = result.issues
+        assert (issue.sheet, issue.record_id) == ("Inventory", "1")
+        assert "the address answers 404" in issue.message
+        assert TALK in issue.message
+
+
 class TestWhatIsLeftOut:
-    @pytest.mark.parametrize(
-        "cell, outcome",
-        [
-            (TALK, MediaOutcome(GONE, detail="the address answers 404")),
-            ("07/14/2023", MediaOutcome(INVALID, detail="not a link")),
-        ],
-    )
-    def test_a_dead_link_or_a_cell_that_is_no_link_leaves_nothing(self, tmp_path, cell, outcome):
+    def test_a_cell_that_is_no_link_leaves_nothing(self, tmp_path):
+        cell = "07/14/2023"
+        outcome = MediaOutcome(INVALID, detail="not a link")
         result = convert(profile(tmp_path), [row("1", cell)], Media({cell: outcome}))
         record = one(result)
         assert links(record) == []
         assert record["files"] == {"enabled": False}
         (change,) = changes(result)
         assert (change.raw, change.action, change.result) == (cell, "dropped", None)
-
-    def test_the_log_says_how_a_dead_link_answered(self, tmp_path):
-        gone = MediaOutcome(GONE, detail="the address answers 404")
-        result = convert(profile(tmp_path), [row("1", TALK)], Media({TALK: gone}))
-        assert "404" in changes(result)[0].reason
+        assert result.issues == []
 
     def test_a_row_with_no_media_link_is_not_asked_about(self, tmp_path):
         result = convert(profile(tmp_path), [row("1", "")], NoMedia())

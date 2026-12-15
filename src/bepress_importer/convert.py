@@ -253,7 +253,7 @@ def convert_workbook(
 _MEDIA_REASONS = {
     PAGE: "a web page, not a file that can be downloaded — kept as a link to the work",
     UNFETCHED: "the media could not be fetched ({detail}) — kept as a link to the work",
-    GONE: "the link is dead ({detail}) — left out",
+    GONE: "the link is dead ({detail}) — kept as a link to where the work was",
     INVALID: "the cell does not hold a link — left out",
 }
 
@@ -265,9 +265,9 @@ def _apply_media(
     """Put each record's media link where it belongs, and return the files
     downloaded for it (record → files), which join the record's other files.
 
-    A link that is not dead is recorded as a link to the work whether or not
-    its media was downloaded; a dead link, or a cell that holds no link, is
-    left out.
+    A link is recorded as a link to the work whether or not its media was
+    downloaded, and whether or not it still answers: a dead link is the only
+    trace left of where the work was. A cell that holds no link is left out.
     """
     downloaded: dict[int, list[FileRef]] = {}
     for collection, records in result.collections.items():
@@ -284,7 +284,7 @@ def _apply_media(
                 outcome = MediaOutcome(INVALID)
             if outcome is not None:
                 result.media[outcome.kind] = result.media.get(outcome.kind, 0) + 1
-            if outcome is None or outcome.kind in (FILE, PAGE, UNFETCHED):
+            if outcome is None or outcome.kind in (FILE, PAGE, UNFETCHED, GONE):
                 link = {"identifier": cell, "scheme": "url"}
                 if link not in record["metadata"]["identifiers"]:
                     record["metadata"]["identifiers"].append(link)
@@ -296,7 +296,7 @@ def _apply_media(
                 )
                 continue
             reason = _MEDIA_REASONS[outcome.kind].format(detail=outcome.detail or "no reason given")
-            kept = outcome.kind in (PAGE, UNFETCHED)
+            kept = outcome.kind in (PAGE, UNFETCHED, GONE)
             result.value_changes.append(
                 ValueChange(
                     collection=collection,
@@ -314,6 +314,14 @@ def _apply_media(
                     Issue(
                         origin[id(record)], record_id,
                         f"the media at {cell} could not be fetched "
+                        f"({outcome.detail or 'no reason given'}); kept as a link",
+                    )
+                )
+            if outcome.kind == GONE:
+                result.issues.append(
+                    Issue(
+                        origin[id(record)], record_id,
+                        f"the media link {cell} is dead "
                         f"({outcome.detail or 'no reason given'}); kept as a link",
                     )
                 )

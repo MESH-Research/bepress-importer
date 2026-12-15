@@ -149,7 +149,7 @@ def convert(
     When the profile names a media column ([media]), the link in it is
     fetched: a file, or a recording yt-dlp can download, is saved in
     --media-cache and attached to the record; a web page is kept as a link;
-    a dead link is left out. The first run does the downloading, which can
+    so is a dead link. The first run does the downloading, which can
     be many gigabytes; later runs read the cache.
     """
     run_conversion(
