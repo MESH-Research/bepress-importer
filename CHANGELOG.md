@@ -1,3 +1,16 @@
+## 1.15.0 (2026-12-15)
+
+### Feat
+
+- **testing-app**: mark another tester's problem as resolved, or remove their check
+- **testing-app**: a sign-off can be set aside by another tester
+
+### Fix
+
+- **media**: a dead media link is kept as a link to the work
+- **bucknell**: every group keeps the link to a work with no file
+- **testing-app**: the list of records shows a sign-off that was set aside as such
+
 ## 1.14.0 (2026-12-13)
 
 ### Feat
