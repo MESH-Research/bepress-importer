@@ -1603,6 +1603,26 @@ def test_another_testers_problem_can_be_marked_resolved(client):
     assert (overall["data-problem"], overall["data-checked"]) == ("0", "1")
 
 
+def test_the_list_of_records_shows_a_sign_off_that_was_set_aside_as_such(client):
+    reported_by_is(client)
+    sign(client, LICHENS, "checked")
+    as_tester(client, "JQ")
+    sign(client, RICH, "checked")
+    as_tester(client, "MPE")
+    before = page(client.get(f"/c/{FACULTY}")).one(data_record=str(LICHENS))
+    assert before.one(data_signer="IS").get("data-aside") is None
+
+    set_aside(client, LICHENS, "IS")
+    set_aside(client, RICH, "JQ")
+
+    listed = page(client.get(f"/c/{FACULTY}"))
+    resolved = listed.one(data_record=str(LICHENS))
+    assert resolved.one(data_signer="IS")["data-aside"] == "MPE"
+    assert resolved.one(data_signer="IS")["data-status"] == "problem"
+    assert resolved.one(data_signer="MPE").get("data-aside") is None
+    assert listed.one(data_record=str(RICH)).one(data_signer="JQ")["data-aside"] == "MPE"
+
+
 def test_a_problem_resolved_on_a_record_nobody_has_checked_leaves_it_to_do(client):
     reported_by_is(client)
 

@@ -750,6 +750,14 @@ button:hover {
   background: var(--problem);
 }
 
+/* Set aside by another tester: it no longer counts. After the two above, so
+   that it wins over either. */
+.signer-aside {
+  color: var(--todo);
+  background: var(--rule-soft);
+  text-decoration: line-through;
+}
+
 /* --- a record: the head ------------------------------------------------------- */
 
 .record-head {

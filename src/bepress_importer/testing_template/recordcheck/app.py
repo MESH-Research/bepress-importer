@@ -48,7 +48,7 @@ EXPORT_COLUMNS = (
     "note",
     "created_at",
     "in_date",  # made on the record as the data file now holds it
-    "counts",  # decides the record's status: in date, and not replaced or withdrawn
+    "counts",  # decides the record's status: in date, and not replaced, withdrawn or set aside
     # another tester marked the problem as resolved, or removed the check
     "set_aside_by",
     "set_aside_at",

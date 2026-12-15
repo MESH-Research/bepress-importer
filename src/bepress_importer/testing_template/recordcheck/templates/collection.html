@@ -60,7 +60,7 @@
       <a class="record-title" href="/r/{{ row.record.id }}">{{ row.record.title or 'Untitled' }}</a>
       <span class="record-where">row {{ row.record.row_number }}{% if row.changed %} <span class="record-changed">· {{ 'changed since it was reported' if row.status == 'problem' else 'changed since it was checked' }}</span>{% endif %}</span>
       <span class="record-signers">
-        {%- for s in row.signers %}<span class="signer signer-{{ s.status }}{% if s.status == 'checked' and not s.in_date %} signer-cancelled{% endif %}">{{ s.initials }}</span>{% endfor -%}
+        {%- for s in row.signers %}<span class="signer signer-{{ s.status }}{% if s.aside %} signer-aside{% elif s.status == 'checked' and not s.in_date %} signer-cancelled{% endif %}" data-signer="{{ s.initials }}" data-status="{{ s.status }}"{% if s.aside %} data-aside="{{ s.aside.initials }}" title="{{ 'Problem marked as resolved' if s.status == 'problem' else 'Check removed' }} by {{ s.aside.initials }}"{% endif %}>{{ s.initials }}</span>{% endfor -%}
       </span>
     </li>
     {% endfor %}

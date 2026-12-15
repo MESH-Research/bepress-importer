@@ -5,7 +5,7 @@
 <header class="page-head">
   <p class="crumbs"><a href="/">Overview</a></p>
   <h1>Problems found</h1>
-  <p class="lede">Every record a tester has signed as having a problem. <a href="/export.csv">Download every sign-off as a spreadsheet (CSV).</a></p>
+  <p class="lede">Every record a tester has signed as having a problem that nobody has marked as resolved. <a href="/export.csv">Download every sign-off as a spreadsheet (CSV).</a></p>
 </header>
 {% if problems %}
 <ul class="problems">
@@ -22,6 +22,6 @@
   {% endfor %}
 </ul>
 {% else %}
-<p class="empty">No problems have been reported.</p>
+<p class="empty">No problems are outstanding.</p>
 {% endif %}
 {% endblock %}

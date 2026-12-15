@@ -139,8 +139,8 @@ class SignoffView:
         return [s for s in self._standing.get(record_key, ()) if s.aside is None]
 
     def changed(self, record_key: str) -> bool:
-        """Whether the record has a standing sign-off made on an earlier
-        version of it: it has changed since it was signed."""
+        """Whether the record has a standing sign-off, not set aside, made on
+        an earlier version of it: it has changed since it was signed."""
         return any(not signoff.in_date for signoff in self._open(record_key))
 
     def _counting(self, record_key: str) -> list[Signoff]:
