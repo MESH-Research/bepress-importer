@@ -31,8 +31,8 @@
 #     `pids.doi` (provider "external"), in bare form, so KC Works keeps that
 #     DOI instead of minting a second one. The DOI comes from the `doi` column
 #     or from a `pub_link` that points at a DOI resolver (doi.org /
-#     dx.doi.org, with or without http(s)://); it is then removed from
-#     metadata.identifiers. The `doi` field is listed before `pub_link` in
+#     dx.doi.org, with or without http(s)://), or from such a `download_url`
+#     on a row with no file; it is then removed from metadata.identifiers. The `doi` field is listed before `pub_link` in
 #     each group so the doi column wins if the two ever disagree.
 #   - publisher: KC Works needs a publisher to register a DOI for a record
 #     that has none of its own. Bepress article rows do not name one, so the

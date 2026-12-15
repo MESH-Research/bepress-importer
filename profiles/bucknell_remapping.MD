@@ -525,3 +525,37 @@ names a series as its book, and its number is given as the volume.
 staging server. The slide decks of `lit_pubs` typed as articles, and the
 supervisors, sponsors and events that are named only in an abstract or in
 the PDF, are for Bucknell to key.
+
+## Links kept where the file cannot be brought in (2026-12-15)
+
+Three records of the test sample had no trace of where the work is
+(`bucknell_digital_scholarship` 30956703, `books` 12630610,
+`art-faculty-exhibitions` 11658075). Counts are of the 4,388 published
+rows of the four final workbooks.
+
+| Group | Column | What happens now |
+|---|---|---|
+| Every group | `download_url` on a row with no full text | `metadata.identifiers` (scheme `url`, or the record's own DOI when the link leads to one), as Fac Pubs and the catch-all already did: 186 more records gain a link, 16 of them a DOI as well |
+| Every group that has it | `multimedia_url` that answers 404 or 410 | kept in `metadata.identifiers` (scheme `url`) and listed in the conversion issues, where it used to be left out (9 records: 7 exhibitions, 2 honors theses) |
+
+**The outside link.** This takes back the wait of 11 December for
+`fac_journ`, `fac_books`, `fac_conf`, `books`, `dssrf` and
+`bucknell_digital_scholarship`. The reason for it still stands: row 830 of
+the Faculty and Staff workbook (`fac_journ` 3070948, an article on mass
+spectra) holds in `download_url` the DOI of another article, row 1662
+(6251670, 10.2105/AJPH.2014.302185). A DOI two records claim is registered
+for neither, so until the cell of row 830 is emptied or corrected both
+records carry that DOI as a link, 6251670 is without its DOI in `pids`, and
+the conversion lists the two. It is the only such row.
+
+Row 1407 (`fac_books` 16616135) has no file and gives, in `pub_link` and
+`download_url` alike, the Digital Commons page of the Bucknell University
+Press record of the book: that address is kept, and will not answer once
+Digital Commons is gone.
+
+Not changed: 29 rows have a file in Digital Commons and a `download_url`
+that points somewhere else (a publisher's page, a DOI). The file is brought
+in and the link is not kept.
+
+**The dead media link.** A cell of the column that holds no link (a date, a
+name: 5 rows) is still left out.
