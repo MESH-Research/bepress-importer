@@ -742,6 +742,245 @@ def test_sign_offs_for_records_no_longer_in_the_data_file_are_kept_and_ignored(
 # --- the file itself -------------------------------------------------------------
 
 
+# --- setting aside another tester's sign-off ------------------------------------------
+
+
+def set_aside_rows(store: Signoffs) -> list[tuple]:
+    with sqlite3.connect(store.path) as conn:
+        return conn.execute(
+            "SELECT signoff_id, initials, note FROM set_aside ORDER BY id"
+        ).fetchall()
+
+
+def test_a_resolved_problem_no_longer_outweighs_a_check(data, store):
+    record = by_key(data)[fixtures.RICH_KEY]
+    problem = store.add(record, "IS", "problem", "wrong date")
+    store.add(record, "MPE", "checked")
+
+    store.set_aside(record, problem.id, "MPE", "date corrected")
+
+    view = store.view(data.records())
+    assert view.status(record.key) == "checked"
+    assert view.statuses()[record.key] == "checked"
+    assert view.problems() == []
+    assert view.progress() == Progress(total=7, checked=1, problem=0, todo=6)
+    assert [(t.initials, t.checked, t.problem) for t in view.testers()] == [("MPE", 1, 0)]
+
+
+def test_a_sign_off_set_aside_is_still_shown_with_who_did_it(data, store):
+    record = by_key(data)[fixtures.RICH_KEY]
+    problem = store.add(record, "IS", "problem", "wrong date")
+    before = datetime.now(UTC).replace(microsecond=0)
+
+    made = store.set_aside(record, problem.id, "mpe", "  date corrected ")
+
+    [shown] = store.view(data.records()).current(record.key)
+    assert (shown.initials, shown.status, shown.note) == ("IS", "problem", "wrong date")
+    assert shown.aside == made
+    assert (shown.aside.initials, shown.aside.note) == ("MPE", "date corrected")
+    when = datetime.fromisoformat(shown.aside.created_at)
+    assert when.tzinfo is not None
+    assert when >= before
+
+
+def test_a_record_whose_only_sign_off_is_set_aside_is_to_do(data, store):
+    record = by_key(data)[fixtures.RICH_KEY]
+    problem = store.add(record, "IS", "problem", "wrong date")
+
+    store.set_aside(record, problem.id, "MPE")
+
+    view = store.view(data.records())
+    assert view.status(record.key) == "todo"
+    assert view.progress() == Progress(total=7, checked=0, problem=0, todo=7)
+
+
+def test_anothers_check_can_be_removed(data, store):
+    record = by_key(data)[fixtures.RICH_KEY]
+    check = store.add(record, "IS", "checked")
+
+    store.set_aside(record, check.id, "MPE", "checked against the wrong row")
+
+    view = store.view(data.records())
+    assert view.status(record.key) == "todo"
+    assert view.testers() == []
+    assert [s.aside.initials for s in view.current(record.key)] == ["MPE"]
+
+
+def test_it_stays_set_aside_when_the_record_changes(data, store, tmp_path):
+    record = by_key(data)[f"{FACULTY}:7002"]
+    problem = store.add(record, "IS", "problem", "title truncated")
+    store.add(record, "MPE", "checked")
+    store.set_aside(record, problem.id, "MPE")
+
+    view = store.view(changed_data(tmp_path, "7002").records())
+
+    assert view.status(record.key) == "recheck"
+    assert view.problems() == []
+    assert view.progress(FACULTY) == Progress(total=4, checked=0, problem=0, todo=3, recheck=1)
+
+
+def test_a_record_whose_only_out_of_date_sign_off_is_set_aside_is_not_marked_changed(
+    data, store, tmp_path
+):
+    record = by_key(data)[f"{FACULTY}:7002"]
+    problem = store.add(record, "IS", "problem", "title truncated")
+    store.set_aside(record, problem.id, "MPE")
+
+    view = store.view(changed_data(tmp_path, "7002").records())
+
+    assert view.changed(record.key) is False
+    assert view.status(record.key) == "todo"
+
+
+def test_the_tester_can_sign_again_and_that_counts(data, store):
+    record = by_key(data)[fixtures.RICH_KEY]
+    problem = store.add(record, "IS", "problem", "wrong date")
+    store.set_aside(record, problem.id, "MPE")
+
+    store.add(record, "IS", "problem", "still wrong")
+
+    view = store.view(data.records())
+    assert view.status(record.key) == "problem"
+    [standing] = view.current(record.key)
+    assert (standing.note, standing.aside) == ("still wrong", None)
+    assert [signoff.note for _, signoff in view.problems()] == ["still wrong"]
+
+
+def test_a_sign_off_is_set_aside_once(data, store):
+    record = by_key(data)[fixtures.RICH_KEY]
+    problem = store.add(record, "IS", "problem", "wrong date")
+    store.set_aside(record, problem.id, "MPE", "date corrected")
+
+    with pytest.raises(SignoffError):
+        store.set_aside(record, problem.id, "JQ", "me too")
+
+    assert set_aside_rows(store) == [(problem.id, "MPE", "date corrected")]
+    [shown] = store.view(data.records()).current(record.key)
+    assert shown.aside.initials == "MPE"
+
+
+@pytest.mark.parametrize("which", ["another record's", "replaced", "withdrawn", "unknown"])
+def test_only_a_standing_sign_off_of_that_record_can_be_set_aside(data, store, which):
+    records = by_key(data)
+    record = records[fixtures.RICH_KEY]
+    other = store.add(records[f"{FACULTY}:7002"], "IS", "problem", "title truncated")
+    first = store.add(record, "IS", "problem", "wrong date")
+    if which == "replaced":
+        store.add(record, "IS", "problem", "wrong date and wrong journal")
+    if which == "withdrawn":
+        store.add(record, "IS", "withdrawn")
+    signoff_id = {"another record's": other.id, "unknown": 9999}.get(which, first.id)
+
+    with pytest.raises(SignoffError):
+        store.set_aside(record, signoff_id, "MPE")
+
+    assert set_aside_rows(store) == []
+
+
+def test_a_testers_own_sign_off_is_not_set_aside(data, store):
+    record = by_key(data)[fixtures.RICH_KEY]
+    problem = store.add(record, "IS", "problem", "wrong date")
+
+    with pytest.raises(SignoffError):
+        store.set_aside(record, problem.id, "is")
+
+    assert set_aside_rows(store) == []
+    assert store.view(data.records()).status(record.key) == "problem"
+
+
+@pytest.mark.parametrize("typed", ["", "toolong7", "m-e"])
+def test_bad_initials_are_refused_when_setting_aside(data, store, typed):
+    record = by_key(data)[fixtures.RICH_KEY]
+    problem = store.add(record, "IS", "problem", "wrong date")
+
+    with pytest.raises(SignoffError):
+        store.set_aside(record, problem.id, typed)
+
+    assert set_aside_rows(store) == []
+
+
+def test_a_sign_offs_file_from_before_gains_the_table(data, tmp_path):
+    record = by_key(data)[fixtures.RICH_KEY]
+    path = tmp_path / "volume" / "signoffs.sqlite3"
+    path.parent.mkdir()
+    with sqlite3.connect(path) as conn:  # the file as the app made it before
+        conn.executescript(
+            "CREATE TABLE signoffs (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+            "record_key TEXT NOT NULL, initials TEXT NOT NULL, status TEXT NOT NULL "
+            "CHECK (status IN ('checked', 'problem', 'withdrawn')), "
+            "note TEXT NOT NULL DEFAULT '', fingerprint TEXT NOT NULL, "
+            "created_at TEXT NOT NULL);"
+        )
+        conn.execute(
+            "INSERT INTO signoffs (record_key, initials, status, note, fingerprint, created_at)"
+            " VALUES (?, 'IS', 'problem', 'wrong date', ?, '2026-12-08T09:00:00+00:00')",
+            (record.key, record.fingerprint),
+        )
+    store = Signoffs(path)
+
+    [problem] = store.view(data.records()).current(record.key)
+    assert (problem.initials, problem.note, problem.in_date, problem.aside) == (
+        "IS", "wrong date", True, None,
+    )
+    store.set_aside(record, problem.id, "MPE")
+    assert store.view(data.records()).status(record.key) == "todo"
+
+
+def test_nothing_is_changed_by_setting_aside(data, store):
+    record = by_key(data)[fixtures.RICH_KEY]
+    problem = store.add(record, "IS", "problem", "wrong date")
+    store.add(record, "MPE", "checked")
+    with sqlite3.connect(store.path) as conn:
+        before = conn.execute("SELECT * FROM signoffs ORDER BY id").fetchall()
+
+    store.set_aside(record, problem.id, "MPE")
+
+    with sqlite3.connect(store.path) as conn:
+        assert conn.execute("SELECT * FROM signoffs ORDER BY id").fetchall() == before
+
+
+def test_the_export_rows_carry_who_set_them_aside(data, store):
+    record = by_key(data)[fixtures.RICH_KEY]
+    store.add(record, "IS", "checked")
+    problem = store.add(record, "IS", "problem", "wrong date")
+    store.add(record, "MPE", "checked")
+    store.set_aside(record, problem.id, "MPE", "date corrected")
+
+    view = store.view(data.records())
+
+    assert [
+        (signoff.initials, signoff.status, signoff.aside and signoff.aside.initials)
+        for signoff, _ in view.rows()
+    ] == [("IS", "checked", None), ("IS", "problem", "MPE"), ("MPE", "checked", None)]
+    assert [view.counts(signoff) for signoff, _ in view.rows()] == [False, False, True]
+
+
+def test_two_testers_setting_the_same_sign_off_aside_at_once_leave_one_row(data, store):
+    record = by_key(data)[fixtures.RICH_KEY]
+    problem = store.add(record, "IS", "problem", "wrong date")
+    start = threading.Barrier(8)
+    refused = []
+
+    def press(number: int) -> None:
+        start.wait()
+        try:
+            store.set_aside(record, problem.id, f"T{number}")
+        except SignoffError:
+            refused.append(number)
+
+    threads = [threading.Thread(target=press, args=(n,)) for n in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert len(set_aside_rows(store)) == 1
+    assert len(refused) == 7
+
+
+# --- the sign-offs file ---------------------------------------------------------------
+
+
 def test_sign_offs_survive_the_store_being_opened_again(data, store):
     record = by_key(data)[fixtures.RICH_KEY]
     store.add(record, "MPE", "checked")

@@ -15,3 +15,17 @@ CREATE TABLE IF NOT EXISTS signoffs (
     created_at TEXT NOT NULL                   -- ISO 8601, UTC
 );
 CREATE INDEX IF NOT EXISTS signoffs_record ON signoffs (record_key, initials, id);
+
+-- A sign-off that another tester has set aside: a problem marked as
+-- resolved, a check removed. One row for each time it is done, appended and
+-- never changed; the sign-off it names is left as it was, and decides
+-- nothing from then on, whatever becomes of the record. Its tester's next
+-- sign-off is a new row of `signoffs`, and is not set aside.
+CREATE TABLE IF NOT EXISTS set_aside (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    signoff_id INTEGER NOT NULL,               -- signoffs.id
+    initials   TEXT NOT NULL,                  -- who set it aside
+    note       TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL                   -- ISO 8601, UTC
+);
+CREATE INDEX IF NOT EXISTS set_aside_signoff ON set_aside (signoff_id, id);

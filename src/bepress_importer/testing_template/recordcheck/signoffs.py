@@ -8,6 +8,11 @@ longer the one a sign-off was made on, the record has changed since:
 - a check is cancelled: it is still shown, and counts for nothing, and the
   record is to be checked again (`recheck`) unless someone has checked it
   as it now is.
+
+Another tester can set a standing sign-off aside: mark a problem as
+resolved, or remove a check. That is appended too, in a table of its own.
+The sign-off is still shown, with who set it aside, and decides nothing
+from then on, whatever becomes of the record.
 """
 
 from __future__ import annotations
@@ -28,6 +33,7 @@ RECHECK = "recheck"
 
 _SCHEMA = Path(__file__).with_name("signoffs.sql")
 _COLUMNS = "id, record_key, initials, status, note, fingerprint, created_at"
+_ASIDE_COLUMNS = "signoff_id, initials, note, created_at"
 
 
 class SignoffError(ValueError):
@@ -36,6 +42,15 @@ class SignoffError(ValueError):
 
 class SignoffsUnavailable(Exception):
     """The sign-offs file cannot be made, read or written."""
+
+
+@dataclass(frozen=True)
+class Aside:
+    """That another tester set a sign-off aside: who, with what note, when."""
+
+    initials: str
+    note: str
+    created_at: str
 
 
 @dataclass(frozen=True)
@@ -48,6 +63,8 @@ class Signoff:
     fingerprint: str
     created_at: str
     in_date: bool  # made on the record as the data file now holds it
+    # set when another tester has marked it as resolved, or removed it
+    aside: Aside | None = None
 
 
 @dataclass(frozen=True)
@@ -78,11 +95,20 @@ def clean_initials(text: str) -> str:
 class SignoffView:
     """The sign-offs as they stand, read against a set of records."""
 
-    def __init__(self, records, rows):
+    def __init__(self, records, rows, asides=()):
         self._records = list(records)
         self._by_key = {record.key: record for record in self._records}
+        # The first time a sign-off was set aside is the one that holds.
+        set_aside: dict[int, Aside] = {}
+        for signoff_id, *who in asides:
+            set_aside.setdefault(signoff_id, Aside(*who))
         self._rows = [
-            Signoff(*row, in_date=self._is_current_version(row[1], row[5])) for row in rows
+            Signoff(
+                *row,
+                in_date=self._is_current_version(row[1], row[5]),
+                aside=set_aside.get(row[0]),
+            )
+            for row in rows
         ]
         # Each tester's latest action on each record; a later one takes the
         # place of an earlier one, and its place in the order too.
@@ -103,21 +129,27 @@ class SignoffView:
         """Each tester's standing sign-off on a record, oldest first.
 
         Those made on an earlier version of the record are included, with
-        `in_date` false.
+        `in_date` false, and so are those another tester has set aside,
+        with `aside` saying who.
         """
         return list(self._standing.get(record_key, []))
+
+    def _open(self, record_key: str) -> list[Signoff]:
+        """The standing sign-offs that nobody has set aside."""
+        return [s for s in self._standing.get(record_key, ()) if s.aside is None]
 
     def changed(self, record_key: str) -> bool:
         """Whether the record has a standing sign-off made on an earlier
         version of it: it has changed since it was signed."""
-        return any(not signoff.in_date for signoff in self._standing.get(record_key, ()))
+        return any(not signoff.in_date for signoff in self._open(record_key))
 
     def _counting(self, record_key: str) -> list[Signoff]:
         """The standing sign-offs that decide the record's status: every
-        problem, and the checks made on the record as it now is."""
+        problem, and the checks made on the record as it now is. One that
+        has been set aside decides nothing."""
         return [
             signoff
-            for signoff in self._standing.get(record_key, ())
+            for signoff in self._open(record_key)
             if signoff.in_date or signoff.status == PROBLEM
         ]
 
@@ -128,7 +160,7 @@ class SignoffView:
             return PROBLEM
         if CHECKED in found:
             return CHECKED
-        if self._standing.get(record_key):
+        if self._open(record_key):
             return RECHECK  # all that is left is a check the change cancelled
         return TODO
 
@@ -164,18 +196,19 @@ class SignoffView:
         ]
 
     def problems(self) -> list[tuple[object, Signoff]]:
-        """Every standing problem with its record, in reading order."""
+        """Every standing problem that nobody has marked as resolved, with
+        its record, in reading order."""
         return [
             (record, signoff)
             for record in self._records
-            for signoff in self.current(record.key)
+            for signoff in self._open(record.key)
             if signoff.status == PROBLEM
         ]
 
     def counts(self, signoff: Signoff) -> bool:
         """Whether an action is one that decides a status: a tester's standing
-        sign-off on a record in the data file, and, if it is a check, one made
-        on the record as it now is."""
+        sign-off on a record in the data file that nobody has set aside, and,
+        if it is a check, one made on the record as it now is."""
         return any(signoff.id == counting.id for counting in self._counting(signoff.record_key))
 
     def rows(self) -> list[tuple[Signoff, object | None]]:
@@ -234,11 +267,65 @@ class Signoffs:
             signoff_id, record.key, initials, status, note, record.fingerprint, created_at, True
         )
 
+    def set_aside(self, record, signoff_id: int, initials: str, note: str = "") -> Aside:
+        """Record that a tester set another tester's sign-off on `record`
+        aside: marked a problem as resolved, or removed a check.
+
+        Only a sign-off that stands on the record can be set aside, once,
+        and not by the tester who made it (who withdraws it instead).
+        """
+        initials = clean_initials(initials)
+        note = (note or "").strip()
+        made = Aside(initials, note, datetime.now(UTC).isoformat(timespec="seconds"))
+        try:
+            with closing(self._connect()) as conn:
+                # One writer at a time from here to the end: two testers who
+                # press at once are answered one after the other, and the
+                # second finds the sign-off already set aside.
+                conn.isolation_level = None
+                conn.execute("BEGIN IMMEDIATE")
+                try:
+                    standing = SignoffView([record], *self._read(conn)).current(record.key)
+                    found = next((s for s in standing if s.id == signoff_id), None)
+                    if found is None:
+                        raise SignoffError(
+                            "That sign-off no longer stands on this record: its tester "
+                            "has signed again or withdrawn it."
+                        )
+                    if found.aside is not None:
+                        raise SignoffError(
+                            f"{found.aside.initials} has already set that sign-off aside."
+                        )
+                    if found.initials == initials:
+                        raise SignoffError(
+                            "That sign-off is your own: withdraw it, or sign the record again."
+                        )
+                    conn.execute(
+                        "INSERT INTO set_aside (signoff_id, initials, note, created_at)"
+                        " VALUES (?, ?, ?, ?)",
+                        (signoff_id, made.initials, made.note, made.created_at),
+                    )
+                    conn.execute("COMMIT")
+                except BaseException:
+                    conn.execute("ROLLBACK")
+                    raise
+        except (OSError, sqlite3.Error) as error:
+            raise self._unavailable(error) from error
+        return made
+
+    @staticmethod
+    def _read(conn: sqlite3.Connection) -> tuple[list, list]:
+        """Every sign-off, and every time one was set aside, oldest first."""
+        return (
+            conn.execute(f"SELECT {_COLUMNS} FROM signoffs ORDER BY id").fetchall(),
+            conn.execute(f"SELECT {_ASIDE_COLUMNS} FROM set_aside ORDER BY id").fetchall(),
+        )
+
     def view(self, records) -> SignoffView:
         """The sign-offs as they stand now, read against `records`."""
         try:
             with closing(self._connect()) as conn:
-                rows = conn.execute(f"SELECT {_COLUMNS} FROM signoffs ORDER BY id").fetchall()
+                rows, asides = self._read(conn)
         except (OSError, sqlite3.Error) as error:
             raise self._unavailable(error) from error
-        return SignoffView(records, rows)
+        return SignoffView(records, rows, asides)
